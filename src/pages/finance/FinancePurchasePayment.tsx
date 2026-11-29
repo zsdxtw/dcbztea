@@ -1,141 +1,242 @@
-import { useState } from 'react';
+/**
+ * 财务 · 付款管理（合作商付款操作页 + 台账）
+ * 付款登记 = 已确认采购结算单（签收后付款 / 先款后货预付款，分批登记；预付到账后合作商可发货）；
+ * 付款账户 = 淡茶半盏（余额管理账户，可选/新增回写），收款账户 = 合作商（合作商档案结算账户，可选/新增回写档案）。
+ * 台账数据源 = 采购结算单付款记录；生成与确认在采购菜单（采购单结算 / 采购结算）。
+ */
+import { useMemo, useState } from 'react';
 import ContentHeader from '../../components/layout/ContentHeader';
 import Card from '../../components/common/Card';
 import Table from '../../components/common/Table';
-import StatusTag from '../../components/common/StatusTag';
 import Button from '../../components/common/Button';
-import FilterBar, { FilterInput, FilterSelect } from '../../components/business/FilterBar';
-import DetailDrawer, { DrawerSection, InfoGrid, InfoItem } from '../../components/common/DetailDrawer';
-import type {} from '../../types';
+import StatusTag from '../../components/common/StatusTag';
+import { useSettlementStore } from '../../stores/settlementStore';
+import { useSupplierStore } from '../../stores/supplierStore';
+import type { BankAccountInfo, PurchaseStatement } from '../../types';
 
+const money = (n: number) => `¥${n.toLocaleString()}`;
 
-interface PaymentRecord {
-  code: string;
-  supplier: string;
-  reconciliationCode: string;
-  amount: string;
-  method: string;
-  date: string;
-  status: 'pending' | 'paying' | 'paid' | 'overdue';
-  bankName?: string;
-  bankAccount?: string;
-  invoiceCode?: string;
-  remark?: string;
-}
+/** 账户尾号显示 */
+const accTail = (a?: BankAccountInfo) => (a ? `${a.accountName}（${a.bankName} · 尾号 ${a.accountNo.replace(/\s/g, '').slice(-4)}）` : '—');
 
-const paymentItems: PaymentRecord[] = [
-  { code: 'PP-2025-0038', supplier: '杭州西湖茶叶有限公司', reconciliationCode: 'RC-2025-0128', amount: '¥ 86,000', method: '银行转账', date: '2025-07-15', status: 'paid', bankName: '工商银行杭州分行', bankAccount: '1202 0200 1234 5678', invoiceCode: 'INV-2025-0040', remark: '6月采购对账付款' },
-  { code: 'PP-2025-0037', supplier: '福建正山堂茶业有限责任公司', reconciliationCode: 'RC-2025-0127', amount: '¥ 56,000', method: '银行转账', date: '2025-07-12', status: 'paid', bankName: '建设银行武夷山支行', bankAccount: '3502 0100 9876 5432', invoiceCode: 'INV-2025-0038', remark: '红茶采购对账' },
-  { code: 'PP-2025-0036', supplier: '八马茶业股份有限公司', reconciliationCode: 'RC-2025-0126', amount: '¥ 42,500', method: '承兑汇票', date: '2025-07-20', status: 'paying', bankName: '农业银行安溪支行', bankAccount: '1302 0300 5678 1234', invoiceCode: 'INV-2025-0036', remark: '铁观音采购对账' },
-  { code: 'PP-2025-0035', supplier: '福鼎白茶厂', reconciliationCode: 'RC-2025-0125', amount: '¥ 32,800', method: '银行转账', date: '2025-07-18', status: 'pending', bankName: '中国银行福鼎支行', bankAccount: '6102 0400 4321 8765', invoiceCode: 'INV-2025-0034', remark: '白茶采购对账' },
-  { code: 'PP-2025-0034', supplier: '云南普洱茶业集团有限公司', reconciliationCode: 'RC-2025-0124', amount: '¥ 45,600', method: '银行转账', date: '2025-07-08', status: 'overdue', bankName: '工商银行昆明分行', bankAccount: '2502 0500 8765 4321', remark: '逾期未付，需催办' },
-  { code: 'PP-2025-0033', supplier: '安溪铁观音集团', reconciliationCode: 'RC-2025-0123', amount: '¥ 28,200', method: '银行转账', date: '2025-07-10', status: 'paid', bankName: '建设银行安溪支行', bankAccount: '3502 0600 1357 2468', invoiceCode: 'INV-2025-0032', remark: '铁观音补货对账' },
-  { code: 'PP-2025-0032', supplier: '武夷山茶业有限公司', reconciliationCode: 'RC-2025-0122', amount: '¥ 18,500', method: '银行转账', date: '2025-07-05', status: 'overdue', bankName: '农业银行武夷山支行', bankAccount: '1302 0700 2468 1357', remark: '逾期3天，需跟进' },
-  { code: 'PP-2025-0031', supplier: '黄山毛峰茶业有限公司', reconciliationCode: 'RC-2025-0121', amount: '¥ 22,600', method: '支付宝', date: '2025-07-22', status: 'pending', bankName: '支付宝账户', bankAccount: 'hsmaofeng@alipay.com', remark: '绿茶采购对账' },
-];
+type Dialog = { kind: 'pay'; id: string; code: string; supplier: string } | null;
 
-function paymentStatusToVariant(status: string) {
-  switch (status) {
-    case 'paid': return 'success' as const;
-    case 'paying': return 'info' as const;
-    case 'pending': return 'warning' as const;
-    case 'overdue': return 'error' as const;
-    default: return 'info' as const;
-  }
-}
-
-function paymentStatusLabel(status: string) {
-  switch (status) {
-    case 'paid': return '已付款';
-    case 'paying': return '付款中';
-    case 'pending': return '待付款';
-    case 'overdue': return '已逾期';
-    default: return status;
-  }
-}
+const EMPTY_ACC: BankAccountInfo = { accountName: '', accountNo: '', bankName: '' };
 
 export default function FinancePurchasePayment() {
-  const [showDetail, setShowDetail] = useState(false);
-  const [selectedPayment, setSelectedPayment] = useState<PaymentRecord | null>(null);
+  const purchaseStatements = useSettlementStore((s) => s.purchaseStatements);
+  const companyAccounts = useSettlementStore((s) => s.companyAccounts);
+  const addCompanyAccount = useSettlementStore((s) => s.addCompanyAccount);
+  const suppliers = useSupplierStore((s) => s.suppliers);
+  const addSupplierBankAccount = useSupplierStore((s) => s.addSupplierBankAccount);
+  const store = useSettlementStore;
+  const [keyword, setKeyword] = useState('');
+  const [view, setView] = useState<'pending' | 'records'>('pending');
+  const [dialog, setDialog] = useState<Dialog>(null);
+  const [form, setForm] = useState({ amount: '', date: new Date().toISOString().slice(0, 10), remark: '' });
+  /** 银行转账：付款账户（淡茶半盏）/ 收款账户（合作商）；src=选中索引或 __manual */
+  const [payerAcc, setPayerAcc] = useState<{ src: string; info: BankAccountInfo }>({ src: '0', info: EMPTY_ACC });
+  const [payeeAcc, setPayeeAcc] = useState<{ src: string; info: BankAccountInfo }>({ src: '', info: EMPTY_ACC });
+  const [msg, setMsg] = useState('');
+  const flash = (t: string) => { setMsg(t); setTimeout(() => setMsg(''), 4500); };
+  const run = (res: { ok: boolean; msg: string }) => { flash(res.msg); if (res.ok) setDialog(null); };
 
-  const handleView = (item: PaymentRecord) => {
-    setSelectedPayment(item);
-    setShowDetail(true);
+  const paidOf = (s: PurchaseStatement) => s.payments.reduce((acc, p) => acc + p.amount, 0);
+
+  /** 待付款：已确认采购结算单。先款后货取发货前应付额度，签收后取结算金额 */
+  const pending = useMemo(() => purchaseStatements
+    .filter((s) => s.status === 'confirmed')
+    .map((s) => {
+      const paid = paidOf(s);
+      const cap = s.paymentStage === 'prepaid' ? (s.prepaidAmount ?? s.amount) : s.amount;
+      const isPrepaid = s.paymentStage === 'prepaid' && paid < cap - 0.001;
+      const balance = s.amount - paid;
+      return { stmt: s, code: s.code, supplier: s.supplierName, amount: s.amount, cap, paid, balance, isPrepaid, stage: isPrepaid ? '预付款（发货前）' : s.paymentStage === 'prepaid' ? '尾款' : '付款' };
+    })
+    .filter((x) => (x.isPrepaid ? true : x.balance > 0.001)), [purchaseStatements]);
+
+  /** 付款记录 */
+  const records = useMemo(() => purchaseStatements.flatMap((s) => s.payments.map((p) => ({
+    id: p.id, code: s.code, supplier: s.supplierName, amount: p.amount, date: p.date,
+    account: p.account ?? '', payer: p.payerAccount, payee: p.payeeAccount, remark: p.remark ?? '',
+  }))).sort((a, b) => b.date.localeCompare(a.date)), [purchaseStatements]);
+
+  const kw = keyword.trim();
+  const filteredPending = kw ? pending.filter((p) => p.code.includes(kw) || p.supplier.includes(kw)) : pending;
+  const filteredRecords = kw ? records.filter((r) => r.code.includes(kw) || r.supplier.includes(kw)) : records;
+  const totalPaid = records.reduce((s, r) => s + r.amount, 0);
+
+  /** 当前结算单合作商的收款账户选项 */
+  const payeeOptions = useMemo(() => {
+    if (dialog?.kind !== 'pay') return [];
+    const sup = suppliers.find((x) => x.name === dialog.supplier);
+    return sup?.bankAccount?.accountNo ? [sup.bankAccount] : [];
+  }, [dialog, suppliers]);
+
+  const payerOptions = useMemo(() => companyAccounts.map((a) => ({ accountName: a.name, accountNo: a.accountNo, bankName: a.bankName })), [companyAccounts]);
+
+  const openPay = (x: typeof pending[0]) => {
+    setDialog({ kind: 'pay', id: x.stmt.id, code: x.code, supplier: x.supplier });
+    setForm({ amount: String(x.isPrepaid ? Math.min(x.cap - x.paid, x.balance) : x.balance), date: new Date().toISOString().slice(0, 10), remark: '' });
+    setPayerAcc({ src: companyAccounts[0] ? '0' : '__manual', info: EMPTY_ACC });
+    setPayeeAcc({ src: '', info: EMPTY_ACC });
+  };
+
+  /** 解析选中的账户（下拉或手填） */
+  const resolveAcc = (acc: { src: string; info: BankAccountInfo }, options: BankAccountInfo[]): { acc?: BankAccountInfo; manual: boolean } => {
+    if (acc.src === '__manual') return { acc: acc.info.accountNo.trim() ? acc.info : undefined, manual: true };
+    const idx = Number(acc.src);
+    return { acc: Number.isFinite(idx) ? options[idx] : undefined, manual: false };
   };
 
   return (
     <>
-      <ContentHeader title="付款管理" breadcrumbs={['财务', '应收应付', '付款管理']} actions={<><Button variant="ghost">导出</Button><Button><PlusIcon />新建付款</Button></>} />
+      <ContentHeader title="付款管理" breadcrumbs={['财务', '对账结算', '付款管理']} />
       <div className="content-body">
-        <FilterBar>
-          <FilterInput placeholder="搜索付款单号、供应商..." />
-          <FilterSelect options={['全部状态', '待付款', '付款中', '已付款', '已逾期']} />
-          <FilterSelect options={['全部供应商', '杭州西湖茶叶有限公司', '福建正山堂茶业有限责任公司', '八马茶业股份有限公司', '福鼎白茶厂', '云南普洱茶业集团有限公司', '安溪铁观音集团', '武夷山茶业有限公司', '黄山毛峰茶业有限公司']} />
-          <FilterSelect options={['全部时间', '今日', '本周', '本月', '近3月']} />
-        </FilterBar>
-        <Card>
-          <Table
-            headers={['付款单号', '供应商', '对账单号', '付款金额', '付款方式', '付款日期', '状态', '操作']}
-            rows={paymentItems.map((p) => [
-              <span className="mono">{p.code}</span>,
-              <span className="cell-emph">{p.supplier}</span>,
-              <span className="mono">{p.reconciliationCode}</span>,
-              <span className="mono">{p.amount}</span>,
-              p.method,
-              <span className="mono">{p.date}</span>,
-              <StatusTag variant={paymentStatusToVariant(p.status)} label={paymentStatusLabel(p.status)} />,
-              <div className="row-actions">
-                <Button size="sm" variant="ghost" onClick={() => handleView(p)}>查看</Button>
-                <Button size="sm" variant="ghost" onClick={() => handleView(p)}>编辑</Button>
-              </div>,
-            ])}
-          />
-        </Card>
+        <div style={{ marginBottom: 'var(--space-4)', fontSize: 'var(--text-sm)', color: 'var(--color-neutral-500)', padding: 'var(--space-3) var(--space-4)', background: 'var(--color-module-current-lightest)', borderRadius: 'var(--radius-md)', lineHeight: 1.7 }}>
+          合作商付款操作与台账：对<strong>已确认的采购结算单</strong>付款登记（签收后付款分批核销；
+          <strong>先款后货</strong>按发货前应付额度登记预付款，预付到账后合作商可发货，办结时采购单置为已结算）。
+          付款登记<strong>付收款双方账户</strong>（付款账户 = 淡茶半盏余额管理账户；收款账户 = 合作商档案结算账户，新增自动回写档案）。
+          累计付款 <strong className="mono">{money(totalPaid)}</strong>。
+        </div>
+
+        {msg && (
+          <div style={{ marginBottom: 'var(--space-3)', padding: '10px 14px', borderRadius: 'var(--radius-md)', fontSize: 'var(--text-sm)', background: '#E8F5E9', color: '#01795D' }}>{msg}</div>
+        )}
+
+        <div style={{ display: 'flex', gap: 'var(--space-2)', marginBottom: 'var(--space-4)', flexWrap: 'wrap', alignItems: 'center' }}>
+          {([['pending', `待付款 ${pending.length}`], ['records', `付款记录 ${records.length}`]] as const).map(([k, label]) => (
+            <button key={k} className={`tab-card-simple${view === k ? ' active' : ''}`} onClick={() => setView(k)}>{label}</button>
+          ))}
+          <input className="filter-input" placeholder="搜索结算单号、合作商..." value={keyword} onChange={(e) => setKeyword(e.target.value)} style={{ width: 260 }} />
+        </div>
+
+        {view === 'pending' && (
+          <Card style={{ padding: 0 }}>
+            <Table
+              headers={['结算单号', '合作商', '确认方式', '付款节点', '结算金额', '已付', '本次可付', '状态', '操作']}
+              rows={filteredPending.map((x) => [
+                <span key="c" className="cell-mono-emph">{x.code}</span>,
+                <span key="s" className="cell-emph">{x.supplier}</span>,
+                <span key="t" style={{ fontSize: 'var(--text-xs)', color: x.stmt.hasTerminal ? 'var(--color-neutral-500)' : '#E65100', fontWeight: x.stmt.hasTerminal ? 400 : 500 }}>{x.stmt.hasTerminal ? '终端确认' : '后台代确认'}</span>,
+                <span key="ps" style={{ fontSize: 'var(--text-xs)' }}>{x.stmt.paymentStage === 'prepaid' ? '发货前（先款后货）' : '签收后'}</span>,
+                <span key="a" className="mono">{money(x.amount)}</span>,
+                <span key="p" className="mono" style={{ color: '#01795D' }}>{money(x.paid)}</span>,
+                <span key="c" className="mono" style={{ color: '#B26A00', fontWeight: 'var(--font-semibold)' }}>{money(x.isPrepaid ? x.cap - x.paid : x.balance)}</span>,
+                <StatusTag key="st" variant={x.isPrepaid ? 'info' : 'warning'} label={x.isPrepaid ? '预付款（发货前）' : '已确认 · 待付款'} />,
+                <div key="act" className="row-actions">
+                  <Button size="sm" onClick={() => openPay(x)}>付款登记</Button>
+                </div>,
+              ])}
+            />
+            {filteredPending.length === 0 && (
+              <div style={{ padding: 'var(--space-6)', textAlign: 'center', fontSize: 'var(--text-sm)', color: 'var(--color-neutral-400)' }}>暂无待付款结算单（采购结算单确认后展示）</div>
+            )}
+          </Card>
+        )}
+
+        {view === 'records' && (
+          <Card style={{ padding: 0 }}>
+            <Table
+              headers={['付款日期', '结算单号', '合作商', '付款金额', '付款账户（淡茶半盏）', '收款账户（合作商）', '备注']}
+              rows={filteredRecords.map((r) => [
+                <span key="d" className="mono">{r.date}</span>,
+                <span key="c" className="cell-mono-emph">{r.code}</span>,
+                <span key="s" className="cell-emph">{r.supplier}</span>,
+                <span key="a" className="mono" style={{ fontWeight: 'var(--font-medium)', color: '#01795D' }}>{money(r.amount)}</span>,
+                <span key="pa" className="cell-muted" style={{ fontSize: 'var(--text-xs)' }}>{r.payer ? accTail(r.payer) : (r.account || '—')}</span>,
+                <span key="ea" className="cell-muted" style={{ fontSize: 'var(--text-xs)' }}>{accTail(r.payee)}</span>,
+                <span key="rm" className="cell-muted" style={{ fontSize: 'var(--text-sm)' }}>{r.remark || '—'}</span>,
+              ])}
+            />
+            {filteredRecords.length === 0 && (
+              <div style={{ padding: 'var(--space-6)', textAlign: 'center', fontSize: 'var(--text-sm)', color: 'var(--color-neutral-400)' }}>暂无付款记录（付款登记后展示）</div>
+            )}
+          </Card>
+        )}
       </div>
 
-      <DetailDrawer
-        open={showDetail && !!selectedPayment}
-        onClose={() => setShowDetail(false)}
-        badge="PP"
-        title={selectedPayment?.code}
-        statusTag={selectedPayment && <StatusTag variant={paymentStatusToVariant(selectedPayment.status)} label={paymentStatusLabel(selectedPayment.status)} />}
-        subtitle={selectedPayment && `${selectedPayment.supplier} · ${selectedPayment.amount}`}
-        mode="view"
-      >
-        {selectedPayment && (
-          <>
-            <DrawerSection title="基本信息">
-              <InfoGrid cols={3}>
-                <InfoItem label="付款单号" emph mono>{selectedPayment.code}</InfoItem>
-                <InfoItem label="供应商" emph>{selectedPayment.supplier}</InfoItem>
-                <InfoItem label="对账单号" mono>{selectedPayment.reconciliationCode}</InfoItem>
-                <InfoItem label="付款金额" mono valueStyle={{ color: 'var(--color-module-current-base)', fontWeight: 'var(--font-semibold)' }}>{selectedPayment.amount}</InfoItem>
-                <InfoItem label="付款方式">{selectedPayment.method}</InfoItem>
-                <InfoItem label="付款日期" mono>{selectedPayment.date}</InfoItem>
-                <InfoItem label="备注" span={3}>{selectedPayment.remark || '—'}</InfoItem>
-              </InfoGrid>
-            </DrawerSection>
-
-            <DrawerSection title="发票信息">
-              <InfoGrid cols={3}>
-                <InfoItem label="发票编号" mono>{selectedPayment.invoiceCode || '—'}</InfoItem>
-                <InfoItem label="发票类型">增值税专用发票</InfoItem>
-              </InfoGrid>
-            </DrawerSection>
-
-            <DrawerSection title="银行信息">
-              <InfoGrid cols={3}>
-                <InfoItem label="开户行" span={2} valueStyle={{ color: 'var(--color-module-finance-secondary)' }}>{selectedPayment.bankName || '—'}</InfoItem>
-                <InfoItem label="银行账号" mono valueStyle={{ color: 'var(--color-module-finance-secondary)' }}>{selectedPayment.bankAccount || '—'}</InfoItem>
-              </InfoGrid>
-            </DrawerSection>
-          </>
-        )}
-      </DetailDrawer>
+      {/* 付款登记弹窗 */}
+      {dialog && (() => {
+        const s = purchaseStatements.find((x) => x.id === dialog.id)!;
+        const paid = paidOf(s);
+        const cap = s.paymentStage === 'prepaid' ? (s.prepaidAmount ?? s.amount) : s.amount;
+        const isPrepaid = s.paymentStage === 'prepaid' && paid < cap - 0.001;
+        return (
+          <div className="category-dialog-overlay" onClick={() => setDialog(null)}>
+            <div className="category-dialog" onClick={(e) => e.stopPropagation()} style={{ width: 560 }}>
+              <div style={{ fontSize: 'var(--text-lg)', fontWeight: 'var(--font-semibold)', marginBottom: 'var(--space-2)' }}>
+                {isPrepaid ? '预付款登记（发货前）' : '付款登记'} · {dialog.code}
+              </div>
+              <div style={{ fontSize: 'var(--text-sm)', color: 'var(--color-neutral-500)', marginBottom: 'var(--space-3)', lineHeight: 1.7 }}>
+                {dialog.supplier} · {s.paymentStage === 'prepaid' ? `发货前应付 ${money(cap)}` : `结算金额 ${money(s.amount)}`} ·
+                已付 {money(paid)} · 未付余额 <strong className="mono">{money(s.amount - paid)}</strong>
+                （支持分批登记{isPrepaid ? '；预付到账后合作商可发货' : ''}）
+              </div>
+              <div style={{ marginBottom: 'var(--space-3)' }}>
+                <label style={{ display: 'block', fontSize: 'var(--text-sm)', fontWeight: 'var(--font-medium)', marginBottom: 'var(--space-1)' }}>付款金额 *</label>
+                <input className="filter-input" type="number" value={form.amount} onChange={(e) => setForm({ ...form, amount: e.target.value })} style={{ width: '100%' }} />
+              </div>
+              <div style={{ marginBottom: 'var(--space-3)' }}>
+                <label style={{ display: 'block', fontSize: 'var(--text-sm)', fontWeight: 'var(--font-medium)', marginBottom: 'var(--space-1)' }}>付款日期</label>
+                <input className="filter-input" type="date" value={form.date} onChange={(e) => setForm({ ...form, date: e.target.value })} style={{ width: '100%' }} />
+              </div>
+              {/* 付收款双方账户 */}
+              <div style={{ padding: 'var(--space-3)', background: 'var(--color-neutral-50)', borderRadius: 'var(--radius-md)', marginBottom: 'var(--space-3)' }}>
+                <label style={{ display: 'block', fontSize: 'var(--text-sm)', fontWeight: 'var(--font-medium)', marginBottom: 'var(--space-1)' }}>付款账户（淡茶半盏）</label>
+                <select className="filter-select" style={{ width: '100%' }} value={payerAcc.src} onChange={(e) => setPayerAcc({ src: e.target.value, info: EMPTY_ACC })}>
+                  <option value="">{payerOptions.length ? `从余额管理账户选择（${payerOptions.length}）` : '请手动填写'}</option>
+                  {payerOptions.map((b, i) => <option key={i} value={String(i)}>{b.accountName} · {b.bankName} · {b.accountNo}</option>)}
+                  <option value="__manual">手动填写新账户（登记后回写余额管理）</option>
+                </select>
+                {payerAcc.src === '__manual' && (
+                  <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr 1fr', gap: 'var(--space-2)', marginTop: 8 }}>
+                    <input className="filter-input" placeholder="户名 *" value={payerAcc.info.accountName} onChange={(e) => setPayerAcc({ ...payerAcc, info: { ...payerAcc.info, accountName: e.target.value } })} />
+                    <input className="filter-input" placeholder="账号 *" value={payerAcc.info.accountNo} onChange={(e) => setPayerAcc({ ...payerAcc, info: { ...payerAcc.info, accountNo: e.target.value } })} />
+                    <input className="filter-input" placeholder="开户行" value={payerAcc.info.bankName} onChange={(e) => setPayerAcc({ ...payerAcc, info: { ...payerAcc.info, bankName: e.target.value } })} />
+                  </div>
+                )}
+              </div>
+              <div style={{ padding: 'var(--space-3)', background: 'var(--color-neutral-50)', borderRadius: 'var(--radius-md)', marginBottom: 'var(--space-3)' }}>
+                <label style={{ display: 'block', fontSize: 'var(--text-sm)', fontWeight: 'var(--font-medium)', marginBottom: 'var(--space-1)' }}>收款账户（合作商）</label>
+                <select className="filter-select" style={{ width: '100%' }} value={payeeAcc.src} onChange={(e) => setPayeeAcc({ src: e.target.value, info: EMPTY_ACC })}>
+                  <option value="">{payeeOptions.length ? `从合作商档案结算账户选择（${payeeOptions.length}）` : '该合作商档案暂无结算账户，请手动填写'}</option>
+                  {payeeOptions.map((b, i) => <option key={i} value={String(i)}>{b.accountName} · {b.bankName} · {b.accountNo}</option>)}
+                  <option value="__manual">手动填写新账户（登记后回写合作商档案）</option>
+                </select>
+                {payeeAcc.src === '__manual' && (
+                  <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr 1fr', gap: 'var(--space-2)', marginTop: 8 }}>
+                    <input className="filter-input" placeholder="户名 *" value={payeeAcc.info.accountName} onChange={(e) => setPayeeAcc({ ...payeeAcc, info: { ...payeeAcc.info, accountName: e.target.value } })} />
+                    <input className="filter-input" placeholder="账号 *" value={payeeAcc.info.accountNo} onChange={(e) => setPayeeAcc({ ...payeeAcc, info: { ...payeeAcc.info, accountNo: e.target.value } })} />
+                    <input className="filter-input" placeholder="开户行" value={payeeAcc.info.bankName} onChange={(e) => setPayeeAcc({ ...payeeAcc, info: { ...payeeAcc.info, bankName: e.target.value } })} />
+                  </div>
+                )}
+              </div>
+              <div style={{ marginBottom: 'var(--space-3)' }}>
+                <label style={{ display: 'block', fontSize: 'var(--text-sm)', fontWeight: 'var(--font-medium)', marginBottom: 'var(--space-1)' }}>备注</label>
+                <input className="filter-input" value={form.remark} onChange={(e) => setForm({ ...form, remark: e.target.value })} style={{ width: '100%' }} />
+              </div>
+              <div style={{ display: 'flex', justifyContent: 'flex-end', gap: 'var(--space-3)', marginTop: 'var(--space-4)' }}>
+                <Button variant="ghost" onClick={() => setDialog(null)}>关闭</Button>
+                <Button
+                  disabled={!(Number(form.amount) > 0)}
+                  onClick={() => {
+                    const p = resolveAcc(payerAcc, payerOptions);
+                    const e2 = resolveAcc(payeeAcc, payeeOptions);
+                    // 手填新增回写：余额管理账户 / 合作商档案结算账户
+                    if (p.manual && p.acc) addCompanyAccount({ name: p.acc.accountName, accountNo: p.acc.accountNo, bankName: p.acc.bankName });
+                    if (e2.manual && e2.acc) addSupplierBankAccount(dialog.supplier, e2.acc);
+                    run(store.getState().registerPurchasePayment(dialog.id, {
+                      amount: Number(form.amount), date: form.date, remark: form.remark,
+                      account: p.acc?.accountName, payerAccount: p.acc, payeeAccount: e2.acc,
+                    }));
+                  }}
+                >确认付款</Button>
+              </div>
+            </div>
+          </div>
+        );
+      })()}
     </>
   );
-}
-
-function PlusIcon() {
-  return <svg viewBox="0 0 16 16" fill="none"><path d="M8 3v10M3 8h10" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round"/></svg>;
 }

@@ -1,9 +1,13 @@
 /**
  * 合作商退货管理 Store（合作商终端处理客户退货；管理后台后续可接入同一数据源）
+ * P6 退货冲减：退款完成时同步冲减客户对账单应收（未办结对账单）；预付客户退款回钱包余额。
  */
 import { create } from 'zustand';
+import { useCustomerStore } from './customerStore';
 import type { PartnerReturn, PartnerReturnStatus } from '../types';
-import { genReturnCode } from '../utils/orderCodes';
+import { genReturnCode, soRootOf } from '../utils/orderCodes';
+import { useSettlementStore } from './settlementStore';
+import { usePurchaseStore } from './purchaseStore';
 
 const now = () => new Date().toISOString().slice(0, 10);
 
@@ -71,6 +75,22 @@ const seedReturns: PartnerReturn[] = [
     ],
   },
   {
+    id: 'rt_seed_5', code: 'SO-2610210001LY02TH01',
+    supplierId: '11', supplierName: '杭州云茶供应链管理有限公司',
+    sourceOrderCode: 'SO-2610210001LY02', customerName: '南京翠竹茶行',
+    items: [{ productName: '雨花茶·特级', spec: '100g/罐', price: 268, quantity: 2 }],
+    reason: '客户反馈两罐受潮，申请退款',
+    solution: 'refund', refundAmount: 536,
+    status: 'completed', applyTime: '2026-11-10', acceptTime: '2026-11-11', finishTime: '2026-11-15',
+    purchaseLinkage: { poCode: 'CG-SO-2610210001LY02', supplierName: '杭州云茶供应链管理有限公司', amount: 536, date: '2026-11-15' },
+    history: [
+      { time: '2026-11-10', action: '客户申请退货', detail: '南京翠竹茶行 · SO-2610210001LY02 · 雨花茶×2' },
+      { time: '2026-11-11', action: '已受理', detail: '退款处理' },
+      { time: '2026-11-14', action: '已收货', detail: '质检通过' },
+      { time: '2026-11-15', action: '完成处理', detail: '退款完成 ¥536 · 采购退货联动 CG-SO-2610210001LY02' },
+    ],
+  },
+  {
     id: 'rt_seed_4', code: 'SO-2610129031TH01',
     supplierId: '3', supplierName: '八马茶业股份有限公司',
     sourceOrderCode: 'SO-2610129031LY01', customerName: '星城茶座',
@@ -104,22 +124,55 @@ export const useReturnStore = create<ReturnState>((set, get) => ({
     return item;
   },
 
-  setStatus: (id, status, note) => set({
-    returns: get().returns.map((r) => {
-      if (r.id !== id) return r;
-      const actionLabels: Record<PartnerReturnStatus, string> = {
-        pending: '待受理', accepted: '已受理', rejected: '已拒绝',
-        shipped: '客户已寄回', received: '已收货', completed: '完成处理',
-      };
-      return {
-        ...r,
-        status,
-        acceptTime: status === 'accepted' ? now() : r.acceptTime,
-        finishTime: status === 'completed' || status === 'rejected' ? now() : r.finishTime,
-        history: [...r.history, { time: now(), action: actionLabels[status], detail: note }],
-      };
-    }),
-  }),
+  setStatus: (id, status, note) => {
+    const target = get().returns.find((r) => r.id === id);
+    set({
+      returns: get().returns.map((r) => {
+        if (r.id !== id) return r;
+        const actionLabels: Record<PartnerReturnStatus, string> = {
+          pending: '待受理', accepted: '已受理', rejected: '已拒绝',
+          shipped: '客户已寄回', received: '已收货', completed: '完成处理',
+        };
+        return {
+          ...r,
+          status,
+          acceptTime: status === 'accepted' ? now() : r.acceptTime,
+          finishTime: status === 'completed' || status === 'rejected' ? now() : r.finishTime,
+          history: [...r.history, { time: now(), action: actionLabels[status], detail: note }],
+        };
+      }),
+    });
+    /* P6 退货冲减（仅退款类退货）：客户对账单应收冲减；预付客户退款回钱包余额 */
+    if (target && status === 'completed' && target.solution === 'refund') {
+      const settle = useSettlementStore.getState();
+      const root = soRootOf(target.sourceOrderCode);
+      const stmt = settle.salesStatements.find((s) => s.lines.some(
+        (l) => l.orderCode === target.sourceOrderCode || l.orderCode === root,
+      ));
+      if (stmt && stmt.status !== 'closed') {
+        settle.adjustSalesStatement(stmt.id, {
+          amount: Math.min(target.refundAmount, stmt.amount),
+          reason: `退货退款（${target.code} · ${target.customerName}）`,
+          refCode: target.code,
+        });
+      }
+      // 第三期：办结后退货提醒——结算单已办结时退货，标记退款 / 红冲待处理
+      if (stmt && stmt.status === 'closed') {
+        settle.markClosedStatementReturn(stmt.id, `退货退款（${target.code} · ${target.customerName}）· 退款 ¥${target.refundAmount.toLocaleString()} 待处理`);
+      }
+      // 预付客户（档案结算方式=预付）退款回钱包余额
+      const isPrepaid = useCustomerStore.getState().customers.find((c) => c.name === target.customerName)?.settlementMethod === '预付';
+      if (isPrepaid) settle.walletRefund(target.customerName, target.refundAmount, target.code, `退货退款回钱包（${target.code}）`);
+
+      /* 采购联动：定位关联采购单（按履约单号 / 母单号匹配），登记采购退货联动记录 */
+      const po = usePurchaseStore.getState().docs.find((d) => d.childOrderCode === target.sourceOrderCode || d.motherCode === soRootOf(target.sourceOrderCode));
+      if (po) {
+        set({ returns: get().returns.map((r) => (r.id === id
+          ? { ...r, purchaseLinkage: { poCode: po.code, supplierName: po.supplierName, amount: target.refundAmount, date: now() } }
+          : r)) });
+      }
+    }
+  },
 
   removeReturn: (id) => set({ returns: get().returns.filter((r) => r.id !== id) }),
 }));

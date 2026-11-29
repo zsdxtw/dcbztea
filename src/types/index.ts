@@ -633,7 +633,7 @@ export interface BankAccount {
 }
 
 /** 客户类型 */
-export type CustomerType = 'direct' | 'channel' | 'personal' | 'platform' | 'guest';
+export type CustomerType = 'direct' | 'channel' | 'personal' | 'platform';
 
 /** 客户采购端（客户采买平台）终端：开通后客户可登录采购端按报品报（调）价选品下单 */
 export interface CustomerTerminal {
@@ -698,16 +698,6 @@ export type CustomerInvoiceInfo = PlatformInvoiceInfo;
 /** 人员角色类型：员工 / 茶人 */
 export type PersonRoleType = 'employee' | 'tea_professional';
 
-/** 分润比例设置 */
-export interface ProfitShareConfig {
-  /** 拓客人分润比例（0-100） */
-  developerRatio: number;
-  /** 维护人分润比例（0-100） */
-  maintainerRatio: number;
-  /** 跟单人分润比例（0-100） */
-  followerRatio: number;
-}
-
 /** 直营客户分子机构 */
 export interface CustomerSubOrganization {
   id: string;
@@ -725,18 +715,6 @@ export interface CustomerSubOrganization {
   district?: string;
   /** 详细地址 */
   address: string;
-  /** 拓客人 ID */
-  developerId?: string;
-  /** 拓客人类型 */
-  developerType?: PersonRoleType;
-  /** 拓客人姓名（冗余，便于展示） */
-  developerName?: string;
-  /** 维护人 ID */
-  maintainerId?: string;
-  /** 维护人类型 */
-  maintainerType?: PersonRoleType;
-  /** 维护人姓名（冗余，便于展示） */
-  maintainerName?: string;
   /** 备注 */
   remark?: string;
 }
@@ -763,12 +741,6 @@ export interface PlatformItem {
   deposit?: number;
   /** 保证金应收日期 */
   depositDueDate?: string;
-  /** 拓客人 ID（原主办人，负责该平台客户的拓展与维护，可为员工/茶人） */
-  developerId?: string;
-  /** 拓客人类型 */
-  developerType?: PersonRoleType;
-  /** 拓客人姓名（冗余，便于展示） */
-  developerName?: string;
   bankAccounts: PlatformBankAccount[];
   invoiceInfos: PlatformInvoiceInfo[];
   status: 'active' | 'inactive';
@@ -790,23 +762,8 @@ export interface CustomerPoolConfig {
   cities: string[];
   /** 区县范围（'省/市/县' 路径） */
   districts: string[];
-  /** 合作规则（合作商与该客户合作的规则说明，展示于合作商终端客户池） */
-  coopRule?: {
-    /** 基础要求（品质、包装、售后等要求） */
-    requirements?: string;
-    /** 订单流程（订货方式、确认流程等） */
-    orderProcess?: string;
-    /** 发货要求（发货时限、物流方式等） */
-    shipping?: string;
-    /** 结算规则（账期、开票、对账等） */
-    settlement?: string;
-    /** 推品规则（推品清单、推介支持等） */
-    promotion?: string;
-    /** 注意事项（禁止事项、风险提示等补充说明） */
-    precautions?: string;
-  };
-  /** 淡茶扣点（百分比，平台对该客户的扣点比例；展示于合作商终端客户池卡片） */
-  dachaRate?: number;
+  /** 合作规则（整段文本，可含「1.基础要求：2.订单流程…」分段；管理后台入合作池管理维护，展示于合作商终端客户池） */
+  coopRuleText?: string;
 }
 
 /* ════════════════════════════════════════
@@ -919,30 +876,12 @@ export interface CustomerItem {
   platformIds: string[];
   /** 平台扣点映射（仅"带平台方"的直营客户设置，键为平台ID，值为扣点如"8%"；扣点跟随平台，同一客户不同平台可有不同扣点） */
   platformCommissionRates?: Record<string, string>;
-  /** 拓客人 ID（原主办人，负责客户拓展，可为员工/茶人） */
-  developerId?: string;
-  /** 拓客人类型 */
-  developerType?: PersonRoleType;
-  /** 拓客人姓名（冗余，便于展示） */
-  developerName?: string;
-  /** 维护人 ID（负责客户维护，可为员工/茶人） */
-  maintainerId?: string;
-  /** 维护人类型 */
-  maintainerType?: PersonRoleType;
-  /** 维护人姓名（冗余，便于展示） */
-  maintainerName?: string;
-  /** 跟单人 ID（负责订单跟进，可为员工/茶人） */
-  followerId?: string;
-  /** 跟单人类型 */
-  followerType?: PersonRoleType;
-  /** 跟单人姓名（冗余，便于展示） */
-  followerName?: string;
-  /** 分润比例配置 */
-  profitShare?: ProfitShareConfig;
   cooperationDate: string;
   status: 'active' | 'inactive';
   settlementMethod?: string;
   taxNo?: string;
+  /** 客户扣点（百分比，针对该客户的扣点，与是否入合作池无关；客户列表-结算开票 TAB 维护；扣点模式采购价 = 销售实价 ×（1 − 客户扣点 − 平台扣点〔仅经平台销售〕）） */
+  customerRate?: number;
   /** 客户来源 */
   source?: string;
   /** 结算账户列表 */
@@ -1128,6 +1067,13 @@ export interface PartnerReturn {
   finishTime?: string;
   /** 处理轨迹 */
   history: { time: string; action: string; detail?: string }[];
+  /** 退货完成的采购联动（关联采购单退货记录，完成时自动定位生成） */
+  purchaseLinkage?: {
+    poCode: string;
+    supplierName: string;
+    amount: number;
+    date: string;
+  };
 }
 
 /* ─────────────────────────── 合作商通知公告 ─────────────────────────── */
@@ -1446,29 +1392,8 @@ export interface Employee {
 }
 
 /** 订单销售场景（6种情况） */
-export type SalesScenario = 1 | 2 | 3 | 4 | 5 | 6;
 
 /** 员工绩效统计（绩效金额 + 绩效利润） */
-export interface EmployeePerformance {
-  employeeId: string;
-  employeeName: string;
-  departmentName: string;
-  position: string;
-  /** 绩效金额 - 作为跟单人的销售金额 */
-  followerAmount: number;
-  /** 绩效金额 - 作为主办人的销售金额 */
-  hostAmount: number;
-  /** 绩效金额总额 */
-  totalAmount: number;
-  /** 绩效利润 - 作为跟单人的利润金额 */
-  followerProfit: number;
-  /** 绩效利润 - 作为主办人的利润金额 */
-  hostProfit: number;
-  /** 绩效利润总额 */
-  totalProfit: number;
-  /** 关联订单数 */
-  orderCount: number;
-}
 
 /* ─────────────────────────── 合作商终端（合作商后台） ─────────────────────────── */
 
@@ -1742,16 +1667,15 @@ export type DistributeMode = 'assign' | 'compare';
  * 分发状态（状态机 · 只表达分发过程，不含物流/结算）
  * unprocessed 未分发（销售单已录入/推送，尚未送分发，未生成履约单）
  * pending 待分发（已送分发，手工录入/直连推送生成的履约单，流转弹窗选路径）
- *   ├ 报备命中（录入/直连推送自动匹配）→ report_match_pending 报备-匹配待确认（人工确认）→ distribute_pending
  *   ├ 自营：self_pending 自营待接单（可退回 pending，来源标注自营退回）
- *   ├ 比单：comparing 分发比单中 → 定标后 distribute_pending
- *   └ 分发：指定 / 报备匹配 → distribute_pending 转派待接单
+ *   ├ 比单：comparing 转派比单中 → 定标后 distribute_pending
+ *   └ 分发：指定 / 报备（人工匹配后直接转出）→ distribute_pending 转派待接单
+ * 报备匹配为纯人工动作：管理员手动选择报备记录确认后直接转出报备合作商，无中间待确认状态。
  * 履约状态进入已接单及后续 → 本状态自动置 processed 分发已完成；cancelled 已取消贯穿（分发/履约状态均变为已取消）。
  */
 export type ExternalProcessStatus =
   | 'unprocessed'
   | 'pending'
-  | 'report_match_pending'
   | 'self_pending'
   | 'comparing'
   | 'distribute_pending'
@@ -1932,8 +1856,15 @@ export interface ExternalOrder {
   /** 平台客户(经平台销售时的采购买方,即路径5的中间平台) */
   platformCustomerId?: string;
   platformCustomerName?: string;
+  /** 平台扣点快照%（下单时点客户在该平台的扣点；销平台报价/销平台实价 = 对应价 ×（1−快照/100）。
+   *  下单即固化，后续客户档案扣点调整不回写已创建订单（订单价格快照规则）；缺省回退客户档案现值——旧数据兜底 */
+  platformRateSnapshot?: number;
   /** 平台母销售单号 */
   externalOrderNo?: string;
+  /** 关联客户档案 ID（下单/推送时按客户名匹配档案回填；手工输入未匹配档案客户时为空） */
+  customerId?: string;
+  /** 关联客户编号（同上；客户相关匹配一律按编号优先、名称兜底） */
+  customerCode?: string;
   customerName: string;
   customerType: string;
   customerRegion: string;
@@ -1979,8 +1910,12 @@ export interface ExternalOrder {
   partnerStatus?: PartnerOrderStatus;
   /** 结算是否按时（超时扣积分；纯质量标记，不承担"是否已结算"语义） */
   settleOnTime?: boolean;
-  /** 订单级结算标记（P6：全部已妥投发货单结算 / 无发货单订单级结算后置位） */
+  /** 订单级结算标记（P6：全部已妥投发货单结算 / 无发货单订单级结算后置位）——兼作「已收款」标记 */
   settled?: boolean;
+  /** 已发起对账结算（已确收履约单 → 结算中） */
+  settlementStarted?: boolean;
+  /** 手工办结（已收款但未开票时，可手工将订单进度置为已办结） */
+  closed?: boolean;
   /** 开票状态：未开票（缺省）/ 部分开票 / 已开票（前置条件：已确收） */
   invoiceStatus?: SalesInvoiceStatus;
   /** 自营以销定采信息（采购&发货时固化，缺口的采购去向） */
@@ -1992,6 +1927,223 @@ export interface ExternalOrder {
   compare?: CompareSession;
   /** 处理轨迹 */
   history: { time: string; action: string; detail?: string }[];
+}
+
+/* ════════════════════════════════════════
+ * 结算中心（客户对账单 / 客户钱包 / 合作商对账单）
+ * 设计见 docs/销售单结算流程设计建议.md：
+ * - 客户对账单＝应收一级单据（结算对象 + 账期，手工生成），支持部分开票、部分收款；
+ *   履约单的收款 / 开票状态由对账单按明细行核销回写。
+ * - 合作商对账单＝应付一级单据（合作商 + 账期），确认 → 收票 → 付款核销；
+ *   付款核销完成才置采购单已结算，与客户回款互不依赖（购销背对背）。
+ * ════════════════════════════════════════ */
+
+/** 收款方式（钱包余额＝预付客户钱包核销） */
+export type ReceiptMethod = 'bank' | 'wallet' | 'cash' | 'acceptance' | 'alipay' | 'wechat';
+
+export const RECEIPT_METHOD_LABELS: Record<ReceiptMethod, string> = {
+  bank: '银行转账', wallet: '钱包余额', cash: '现金', acceptance: '承兑汇票', alipay: '支付宝', wechat: '微信支付',
+};
+
+/** 客户对账单明细行：勾选的已确收履约单（经平台销售按销平台实价计入） */
+export interface StatementLine {
+  orderId: string;
+  orderCode: string;
+  amount: number;
+}
+
+/** 对账单发票记录（部分开票：多张发票累计覆盖对账金额） */
+/** 收付款账户信息（户名 / 账号 / 开户行；银行转账收付款登记用，支持选择档案账户或新增回写档案） */
+export interface BankAccountInfo {
+  accountName: string;
+  accountNo: string;
+  bankName: string;
+}
+
+/** 发票文件（上传保存待查验；dataUrl 内存保存供查看 / 下载） */
+export interface InvoiceFile {
+  fileName: string;
+  fileType: string;
+  fileData: string;
+  /** 是否自动识别预填（演示识别） */
+  recognized?: boolean;
+}
+
+/** 淡茶半盏收付款银行账户（财务 · 余额管理维护；收付款登记下拉选择，新增回写本列表） */
+export interface CompanyBankAccount {
+  id: string;
+  /** 账户名（如 工商银行基本户） */
+  name: string;
+  /** 账户类型（银行存款 / 现金 / 其他） */
+  type: string;
+  bankName: string;
+  accountNo: string;
+  balance?: number;
+  status?: 'active' | 'frozen';
+  recentTransactions?: { date: string; description: string; amount: number; type: 'in' | 'out' }[];
+}
+
+export interface StatementInvoice {
+  id: string;
+  invoiceNo: string;
+  amount: number;
+  date: string;
+  remark?: string;
+  /** 发票文件（上传自动识别并保存待查验） */
+  file?: InvoiceFile;
+}
+
+/** 对账单收款记录（部分收款：多笔到账逐步核销；银行转账记录收付款双方账户） */
+export interface StatementReceipt {
+  id: string;
+  amount: number;
+  date: string;
+  method: ReceiptMethod;
+  remark?: string;
+  /** 付款账户（客户，银行转账时登记；手填新增回写客户档案结算账户） */
+  payerAccount?: BankAccountInfo;
+  /** 收款账户（淡茶半盏，来自余额管理账户；手填新增回写余额管理） */
+  receiverAccount?: BankAccountInfo;
+}
+
+/** 对账单退货冲减记录（未开票直接冲减；已开票开红字发票后在此登记） */
+export interface StatementAdjustment {
+  id: string;
+  amount: number;
+  date: string;
+  reason: string;
+  refCode?: string;
+}
+
+/* ═══════════════════════════════════════════════════════════
+ * 结算中心（采销分离 · 两单制）：销售结算单（应收）与采购结算单（应付）
+ * 对账与结算是同一张结算单的两个阶段；设计见 docs/销售单结算流程设计建议.md
+ * ═══════════════════════════════════════════════════════════ */
+
+/** 结算单状态：待确认 → 已确认 →（部分开票 / 部分收付）→ 已办结；有异议为分支状态 */
+export type StatementStatus = 'pending' | 'confirmed' | 'disputed' | 'closed';
+
+/** 销售结算单来源：淡茶发起对账 / 客户发起对账（客户提供对账单） */
+export type StatementSource = 'dacha' | 'customer';
+
+/** 销售结算单（应收结算一级单据，明细行 = 履约单） */
+export interface SalesStatement {
+  id: string;
+  /** 结算单号 JSXS-YYMMDDXXXX（如 JSXS-2611230001） */
+  code: string;
+  /** 来源：dacha=淡茶发起对账（先发结算单给客户）/ customer=客户发起对账（客户提供对账单） */
+  source: StatementSource;
+  /** 结算对象（直接销售＝客户本人；经平台销售＝平台客户） */
+  settleTarget: string;
+  customerType: string;
+  /** 账期说明（默认账期仅作参考，手工生成时填写） */
+  period: string;
+  lines: StatementLine[];
+  /** 结算金额（淡茶侧计入金额合计；净额 = Σ 明细行金额 − 退货冲减） */
+  amount: number;
+  /** 客户发起对账：客户对账单号（来源=customer 时填写） */
+  customerStatementNo?: string;
+  /** 客户发起对账：客户侧对账金额（来源=customer 时填写，与 amount 的差额即差异） */
+  customerAmount?: number;
+  adjustments: StatementAdjustment[];
+  invoices: StatementInvoice[];
+  receipts: StatementReceipt[];
+  status: StatementStatus;
+  /** 确认对账信息（确认人 / 时间） */
+  confirmedBy?: string;
+  confirmedAt?: string;
+  disputeReason?: string;
+  createdAt: string;
+  createdBy?: string;
+  closedAt?: string;
+  /** 办结后退货提醒：已办结结算单发生退货时的待处理标记 */
+  closedReturnNotice?: string;
+  /** 操作记录（阶段显性化） */
+  ops: { time: string; operator: string; action: string; detail?: string }[];
+}
+
+/** 客户预存余额流水 */
+export interface WalletTxn {
+  id: string;
+  time: string;
+  type: 'recharge' | 'consume' | 'refund';
+  amount: number;
+  balanceAfter: number;
+  refCode?: string;
+  note?: string;
+}
+
+/** 客户预存余额（客户维度预付账户：预付收款登记为余额，对账收款可选余额支付） */
+export interface CustomerWallet {
+  customerId: string;
+  customerName: string;
+  balance: number;
+  txns: WalletTxn[];
+}
+
+/** 采购结算单明细行：纳入的采购单 */
+export interface PurchaseStatementLine {
+  poId: string;
+  poCode: string;
+  orderCode: string;
+  amount: number;
+}
+
+/** 采购结算单进项发票记录（收票登记） */
+export interface PurchaseIncomingInvoice {
+  id: string;
+  invoiceNo: string;
+  amount: number;
+  date: string;
+  /** 发票文件（上传自动识别并保存待查验） */
+  file?: InvoiceFile;
+}
+
+/** 采购结算单付款记录（付款核销；银行转账记录付收款双方账户） */
+export interface PurchasePayment {
+  id: string;
+  amount: number;
+  date: string;
+  account?: string;
+  remark?: string;
+  /** 付款账户（淡茶半盏，来自余额管理账户；手填新增回写余额管理） */
+  payerAccount?: BankAccountInfo;
+  /** 收款账户（合作商，来自合作商档案结算账户；手填新增回写合作商档案） */
+  payeeAccount?: BankAccountInfo;
+}
+
+/** 采购结算单付款节点：prepaid=发货前（先款后货）/ after_receipt=签收后（月结等） */
+export type PurchasePaymentStage = 'prepaid' | 'after_receipt';
+
+/** 采购结算单（应付结算一级单据，明细行 = 采购单；按合作商 + 账期汇总） */
+export interface PurchaseStatement {
+  id: string;
+  /** 结算单号 JSCG-YYMMDDXXXX（如 JSCG-2611250001） */
+  code: string;
+  supplierId: string;
+  supplierName: string;
+  /** 是否有合作商终端（false=品牌商等，对账确认一律由管理后台代确认） */
+  hasTerminal: boolean;
+  period: string;
+  lines: PurchaseStatementLine[];
+  /** 应付金额（= Σ 明细行采购金额） */
+  amount: number;
+  /** 付款节点：prepaid=发货前（先款后货）/ after_receipt=签收后 */
+  paymentStage: PurchasePaymentStage;
+  /** 发货前应付金额（= amount × 预付比例；仅 paymentStage='prepaid' 时使用） */
+  prepaidAmount?: number;
+  invoices: PurchaseIncomingInvoice[];
+  payments: PurchasePayment[];
+  status: 'pending' | 'confirmed' | 'disputed' | 'closed';
+  /** 确认对账信息（确认人 / 时间；后台代确认时 operator 标注） */
+  confirmedBy?: string;
+  confirmedAt?: string;
+  disputeReason?: string;
+  createdAt: string;
+  createdBy?: string;
+  closedAt?: string;
+  /** 操作记录（阶段显性化） */
+  ops: { time: string; operator: string; action: string; detail?: string }[];
 }
 
 /** 订单流转设置 */

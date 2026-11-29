@@ -1,4 +1,5 @@
 import { useState, useEffect, useMemo } from 'react';
+import { useCustomerStore } from '../../stores/customerStore';
 import HScrollBox from '../../components/common/HScrollBox';
 import DetailDrawer, { DrawerSection } from '../../components/common/DetailDrawer';
 import ContentHeader from '../../components/layout/ContentHeader';
@@ -8,11 +9,10 @@ import Button from '../../components/common/Button';
 import { useOrderFlowStore } from '../../stores/orderFlowStore';
 import { usePurchaseStore } from '../../stores/purchaseStore';
 import { usePriceStore } from '../../stores/priceStore';
-import { customerItems } from '../../data/customers';
 import { PROVINCE_NAMES, getCityNames, getDistricts, regionTextOf } from '../../data/regions';
-import { EXTERNAL_PLATFORM_LABELS, EXTERNAL_CHANNEL_LABELS, EXTERNAL_STATUS_LABELS, EXTERNAL_STATUS_COLORS, TRANSFER_SOURCE_LABELS, platformLabelOf } from '../../data/externalOrders';
+import { EXTERNAL_PLATFORM_LABELS, EXTERNAL_CHANNEL_LABELS, TRANSFER_SOURCE_LABELS, platformLabelOf } from '../../data/externalOrders';
 import {
-  buildFamilies, familyStatesOf, fulfillStateOf, settleStateOf, invoiceStateOf, FAMILY_STATE_COLORS, fulfillmentUnitsOf,
+  buildFamilies, familyStatesOf, fulfillStateOf, settleStateOf, orderProgressOf, distributeStateOf, FAMILY_STATE_COLORS, fulfillmentUnitsOf,
 } from '../../utils/salesOrderFamily';
 import type { ExternalOrder } from '../../types';
 import { SalesOrderDetailTabs } from './SalesOrderDetail';
@@ -30,18 +30,11 @@ const pill = (text: string) => {
   );
 };
 
-/** 单笔分发状态药丸（分发状态 7 态文案 + 配色） */
-const orderDistributePill = (o: ExternalOrder) => {
-  const key = EXTERNAL_STATUS_LABELS[o.processStatus] ?? o.processStatus;
-  const c = { bg: EXTERNAL_STATUS_COLORS[o.processStatus]?.bg ?? '#F5F5F5', color: EXTERNAL_STATUS_COLORS[o.processStatus]?.color ?? '#9E9E9E' };
-  return (
-    <span style={{ padding: '2px 8px', borderRadius: 'var(--radius-full)', fontSize: 'var(--text-xs)', fontWeight: 'var(--font-medium)', background: c.bg, color: c.color, whiteSpace: 'nowrap' }}>{key}</span>
-  );
-};
+/** 单笔分发状态药丸（5 态：待分发 / 自营待接单 / 转派比单中 / 转派待接单 / 分发已完成） */
+const orderDistributePill = (o: ExternalOrder) => pill(distributeStateOf(o));
 
 /** 路径标签（与销售单分发页口径一致） */
 function pathLabel(o: ExternalOrder): string {
-  if (o.processStatus === 'report_match_pending') return '转派-报备';
   if (o.path === 'self') return '自营';
   if (o.transferSource) return TRANSFER_SOURCE_LABELS[o.transferSource];
   if (o.distributeMode === 'compare') return '转派-比单';
@@ -53,12 +46,18 @@ function regionText(o: ExternalOrder): string {
   return regionTextOf(o.customerRegion, o.receiverAddress);
 }
 
+/** 客户列宽：履约单分发 / 履约单履约 / 履约单结算的客户列同此宽度（经 Table 的 colMinWidths 指定） */
+export const CUSTOMER_COL_WIDTH = 130;
+/** 履约主体列宽：本页履约单子行的履约主体跨「销售路径（96px）+ 客户」两列（含 8px 列间距）；履约单分发 / 履约单履约的履约主体列同此宽度 */
+export const PARTNER_COL_WIDTH = 96 + CUSTOMER_COL_WIDTH + 8;
+
 /**
  * 销售 · 销售单管理
  * 全部销售单总览：以母销售单（手工录入 / 直连推送）为一行，点击展开该母销售单下全部子履约单；
  * 母销售单行含三状态（分发 / 发货 / 结算），「查看」进入销售单履约详情页。分发订单 Tab 保留自营接单与履约跟踪。
  */
 export default function SalesOrders() {
+  const customerItems = useCustomerStore((st) => st.customers);
   const [entryOpen, setEntryOpen] = useState(false);
 
   /* ── 全部销售单（母单聚合） ── */
@@ -69,7 +68,7 @@ export default function SalesOrders() {
   const [filterDistribute, setFilterDistribute] = useState('');
   const [filterFulfill, setFilterFulfill] = useState('');
   const [filterSettle, setFilterSettle] = useState('');
-  const [filterInvoice, setFilterInvoice] = useState('');
+  const [filterOrderStatus, setFilterOrderStatus] = useState('');
   /* 新增筛选项:草稿态(输入)→ 点「查询」应用 */
   const [draftCustomer, setDraftCustomer] = useState('');
   const [draftReceiver, setDraftReceiver] = useState('');
@@ -93,6 +92,10 @@ export default function SalesOrders() {
   } | null>(null);
   const [pageSize, setPageSize] = useState(10);
   const [page, setPage] = useState(1);
+  /** 取消订单弹窗：母单查看=取消整个销售单（其下全部履约单）；子单查看=取消该履约单自身 */
+  const [cancelTarget, setCancelTarget] = useState<{ ids: string[]; label: string } | null>(null);
+  const [cancelReason, setCancelReason] = useState('');
+  const [cancelErr, setCancelErr] = useState('');
 
   const families = useMemo(() => buildFamilies(flowOrders), [flowOrders]);
 
@@ -105,10 +108,10 @@ export default function SalesOrders() {
     if (filterChannel && f.mother.sourceChannel !== filterChannel) return false;
     if (filterPath && (f.mother.salesPath ?? 'direct') !== filterPath) return false;
     const st = familyStatesOf(f);
+    if (filterOrderStatus && st.orderStatus !== filterOrderStatus) return false;
     if (filterDistribute && st.distribute !== filterDistribute) return false;
     if (filterFulfill && st.fulfill !== filterFulfill) return false;
     if (filterSettle && st.settle !== filterSettle) return false;
-    if (filterInvoice && st.invoice !== filterInvoice) return false;
     // 新增筛选项(查询按钮应用)
     const a = applied;
     if (a.customer && f.mother.customerName !== a.customer) return false;
@@ -128,11 +131,11 @@ export default function SalesOrders() {
       if (a.orderTo && t > a.orderTo) return false;
     }
     return true;
-  }), [families, keyword, filterChannel, filterPath, filterDistribute, filterFulfill, filterSettle, filterInvoice, applied]);
+  }), [families, keyword, filterChannel, filterPath, filterOrderStatus, filterDistribute, filterFulfill, filterSettle, applied]);
 
   const totalPages = Math.max(1, Math.ceil(filteredFamilies.length / pageSize));
   const pagedFamilies = filteredFamilies.slice((page - 1) * pageSize, page * pageSize);
-  useEffect(() => { setPage(1); }, [keyword, filterChannel, filterPath, filterDistribute, filterFulfill, filterSettle, filterInvoice, applied, pageSize]);
+  useEffect(() => { setPage(1); }, [keyword, filterChannel, filterPath, filterOrderStatus, filterDistribute, filterFulfill, filterSettle, applied, pageSize]);
   useEffect(() => { if (page > totalPages) setPage(totalPages); }, [page, totalPages]);
 
   const applyFilters = () => {
@@ -168,7 +171,7 @@ export default function SalesOrders() {
       customerOrderNo: orderEdit.customerOrderNo || undefined,
       customerOrderTime: orderEdit.customerOrderTime || undefined,
     };
-    const coreEditable = (fam.mother.processStatus === 'pending' || fam.mother.processStatus === 'unprocessed' || fam.mother.processStatus === 'report_match_pending') && fam.children.length === 0;
+    const coreEditable = (fam.mother.processStatus === 'pending' || fam.mother.processStatus === 'unprocessed') && fam.children.length === 0;
     if (coreEditable) {
       patch.receiver = orderEdit.receiver;
       patch.receiverPhone = orderEdit.receiverPhone;
@@ -196,7 +199,7 @@ export default function SalesOrders() {
 
   
   /* 列表网格列定义（母单行 + 表头共用，保证对齐） */
-  const GRID = '34px 24px 168px 104px 96px 130px 140px 104px 88px 112px 100px 100px 100px 96px 64px';
+  const GRID = `34px 24px 168px 104px 96px ${CUSTOMER_COL_WIDTH}px 140px 104px 88px 112px 100px 100px 100px 96px 64px`;
 
   const pageBtn = (n: number) => (
     <button
@@ -223,7 +226,7 @@ export default function SalesOrders() {
       <div className="content-body">
         {/* ── 母销售单一行 + 展开子履约单 ── */}
         <>          <div style={{ marginBottom: 'var(--space-4)', fontSize: 'var(--text-sm)', color: 'var(--color-neutral-500)', padding: 'var(--space-3) var(--space-4)', background: 'var(--color-module-current-lightest)', borderRadius: 'var(--radius-md)', lineHeight: 1.7 }}>
-            展示<strong>全部母销售单</strong>：以<strong>手工录入</strong>或<strong>直连推送</strong>的母销售单（SO）为一行（分发/履约/结算/开票四状态为该母销售单含全部子履约单的聚合），点击母销售单行展开其下全部子履约单（FO）；未拆分的母销售单即履约单；点击「查看」进入履约单详情页。
+            展示<strong>全部母销售单</strong>：以<strong>手工录入</strong>或<strong>直连推送</strong>的母销售单（SO）为一行，销售单含<strong>订单状态</strong>（未处理 / 处理中 / 已办结 / 已取消）与<strong>分发 / 履约 / 结算</strong>三个进度聚合；点击母销售单行展开其下全部子履约单（FO）；未拆分的母销售单即履约单；点击「查看」进入履约单详情页。
             逐单分发操作请前往「<strong>销售单管理 → 履约单分发</strong>」；履约进度跟踪见「履约单履约」。
           </div>
 
@@ -241,6 +244,14 @@ export default function SalesOrders() {
               <option value="">全部路径</option>
               <option value="direct">直接销售</option>
               <option value="via_platform">经平台销售</option>
+            </select>
+            <span className="so-f-label">订单状态：</span>
+            <select className="filter-select" value={filterOrderStatus} onChange={(e) => setFilterOrderStatus(e.target.value)}>
+              <option value="">全部订单状态</option>
+              <option value="未处理">未处理</option>
+              <option value="处理中">处理中</option>
+              <option value="已办结">已办结</option>
+              <option value="已取消">已取消</option>
             </select>
             <span className="so-f-label">分发进度：</span>
             <select className="filter-select" value={filterDistribute} onChange={(e) => setFilterDistribute(e.target.value)}>
@@ -264,13 +275,6 @@ export default function SalesOrders() {
               <option value="未结算">未结算</option>
               <option value="结算中">结算中</option>
               <option value="结算完成">结算完成</option>
-            </select>
-            <span className="so-f-label">开票进度：</span>
-            <select className="filter-select" value={filterInvoice} onChange={(e) => setFilterInvoice(e.target.value)}>
-              <option value="">全部开票进度</option>
-              <option value="未开票">未开票</option>
-              <option value="开票中">开票中</option>
-              <option value="开票完成">开票完成</option>
             </select>
 
             {/* 客户:下拉选择 + 输入自动匹配 */}
@@ -339,10 +343,10 @@ export default function SalesOrders() {
                   <span>收货人 / 地区</span>
                   <span style={{ textAlign: 'right' }}>总金额</span>
                   <span style={{ textAlign: 'center' }}>履约单数</span>
+                  <span>订单状态</span>
                   <span>分发进度</span>
                   <span>履约进度</span>
                   <span>结算进度</span>
-                  <span>开票进度</span>
                   <span>录入时间</span>
                   <span style={{ textAlign: 'center' }}>操作</span>
                 </div>
@@ -382,6 +386,7 @@ export default function SalesOrders() {
                         <span style={{ textAlign: 'center' }}>
                           <span style={{ padding: '2px 8px', borderRadius: 'var(--radius-full)', fontSize: 'var(--text-xs)', fontWeight: 'var(--font-medium)', background: '#E3F2FD', color: '#0F64B5', whiteSpace: 'nowrap' }}>{st.total} 单</span>
                         </span>
+                        <span key="os">{pill(st.orderStatus)}</span>
                         <span key="dg" style={{ display: 'inline-flex', alignItems: 'center', gap: 4 }}>
                           {pill(st.distribute)}
                           {st.active > 0 && <span className="mono" style={{ fontSize: 'var(--text-xs)', color: 'var(--color-neutral-500)' }}>{st.distributed}/{st.active}</span>}
@@ -393,10 +398,6 @@ export default function SalesOrders() {
                         <span key="se" style={{ display: 'inline-flex', alignItems: 'center', gap: 4 }}>
                           {pill(st.settle)}
                           {st.active > 0 && <span className="mono" style={{ fontSize: 'var(--text-xs)', color: 'var(--color-neutral-500)' }}>{st.settled}/{st.active}</span>}
-                        </span>
-                        <span key="in" style={{ display: 'inline-flex', alignItems: 'center', gap: 4 }}>
-                          {pill(st.invoice)}
-                          {st.active > 0 && <span className="mono" style={{ fontSize: 'var(--text-xs)', color: 'var(--color-neutral-500)' }}>{st.invoiced}/{st.active}</span>}
                         </span>
                         <span className="cell-muted" style={{ fontSize: 'var(--text-sm)', whiteSpace: 'nowrap' }}>{fmtDate(f.mother.entryTime)}</span>
                         <span style={{ textAlign: 'center' }}>
@@ -419,13 +420,13 @@ export default function SalesOrders() {
                             <span>分发方式</span>
                             <span style={{ gridColumn: 'span 2' }}>履约主体</span>
                             <span>物流进度</span>
-                            <span>品牌数/总数量</span>
+                            <span>品牌/数量</span>
                             <span style={{ textAlign: 'right' }}>金额</span>
                             <span>生成时间</span>
+                            <span>订单进度</span>
                             <span>分发状态</span>
                             <span>履约状态</span>
                             <span>结算状态</span>
-                            <span>开票状态</span>
                             <span style={{ textAlign: 'center' }}>操作</span>
                           </div>
                           {units.length === 0 && (
@@ -440,11 +441,11 @@ export default function SalesOrders() {
                             const pkgTotal = pkgs.length + selfPkgs.length;
                             const delivered = pkgs.filter((x) => x.status === 'delivered' || x.status === 'confirmed').length
                               + selfPkgs.filter((x) => x.status === 'delivered' || x.status === 'confirmed').length;
-                            const fulText = fulfillStateOf(u.underlying, pos);
+                            const fulText = fulfillStateOf(u.underlying);
                             const pendingDist = u.underlying.processStatus === 'pending';
-                            /* 状态色：已确收/妥投=绿 / 履约中=琥珀 / 待分发默认履约=灰 / 已取消=红 */
+                            /* 状态色：已确收/已妥投=绿 / 履约中=琥珀 / 待分发默认履约=灰 / 已取消=红 */
                             const accent = u.underlying.processStatus === 'cancelled' ? '#C62828'
-                              : ['全部已确收', '妥投'].includes(fulText) ? '#2E7D32'
+                              : ['已确收', '已妥投'].includes(fulText) ? '#2E7D32'
                                 : pendingDist && u.virtual ? '#B0B7B0' : '#E6A23C';
                             const badgeBg = accent === '#2E7D32' ? '#E8F5E9'
                               : accent === '#C62828' ? '#FFEBEE'
@@ -490,11 +491,11 @@ export default function SalesOrders() {
                               <span className="mono" style={{ fontSize: 'var(--text-sm)', fontWeight: 'var(--font-semibold)', textAlign: 'right' }}>{money(u.amount)}</span>
                               {/* 生成时间（列表展示日期；详情页展示日期+时分秒） */}
                               <span className="cell-muted mono" style={{ fontSize: 'var(--text-sm)', whiteSpace: 'nowrap' }}>{fmtDate(u.createdAt)}</span>
-                              {/* 分发 / 发货 / 结算状态（与母表头同列对齐） */}
+                              {/* 订单进度 / 分发 / 履约 / 结算状态（收款·开票组合） */}
+                              {pill(orderProgressOf(u.underlying, pos))}
                               {orderDistributePill(u.underlying)}
                               {pill(fulText)}
                               {pill(settleStateOf(u.underlying, pos))}
-                              {pill(invoiceStateOf(u.underlying))}
                               {/* 操作 */}
                               <span style={{ textAlign: 'center' }}>
                                 <Button size="sm" variant="ghost" onClick={(e) => { e.stopPropagation(); setView({ root: f.rootCode, child: u.underlying.code }); }}>查看</Button>
@@ -544,7 +545,7 @@ export default function SalesOrders() {
           const fam = families.find((f) => f.rootCode === view?.root);
           if (!fam) return null;
           const st = familyStatesOf(fam);
-          return <>{pill(st.distribute)}{pill(st.fulfill)}{pill(st.settle)}{pill(st.invoice)}</>;
+          return <>{pill(st.orderStatus)}{pill(st.distribute)}{pill(st.fulfill)}{pill(st.settle)}</>;
         })()}
         subtitle={(() => {
           const fam = families.find((f) => f.rootCode === view?.root);
@@ -555,7 +556,10 @@ export default function SalesOrders() {
         mode="view"
         footer={(() => {
           const fam = families.find((f) => f.rootCode === view?.root);
-          const manual = fam?.mother.sourceChannel === 'manual';
+          const isChild = !!view?.child;
+          const childOrder = isChild && fam
+            ? (fam.children.find((c) => c.code === view!.child) ?? (fam.mother.code === view!.child ? fam.mother : null))
+            : null;
           if (view?.edit && orderEdit) {
             return (
               <>
@@ -564,15 +568,33 @@ export default function SalesOrders() {
               </>
             );
           }
+          const canCancel = !!fam && (isChild
+            ? !!childOrder && childOrder.processStatus !== 'cancelled'
+            : fam.mother.processStatus !== 'cancelled');
           return (
             <>
               <Button variant="ghost" onClick={() => setView(null)}>关闭</Button>
-              {manual && (
+              {!isChild && fam && fam.mother.processStatus !== 'cancelled' && (
                 <Button onClick={() => {
                   const fam2 = families.find((f) => f.rootCode === view?.root);
                   if (fam2) startOrderEdit(fam2.mother);
                   setView((v) => (v ? { ...v, edit: true } : v));
                 }}>修改</Button>
+              )}
+              {canCancel && fam && (
+                <Button
+                  style={{ background: 'var(--color-module-current-secondary)', borderColor: 'var(--color-module-current-secondary)', color: '#fff' }}
+                  onClick={() => {
+                    const ids = isChild && childOrder
+                      ? [childOrder.id]
+                      : (fam.children.length > 0
+                        ? fam.children.filter((c) => c.processStatus !== 'cancelled').map((c) => c.id)
+                        : [fam.mother.id]);
+                    setCancelTarget({ ids, label: isChild && childOrder ? childOrder.code : fam.rootCode });
+                    setCancelReason('');
+                    setCancelErr('');
+                  }}
+                >取消订单</Button>
               )}
             </>
           );
@@ -582,7 +604,7 @@ export default function SalesOrders() {
           const fam = families.find((f) => f.rootCode === view?.root);
           if (!fam) return null;
           const m = fam.mother;
-          const coreEditable = (m.processStatus === 'pending' || m.processStatus === 'unprocessed' || m.processStatus === 'report_match_pending') && fam.children.length === 0;
+          const coreEditable = (m.processStatus === 'pending' || m.processStatus === 'unprocessed') && fam.children.length === 0;
           if (view?.edit && orderEdit) {
             return (
               <>
@@ -641,7 +663,7 @@ export default function SalesOrders() {
                   </>
                 ) : (
                   <div style={{ padding: 'var(--space-3) var(--space-4)', background: 'var(--color-neutral-50)', borderRadius: 'var(--radius-md)', fontSize: 'var(--text-sm)', color: 'var(--color-neutral-500)', lineHeight: 1.7 }}>
-                    订单已进入待接单 / 比单状态或已拆分，<strong>收货信息与商品明细不可修改</strong>；仅客户侧订单号 / 客户下单时间可修改。
+                    订单已进入分发 / 履约 / 结算阶段或已拆分，<strong>仅支持修改客户侧订单号 / 客户下单时间</strong>；收货信息与商品明细不可修改。
                   </div>
                 )}
               </>
@@ -653,11 +675,46 @@ export default function SalesOrders() {
               family={fam}
               poDocs={poDocs}
               initialTab={view?.child ?? 'info'}
-              showStates={false}
             />
           );
         })()}
       </DetailDrawer>
+
+      {/* ── 取消订单弹窗（取消原因必填） ── */}
+      {cancelTarget && (
+        <div className="category-dialog-overlay" onClick={() => setCancelTarget(null)}>
+          <div className="category-dialog" onClick={(e) => e.stopPropagation()} style={{ width: 440 }}>
+            <div style={{ fontSize: 'var(--text-lg)', fontWeight: 'var(--font-semibold)', marginBottom: 'var(--space-2)' }}>取消订单</div>
+            <div style={{ fontSize: 'var(--text-sm)', color: 'var(--color-neutral-500)', marginBottom: 'var(--space-3)', lineHeight: 1.7 }}>
+              确认取消 <strong className="mono">{cancelTarget.label}</strong>
+              {cancelTarget.ids.length > 1 ? `（含 ${cancelTarget.ids.length} 张履约单）` : ''}？
+              取消后<strong>订单进度变为已取消</strong>，不再参与后续流转。
+            </div>
+            <div style={{ marginBottom: 'var(--space-3)' }}>
+              <label style={{ display: 'block', fontSize: 'var(--text-sm)', fontWeight: 'var(--font-medium)', marginBottom: 'var(--space-1)' }}>取消原因 *</label>
+              <input className="filter-input" placeholder="如：客户取消采购计划 / 地址错误无法送达" value={cancelReason} onChange={(e) => { setCancelReason(e.target.value); setCancelErr(''); }} style={{ width: '100%' }} />
+              {cancelErr && <div style={{ fontSize: 'var(--text-sm)', color: 'var(--color-danger, #CB405D)', marginTop: 'var(--space-1)' }}>{cancelErr}</div>}
+            </div>
+            <div style={{ display: 'flex', justifyContent: 'flex-end', gap: 'var(--space-3)' }}>
+              <Button variant="ghost" onClick={() => setCancelTarget(null)}>关闭</Button>
+              <Button
+                style={{ background: 'var(--color-module-current-secondary)', borderColor: 'var(--color-module-current-secondary)', color: '#fff' }}
+                onClick={() => {
+                  if (!cancelReason.trim()) { setCancelErr('请填写取消原因'); return; }
+                  const fails: string[] = [];
+                  for (const id of cancelTarget.ids) {
+                    const r = useOrderFlowStore.getState().cancelOrder(id, cancelReason);
+                    if (!r.ok) fails.push(r.msg);
+                  }
+                  if (fails.length > 0) { setCancelErr(fails[0]); return; }
+                  setCancelTarget(null);
+                  setView(null);
+                }}
+              >确认取消</Button>
+            </div>
+          </div>
+        </div>
+      )}
 
       {/* ── 新建销售单弹窗（复用新建销售单页面表单） ── */}
       <SalesOrderEntryModal open={entryOpen} onClose={() => setEntryOpen(false)} />

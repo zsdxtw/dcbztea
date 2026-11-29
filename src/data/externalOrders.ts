@@ -4,6 +4,7 @@
  * 基础种子覆盖全部状态 + 程序化生成的 53 条随机状态演示订单（buildDemoOrders）
  */
 import type { ExternalOrder, ExternalOrderItem, ExternalPlatform, FulfillmentStage } from '../types';
+import { customerItems } from './customers';
 
 const minutesLater = (m: number) => Date.now() + m * 60 * 1000;
 
@@ -158,7 +159,7 @@ const baseSeeds: ExternalOrder[] = [
     ],
   },
 
-  /* ── 报备-匹配待确认（录入即命中云茶商品报备，待人工确认后分发） ── */
+  /* ── 转派待接单（报备转出：人工匹配云茶商品报备后直接转出） ── */
   {
     id: 'eo12', code: 'SO-2610250005', platform: 'pdd', externalOrderNo: 'PDD-3355660-2',
     customerName: '无锡梅园茶舍', customerType: '直营客户', customerRegion: '江苏无锡',
@@ -167,17 +168,18 @@ const baseSeeds: ExternalOrder[] = [
     receiver: '梅园茶舍采购部', receiverPhone: '0510-8230****', receiverAddress: '江苏无锡市滨湖区梁溪路88号',
     remark: '拼多多百亿补贴订单',
     entryTime: '2026-10-25', operator: '运营小周', sourceChannel: 'push',
-    processStatus: 'report_match_pending',
+    processStatus: 'distribute_pending',
     reportMatches: [{ reportCode: 'BB20260910003', reportType: 'product', partnerId: '11', partnerName: '杭州云茶供应链管理有限公司' }],
     path: 'distribute',
     partnerId: '11', partnerName: '杭州云茶供应链管理有限公司',
+    transferSource: 'report',
     history: [
       { time: '2026-10-25', action: '直连推送订单', detail: '拼多多 API 自动同步' },
-      { time: '2026-10-25', action: '命中报备，待确认匹配', detail: '命中商品报备 BB20260910003（水金龟 · 江苏区域）→ 杭州云茶供应链管理有限公司 · 待人工确认后分发' },
+      { time: '2026-10-25', action: '人工匹配报备并转出', detail: '人工勾选商品报备 BB20260910003（水金龟 · 江苏区域）→ 杭州云茶供应链管理有限公司 · 等待合作商接单' },
     ],
   },
 
-  /* ── 转派待接单（报备转派：命中云茶商品报备自动转出） ── */
+  /* ── 转派待接单（报备转派：人工匹配云茶商品报备后转出） ── */
   {
     id: 'eo2', code: 'SO-2610240002', platform: 'jd', externalOrderNo: 'JD-20581773',
     customerName: '苏州吴门茶事', customerType: '个人客户', customerRegion: '江苏苏州',
@@ -192,7 +194,7 @@ const baseSeeds: ExternalOrder[] = [
     transferSource: 'report', transferTime: '2026-10-24',
     history: [
       { time: '2026-10-24', action: '手工录入订单', detail: '京东平台' },
-      { time: '2026-10-24', action: '报备命中自动转出', detail: '命中商品报备 BB20260910003（水金龟 · 江苏区域）→ 杭州云茶供应链管理有限公司 · 等待合作商接单' },
+      { time: '2026-10-24', action: '人工匹配报备并转出', detail: '人工勾选商品报备 BB20260910003（水金龟 · 江苏区域）→ 杭州云茶供应链管理有限公司 · 等待合作商接单' },
     ],
   },
 
@@ -379,6 +381,44 @@ const DEMO_PLATFORM_CUSTOMERS = [
   { id: 'p3', name: '易积通' },
 ];
 
+/** 已定标比单会话（历史比单记录：报名报价、评分明细与按商品中单结果） */
+function scoredCompareOf(
+  items: ExternalOrderItem[],
+  winner: { id: string; name: string },
+  rivals: { id: string; name: string }[],
+  day: string,
+): NonNullable<ExternalOrder['compare']> {
+  const total = items.reduce((s, it) => s + it.price * it.quantity, 0);
+  const floor = Math.round(total * 0.88);
+  const quotes = [
+    { supplierId: winner.id, supplierName: winner.name, amount: Math.round(total * 0.9), quoteTime: `${day} 10:05`, items: items.map((it) => it.productName) },
+    ...rivals.slice(0, 2).map((r, idx) => ({
+      supplierId: r.id,
+      supplierName: r.name,
+      amount: Math.round(total * (0.93 + idx * 0.03)),
+      quoteTime: `${day} 10:${String(12 + idx * 8).padStart(2, '0')}`,
+      items: idx === 0 ? [items[0].productName] : items.map((it) => it.productName),
+    })),
+  ];
+  const minQuote = Math.min(...quotes.map((q) => q.amount));
+  const scores: Record<string, { quoteScore: number; scoreScore: number; total: number }> = {};
+  quotes.forEach((q, idx) => {
+    const quoteScore = Math.round((minQuote / q.amount) * 100);
+    const scoreScore = 60 + (quotes.length - idx) * 8;
+    scores[q.supplierId] = { quoteScore, scoreScore, total: Math.round((quoteScore * 0.5 + scoreScore * 0.5) * 10) / 10 };
+  });
+  return {
+    deadline: new Date(`${day}T12:00:00`).getTime(),
+    floorRule: { type: 'discount', value: 88 },
+    floorNote: `报名报价不得低于订单金额的 88 折（¥${floor.toLocaleString()}）`,
+    quotes,
+    scored: true,
+    scores,
+    winnerId: winner.id,
+    itemAwards: Object.fromEntries(items.map((it) => [it.productName, winner.name])),
+  };
+}
+
 /** 销售单编号：SO- + YYMMDD + 4 位序号；按日期登记已有最大序号，演示数据续号生成不重复 */
 const soDaySeq = new Map<string, number>();
 const registerSOCode = (code: string) => {
@@ -479,17 +519,16 @@ function buildDemoOrders(): ExternalOrder[] {
   orders[orders.length - 6].parentCode = famBMother.code;
   orders[orders.length - 6].code = `${famBMother.code}LY02`;
 
-  /* ── 报备-匹配待确认 ×4（命中两条已审批报备） ── */
+  /* ── 待分发 ×4（含人工匹配报备候选商品，报备匹配为人工操作不再自动流转） ── */
   for (let i = 0; i < 4; i++) {
     const s = next();
     const useJs = i % 2 === 0;
     const cust = DEMO_CUSTOMERS[(s * 3) % DEMO_CUSTOMERS.length];
     const prod = useJs ? DEMO_REPORT_PRODUCTS.jsRock : DEMO_REPORT_PRODUCTS.national;
-    const reportCode = useJs ? 'BB20260910003' : 'BB20260901006';
     const order = buildOne(s, {
       items: [{ productId: prod.productId, productName: prod.name, spec: prod.spec, quantity: 10 + i * 6, price: prod.price }],
-      processStatus: 'report_match_pending',
-      history: [{ time: D(s), action: '命中报备，待确认匹配', detail: `命中商品报备 ${reportCode} → 杭州云茶供应链管理有限公司 · 待人工确认后分发` }],
+      processStatus: 'pending',
+      history: [{ time: D(s), action: '送去分发', detail: '进入履约单分发 · 待选择分发路径（报备匹配需人工处理）' }],
     });
     order.customerName = useJs ? cust.name : order.customerName;
     order.customerRegion = useJs ? `江苏${['苏州', '南京', '无锡', '常州'][i]}` : order.customerRegion;
@@ -497,10 +536,6 @@ function buildDemoOrders(): ExternalOrder[] {
       const c = DEMO_CUSTOMERS[(i * 3) % 4];
       order.receiverAddress = `江苏${['苏州市', '南京市', '无锡市', '常州市'][i]}${c.dist}${c.street}`;
     }
-    order.reportMatches = [{ reportCode, reportType: 'product', partnerId: '11', partnerName: '杭州云茶供应链管理有限公司' }];
-    order.path = 'distribute';
-    order.partnerId = '11';
-    order.partnerName = '杭州云茶供应链管理有限公司';
     orders.push(order);
   }
 
@@ -568,8 +603,9 @@ function buildDemoOrders(): ExternalOrder[] {
     const s = next();
     const p = DEMO_PARTNERS[i % DEMO_PARTNERS.length];
     const src = sources[i % sources.length];
+    const items = pickItems(s);
     orders.push(buildOne(s, {
-      items: pickItems(s),
+      items,
       processStatus: 'distribute_pending',
       history: [{ time: D(s), action: { report: '报备匹配确认转出', assign: '指定转派', compare: '比单定标（按商品·积分优先）' }[src], detail: `→ ${p.name} · 等待合作商接单` }],
       extra: {
@@ -577,6 +613,10 @@ function buildDemoOrders(): ExternalOrder[] {
         partnerId: p.id, partnerName: p.name,
         transferSource: src, transferTime: D(s),
         ...(src === 'report' ? { reportMatches: [{ reportCode: 'BB20260901006', reportType: 'product', partnerId: p.id, partnerName: p.name }] } : {}),
+        ...(src === 'compare' ? {
+          compare: scoredCompareOf(items, p, [DEMO_PARTNERS[(i + 1) % DEMO_PARTNERS.length], DEMO_PARTNERS[(i + 3) % DEMO_PARTNERS.length]], D(s)),
+          distributeMode: 'compare',
+        } : {}),
       },
     }));
   }
@@ -586,6 +626,8 @@ function buildDemoOrders(): ExternalOrder[] {
   const motherCodeC = famC.code.replace(/9\d$/, '80');
   famC.parentCode = motherCodeC; famC.code = `${motherCodeC}LY01`;
   famC.transferSource = 'compare';
+  famC.distributeMode = 'compare';
+  famC.compare = scoredCompareOf(famC.items, { id: famC.partnerId!, name: famC.partnerName! }, [DEMO_PARTNERS[0], DEMO_PARTNERS[4]], D(20));
   famC.history.push({ time: D(20), action: '比单定标（按商品·积分优先）', detail: `按商品积分排名第一中单 → ${famC.partnerName} · 等待合作商接单` });
   famC2.parentCode = motherCodeC; famC2.code = `${motherCodeC}LY02`;
   famC2.processStatus = 'pending';
@@ -907,8 +949,9 @@ function buildDemoOrders(): ExternalOrder[] {
     const p = DEMO_PARTNERS[(i + 5) % DEMO_PARTNERS.length];
     const src = sources[i % sources.length];
     const ps = psList[i];
+    const items = pickItems(s);
     orders.push(buildOne(s, {
-      items: pickItems(s),
+      items,
       processStatus: 'processed',
       history: [
         { time: D(s), action: { report: '报备匹配确认转出', assign: '指定转派', compare: '比单定标（按商品·积分优先）' }[src], detail: `→ ${p.name}` },
@@ -919,44 +962,56 @@ function buildDemoOrders(): ExternalOrder[] {
         partnerId: p.id, partnerName: p.name,
         transferSource: src, transferTime: D(s),
         partnerStatus: ps,
+        ...(src === 'compare' ? {
+          compare: scoredCompareOf(items, p, [DEMO_PARTNERS[(i + 1) % DEMO_PARTNERS.length], DEMO_PARTNERS[(i + 2) % DEMO_PARTNERS.length]], D(s)),
+          distributeMode: 'compare',
+        } : {}),
       },
     }));
   }
 
-  /* ── 已完成（已结算）×6 ── */
+  /* ── 已确收结算样例 ×6（覆盖 结算中 / 已办结 组合） ── */
   for (let i = 0; i < 6; i++) {
     const s = next();
     const p = DEMO_PARTNERS[(i + 2) % DEMO_PARTNERS.length];
     const src = sources[i % sources.length];
     const onTime = i % 3 !== 0;
+    const invoiced = i === 0 || i === 1 || i === 4 || i === 5;
+    const manuallyClosed = i === 3;
     orders.push(buildOne(s, {
       items: pickItems(s),
       processStatus: 'processed',
       history: [
         { time: D(s), action: { report: '报备匹配确认转出', assign: '指定转派', compare: '比单定标（按商品·积分优先）' }[src], detail: `→ ${p.name}` },
-        { time: D(s), action: '结算完成', detail: onTime ? '按时履约 · 积分 +5' : '超时发货 · 积分 -5' },
+        { time: D(s), action: '客户确认收货', detail: '履约已确收' },
+        { time: D(s), action: '发起对账结算', detail: '订单进度＝结算中' },
+        { time: D(s), action: '登记收款', detail: onTime ? '按时履约 · 积分 +5' : '超时发货 · 积分 -5' },
+        ...(invoiced ? [{ time: D(s), action: '登记开票（全部）', detail: '收款 + 开票完成 → 已办结' }] : []),
+        ...(manuallyClosed ? [{ time: D(s), action: '手工办结', detail: '已收款未开票，手工办结 → 已办结' }] : []),
       ],
       extra: {
         path: 'distribute', distributeMode: 'assign',
         partnerId: p.id, partnerName: p.name,
         transferSource: src, transferTime: D(s),
         partnerStatus: 'confirmed', settleOnTime: onTime,
-        ...(i === 0 ? { invoiceStatus: 'invoiced' as const } : i === 1 ? { invoiceStatus: 'partial' as const } : {}),
+        settled: true, settlementStarted: true,
+        ...(invoiced ? { invoiceStatus: (i === 1 ? 'partial' : 'invoiced') as 'partial' | 'invoiced' } : {}),
+        ...(manuallyClosed ? { closed: true } : {}),
       },
     }));
   }
 
-  /* ── 已取消 ×2（分发环节 / 履约环节各 1，分发与履约状态均显示已取消） ── */
+  /* ── 已取消 ×2（订单进度＝已取消；分发 / 履约状态不再展示已取消） ── */
   for (let i = 0; i < 2; i++) {
     const s = next();
     const hist = i === 0
       ? [{ time: D(s), action: '手工录入订单', detail: '演示数据' },
-         { time: D(s), action: '取消订单', detail: '客户取消采购计划 → 分发状态与履约状态均为已取消' }]
+         { time: D(s), action: '取消订单', detail: '客户取消采购计划 → 订单进度＝已取消' }]
       : [{ time: D(s), action: '手工录入订单', detail: '演示数据' },
          { time: D(s), action: '指定转派', detail: '→ 福建正山堂茶业有限责任公司' },
          { time: D(s), action: '合作商接单', detail: '合作商终端接单' },
          { time: D(s), action: '合作商发货', detail: '1 个包裹发出' },
-         { time: D(s), action: '取消订单', detail: '收货地址错误且无法送达 → 订单取消（履约状态同步已取消）' }];
+         { time: D(s), action: '取消订单', detail: '收货地址错误且无法送达 → 订单进度＝已取消' }];
     orders.push(buildOne(s, {
       items: pickItems(s),
       processStatus: 'cancelled',
@@ -1002,6 +1057,16 @@ const withSeedFulfillment = (o: ExternalOrder): ExternalOrder => {
 
 export const externalOrderSeeds: ExternalOrder[] = [...baseSeeds, ...buildDemoOrders()].map(withSeedFulfillment);
 
+/* ── 客户档案关联（2026-11-28 起：销售单按客户编号关联客户） ──
+ * 按客户名回填 customerId / customerCode；客户名不在档案中的演示客户保持未关联（名称兜底匹配仍可用）。 */
+for (const o of externalOrderSeeds) {
+  const c = customerItems.find((x) => x.name === o.customerName);
+  if (c) {
+    o.customerId = c.id;
+    o.customerCode = c.customerCode;
+  }
+}
+
 export const EXTERNAL_PLATFORM_LABELS: Record<ExternalPlatform, string> = {
   tmall: '天猫',
   jd: '京东',
@@ -1018,9 +1083,8 @@ export const EXTERNAL_CHANNEL_LABELS: Record<string, string> = {
 export const EXTERNAL_STATUS_LABELS: Record<string, string> = {
   unprocessed: '未分发',
   pending: '待分发',
-  report_match_pending: '报备-匹配待确认',
   self_pending: '自营待接单',
-  comparing: '分发比单中',
+  comparing: '转派比单中',
   distribute_pending: '转派待接单',
   processed: '分发已完成',
   cancelled: '已取消',
@@ -1039,7 +1103,6 @@ export const SOURCE_TAG_LABELS: Record<string, { label: string; bg: string; colo
 export const EXTERNAL_STATUS_COLORS: Record<string, { bg: string; color: string }> = {
   unprocessed: { bg: '#F5F5F5', color: '#9E9E9E' },
   pending: { bg: '#FFF3E0', color: '#E65100' },
-  report_match_pending: { bg: '#E0F7FA', color: '#00838F' },
   self_pending: { bg: '#E3F2FD', color: '#0F64B5' },
   comparing: { bg: '#F3E5F5', color: '#7B1FA2' },
   distribute_pending: { bg: '#E0F2F1', color: '#00695C' },

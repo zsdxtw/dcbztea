@@ -5,14 +5,14 @@ import Card from '../../components/common/Card';
 import Button from '../../components/common/Button';
 import { DrawerSection, InfoGrid, InfoItem } from '../../components/common/DetailDrawer';
 import { useOrderFlowStore } from '../../stores/orderFlowStore';
+import { useCustomerStore, orderPlatformRate, customerByRef } from '../../stores/customerStore';
 import { usePurchaseStore } from '../../stores/purchaseStore';
 import { usePriceStore, effectiveCustomerQuote } from '../../stores/priceStore';
 import { calcPlatformNetPrice } from '../../data/prices';
-import { customerItems } from '../../data/customers';
 import { regionTextOf } from '../../data/regions';
 import { EXTERNAL_CHANNEL_LABELS, EXTERNAL_PLATFORM_LABELS, TRANSFER_SOURCE_LABELS } from '../../data/externalOrders';
 import {
-  buildFamilies, familyStatesOf, distributeStateOf, fulfillStateOf, settleStateOf, invoiceStateOf, FAMILY_STATE_COLORS, fulfillmentUnitsOf,
+  buildFamilies, familyStatesOf, distributeStateOf, fulfillStateOf, settleStateOf, receiveStateOf, invoiceStateOf, orderProgressOf, FAMILY_STATE_COLORS, fulfillmentUnitsOf,
   type OrderFamily,
 } from '../../utils/salesOrderFamily';
 import { fulfillmentTimes } from '../../utils/fulfillment';
@@ -31,7 +31,6 @@ const pill = (text: string) => {
 
 /** 路径标签（与销售单分发页口径一致） */
 function pathLabel(o: ExternalOrder): string {
-  if (o.processStatus === 'report_match_pending') return '转派-报备';
   if (o.path === 'self') return '自营';
   if (o.transferSource) return TRANSFER_SOURCE_LABELS[o.transferSource];
   if (o.distributeMode === 'compare') return '转派-比单';
@@ -39,22 +38,25 @@ function pathLabel(o: ExternalOrder): string {
 }
 
 /** 信息项 */
-/** 商品明细表（字段参照新建销售单：序号/图片/名称/品牌/规格/市场价+京东天猫价/销售报价/数量/销售实价/小计；经平台订单多一列销平台实价） */
-export function ProductItemsTable({ items, customerName, salesPath, platformCustomerId, platform, footerAmount }: {
+/** 商品明细表（字段参照新建销售单：序号/图片/名称/品牌/规格/市场价+京东天猫价/销售报价/数量/销售实价/小计；经平台订单多一列销平台实价——扣点取订单下单快照） */
+export function ProductItemsTable({ items, customerCode, customerName, salesPath, platformCustomerId, platform, platformRateSnapshot, footerAmount }: {
   items: ExternalOrder['items'];
+  /** 关联客户编号（匹配客户档案按编号优先、名称兜底） */
+  customerCode?: string;
   customerName: string;
   salesPath?: ExternalOrder['salesPath'];
   platformCustomerId?: string;
   platform?: ExternalOrder['platform'];
+  /** 订单平台扣点快照%（下单时点固化；缺省回退客户档案现值——旧数据兜底） */
+  platformRateSnapshot?: number;
   footerAmount?: number;
 }) {
   const products = usePriceStore((s) => s.products);
   const customerQuotes = usePriceStore((s) => s.customerQuotes);
+  const customerItems = useCustomerStore((st) => st.customers);
   const isVia = salesPath === 'via_platform';
-  const customer = customerItems.find((c) => c.name === customerName);
-  const rate = isVia && platformCustomerId
-    ? customerItems.find((c) => c.id === platformCustomerId)?.platformCommissionRates?.[platformCustomerId]
-    : undefined;
+  const customer = customerByRef(customerCode, customerName);
+  const rate = isVia ? orderPlatformRate({ salesPath, platformCustomerId, customerCode, customerName, platformRateSnapshot }) : undefined;
   return (
     <table className="detail-inline-table">
       <thead><tr>
@@ -78,7 +80,7 @@ export function ProductItemsTable({ items, customerName, salesPath, platformCust
           const quote = customer && customer.type !== 'personal'
             ? effectiveCustomerQuote(customerQuotes, customer.id, p ? p.id : it.productId, products)
             : undefined;
-          const net = rate !== undefined ? calcPlatformNetPrice(it.price, rate) : undefined;
+          const net = rate !== undefined ? calcPlatformNetPrice(it.price, `${rate}%`) : undefined;
           return (
             <tr key={i}>
               <td className="mono" style={{ color: 'var(--color-neutral-400)' }}>{i + 1}</td>
@@ -120,10 +122,9 @@ export function ProductItemsTable({ items, customerName, salesPath, platformCust
  * ────────────────────────────────────────────── */
 
 /** 母销售单信息内容（「销售单信息」Tab 内分 订单信息 / 收货信息 / 商品信息 三段，参照分发详情页 DrawerSection 样式） */
-function MotherOrderInfoSection({ family, showStates = true }: { family: OrderFamily; showStates?: boolean }) {
+export function MotherOrderInfoSection({ family }: { family: OrderFamily }) {
   const mother = family.mother;
   const children = family.children;
-  const states = familyStatesOf(family);
   const amount = (children.length > 0 ? children : family.all).reduce((s, o) => s + o.totalAmount, 0);
   /* 商品信息：按商品规格聚合（拆单家族合并全部子履约单商品行） */
   const productRows = (() => {
@@ -139,26 +140,6 @@ function MotherOrderInfoSection({ family, showStates = true }: { family: OrderFa
   })();
   return (
     <>
-      {showStates && (
-        <div style={{ display: 'flex', gap: 'var(--space-2)', marginBottom: 'var(--space-4)', flexWrap: 'wrap' }}>
-          <span style={{ display: 'inline-flex', alignItems: 'center', gap: 4 }}>
-            {pill(states.distribute)}
-            {states.active > 0 && <span className="mono" style={{ fontSize: 'var(--text-xs)', color: 'var(--color-neutral-500)' }}>{states.distributed}/{states.active}</span>}
-          </span>
-          <span style={{ display: 'inline-flex', alignItems: 'center', gap: 4 }}>
-            {pill(states.fulfill)}
-            {states.active > 0 && <span className="mono" style={{ fontSize: 'var(--text-xs)', color: 'var(--color-neutral-500)' }}>{states.fulfilled}/{states.active}</span>}
-          </span>
-          <span style={{ display: 'inline-flex', alignItems: 'center', gap: 4 }}>
-            {pill(states.settle)}
-            {states.active > 0 && <span className="mono" style={{ fontSize: 'var(--text-xs)', color: 'var(--color-neutral-500)' }}>{states.settled}/{states.active}</span>}
-          </span>
-          <span style={{ display: 'inline-flex', alignItems: 'center', gap: 4 }}>
-            {pill(states.invoice)}
-            {states.active > 0 && <span className="mono" style={{ fontSize: 'var(--text-xs)', color: 'var(--color-neutral-500)' }}>{states.invoiced}/{states.active}</span>}
-          </span>
-        </div>
-      )}
       <DrawerSection title="订单信息">
         <InfoGrid cols={4}>
           <InfoItem label="销售单号" mono emph>{family.rootCode}</InfoItem>
@@ -168,6 +149,7 @@ function MotherOrderInfoSection({ family, showStates = true }: { family: OrderFa
           <InfoItem label="下单平台">{mother.salesPath === 'via_platform' ? (mother.platformCustomerName ?? '—') : '—'}</InfoItem>
           <InfoItem label="平台订单号" mono>{mother.externalOrderNo}</InfoItem>
           <InfoItem label="客户" emph>{`${mother.customerName}（${mother.customerType}）`}</InfoItem>
+          <InfoItem label="客户编号" mono>{mother.customerCode ?? '—'}</InfoItem>
           <InfoItem label="客户区域">{regionTextOf(mother.customerRegion, mother.receiverAddress)}</InfoItem>
           <InfoItem label="总金额" mono valueStyle={{ color: 'var(--color-module-current-base)', fontWeight: 'var(--font-semibold)' }}>{money(amount)}</InfoItem>
           <InfoItem label="履约单数">{children.length > 0 ? `${children.length} 单` : '1 单（未拆分，母销售单即履约单）'}</InfoItem>
@@ -197,6 +179,7 @@ function MotherOrderInfoSection({ family, showStates = true }: { family: OrderFa
           salesPath={mother.salesPath}
           platformCustomerId={mother.platformCustomerId}
           platform={mother.platform}
+          platformRateSnapshot={mother.platformRateSnapshot}
           footerAmount={amount}
         />
       </DrawerSection>
@@ -218,8 +201,8 @@ export function FulfillmentProgressBlock({ order, poDocs }: { order: ExternalOrd
       <div style={{ marginBottom: 'var(--space-3)', padding: 'var(--space-3) var(--space-4)', background: 'var(--color-neutral-50)', borderRadius: 'var(--radius-md)' }}>
         <div style={{ display: 'flex', alignItems: 'center', gap: 'var(--space-2)', marginBottom: 'var(--space-3)' }}>
           <span style={{ fontSize: 'var(--text-sm)', fontWeight: 'var(--font-semibold)' }}>销售履约状态</span>
-          {pill(fulfillStateOf(order, poDocs))}
-          <span style={{ fontSize: 'var(--text-xs)', color: 'var(--color-neutral-400)' }}>待接单 → 已接单 → 运输中 / 妥投 → 已确收</span>
+          {pill(fulfillStateOf(order))}
+          <span style={{ fontSize: 'var(--text-xs)', color: 'var(--color-neutral-400)' }}>待接单 → 已接单 → 运输中 → 已妥投 → 已确收</span>
         </div>
         <div style={{ display: 'grid', gridTemplateColumns: 'repeat(5, minmax(0, 1fr))', gap: 'var(--space-3)' }}>
           {fulfillmentTimes(order).map((t) => (
@@ -229,6 +212,26 @@ export function FulfillmentProgressBlock({ order, poDocs }: { order: ExternalOrd
             </div>
           ))}
         </div>
+        {/* 说明与演示推进：物流状态以联机查询物流公司的结果为准（查询到妥投即进入已妥投，不手动推进）；妥投后的「确认收货」在履约单履约列表操作列进行 */}
+        {(() => {
+          const stage = order.fulfillment?.stage;
+          const partnerChain = order.processStatus === 'processed' && order.path === 'distribute' && !!order.partnerName;
+          const canDemoShip = partnerChain && order.partnerStatus === 'accepted';
+          const hint = stage === 'transit'
+            ? '物流已妥投：请在「履约单履约」列表操作列点击「确认收货」→ 已确收，随后在「履约单结算」页发起对账'
+            : stage === 'shipping'
+              ? '物流状态以联机查询物流公司的结果为准，查询到妥投后进入已妥投'
+              : canDemoShip
+                ? '接单 / 发货由履约主体推进；物流状态以联机查询物流公司的结果为准，妥投后在「履约单履约」列表确认收货'
+                : null;
+          if (!hint) return null;
+          return (
+            <div style={{ display: 'flex', gap: 'var(--space-3)', marginTop: 'var(--space-3)', flexWrap: 'wrap', alignItems: 'center' }}>
+              {canDemoShip && <Button size="sm" onClick={() => useOrderFlowStore.getState().advancePartner(order.id, 'shipping')}>推进：发货</Button>}
+              <span style={{ fontSize: 'var(--text-xs)', color: 'var(--color-neutral-400)' }}>{hint}</span>
+            </div>
+          );
+        })()}
       </div>
 
       {/* 发货情况（包裹1、包裹2…：该履约单下全部发货包裹，PO 包裹 + 自营分仓发货；不单独成标签组） */}
@@ -340,72 +343,95 @@ export function FulfillmentProgressBlock({ order, poDocs }: { order: ExternalOrd
   );
 }
 
-/** 结算 & 开票块：结算状态 / 开票状态 / 结算履约（按发货单结算口径，与履约单详情一致） */
+/** 结算 & 开票块：收款 / 开票 / 结算状态（收款·开票二维组合；订单状态在履约单属性区展示） */
 export function SettleInvoiceBlock({ order, poDocs }: { order: ExternalOrder; poDocs: PurchaseDoc[] }) {
   return (
     <InfoGrid cols={4}>
-      <InfoItem label="结算状态">{pill(settleStateOf(order, poDocs))}</InfoItem>
+      <InfoItem label="收款状态">{pill(receiveStateOf(order, poDocs))}</InfoItem>
       <InfoItem label="开票状态">{pill(invoiceStateOf(order))}</InfoItem>
-      <InfoItem label="结算履约">{order.settleOnTime === true ? '按时（积分 +5）' : order.settleOnTime === false ? '超时（积分 -5）' : '未结算'}</InfoItem>
+      <InfoItem label="结算状态">{pill(settleStateOf(order, poDocs))}</InfoItem>
     </InfoGrid>
   );
 }
+
+/** 履约单详情内部分区 Tab（样式参照客户列表详情页顶部标签） */
+type UnitTab = 'dispatch' | 'fulfill' | 'settle' | 'history';
+const UNIT_TABS: { key: UnitTab; label: string }[] = [
+  { key: 'dispatch', label: '分发情况' },
+  { key: 'fulfill', label: '履约情况' },
+  { key: 'settle', label: '结算情况' },
+  { key: 'history', label: '操作轨迹' },
+];
 
 /** 单个履约单详情内容（Tab 内容区：code = 该履约单对应底层订单编号） */
 function FulfillmentUnitDetail({ family, poDocs, code }: { family: OrderFamily; poDocs: PurchaseDoc[]; code: string }) {
   const children = family.children;
   const current = family.all.find((o) => o.code === code) ?? family.mother;
   const currentPos = poDocs.filter((d) => d.childOrderId === current.id);
+  const [tab, setTab] = useState<UnitTab>('dispatch');
 
   return (
     <>
-      {/* 履约单信息（含商品明细） */}
-      <DrawerSection title="履约单信息">
-        <InfoGrid cols={4}>
-          <InfoItem label="履约单编号" mono emph>{current.code}</InfoItem>
-          <InfoItem label={current.parentCode ? '关联销售单' : '单据性质'}>{current.parentCode ?? (children.length > 0 ? '母销售单（已拆分）' : '母销售单（未拆分，即履约单）')}</InfoItem>
-          <InfoItem label="生成时间" mono>{fmtDateTime(current.history?.[0]?.time ?? current.entryTime)}</InfoItem>
-          <InfoItem label="金额" mono valueStyle={{ fontWeight: 'var(--font-semibold)' }}>{money(current.totalAmount)}</InfoItem>
-        </InfoGrid>
+      {/* 履约单信息：字段直接展示（不设分区标题与横线） */}
+      <InfoGrid cols={4}>
+        <InfoItem label="履约单编号" mono emph>{current.code}</InfoItem>
+        <InfoItem label="订单进度">{pill(orderProgressOf(current, currentPos))}</InfoItem>
+        <InfoItem label={current.parentCode ? '关联销售单' : '单据性质'}>{current.parentCode ?? (children.length > 0 ? '母销售单（已拆分）' : '母销售单（未拆分，即履约单）')}</InfoItem>
+        <InfoItem label="生成时间" mono>{fmtDateTime(current.history?.[0]?.time ?? current.entryTime)}</InfoItem>
+        <InfoItem label="金额" mono valueStyle={{ fontWeight: 'var(--font-semibold)' }}>{money(current.totalAmount)}</InfoItem>
+      </InfoGrid>
+      <div style={{ marginTop: 'var(--space-3)' }}>
         <ProductItemsTable
           items={current.items}
+          customerCode={current.customerCode}
           customerName={current.customerName}
           salesPath={current.salesPath ?? 'direct'}
           platformCustomerId={current.platformCustomerId}
           platform={current.platform}
+          platformRateSnapshot={current.platformRateSnapshot}
           footerAmount={current.totalAmount}
         />
-      </DrawerSection>
+      </div>
 
-      <DrawerSection title="分发情况">
-        <InfoGrid cols={4}>
-          <InfoItem label="分发状态">{pill(distributeStateOf(current))}</InfoItem>
-          <InfoItem label="分发方式">{pathLabel(current)}</InfoItem>
-          <InfoItem label="履约主体">{current.partnerName ?? (current.path === 'self' ? '淡茶半盏（自营）' : '待分发')}</InfoItem>
-          <InfoItem label="分发时间">{current.fulfillment?.acceptTime ?? '—'}</InfoItem>
-        </InfoGrid>
-      </DrawerSection>
+      {/* 分发 / 履约 / 结算 / 操作轨迹：标签页展示（样式同客户列表详情页顶部 Tab） */}
+      <div className="drawer-tab-bar" style={{ marginTop: 'var(--space-5)' }}>
+        {UNIT_TABS.map((t) => (
+          <button key={t.key} type="button" className={`drawer-tab${tab === t.key ? ' active' : ''}`} onClick={() => setTab(t.key)}>
+            {t.label}
+            {t.key === 'history' && <span className="drawer-tab-count">{current.history.length}</span>}
+          </button>
+        ))}
+      </div>
+      <div className="drawer-tab-contents">
+        {tab === 'dispatch' && (
+          <InfoGrid cols={4}>
+            <InfoItem label="分发状态">{pill(distributeStateOf(current))}</InfoItem>
+            <InfoItem label="分发方式">{pathLabel(current)}</InfoItem>
+            <InfoItem label="履约主体">{current.partnerName ?? (current.path === 'self' ? '淡茶半盏（自营）' : '待分发')}</InfoItem>
+            <InfoItem label="分发时间">{current.fulfillment?.acceptTime ?? '—'}</InfoItem>
+          </InfoGrid>
+        )}
 
-      <DrawerSection title="履约情况">
-        <FulfillmentProgressBlock order={current} poDocs={currentPos} />
-      </DrawerSection>
+        {tab === 'fulfill' && (
+          <FulfillmentProgressBlock order={current} poDocs={currentPos} />
+        )}
 
-      <DrawerSection title="结算 & 开票情况">
-        <SettleInvoiceBlock order={current} poDocs={currentPos} />
-      </DrawerSection>
+        {tab === 'settle' && (
+          <SettleInvoiceBlock order={current} poDocs={currentPos} />
+        )}
 
-      {/* 处理轨迹 */}
-      <DrawerSection title="处理轨迹">
-        <div style={{ display: 'flex', flexDirection: 'column', gap: 'var(--space-2)', maxHeight: 320, overflowY: 'auto' }}>
-          {current.history.map((h, i) => (
-            <div key={i} style={{ display: 'flex', gap: 'var(--space-2)', fontSize: 'var(--text-sm)', alignItems: 'baseline' }}>
-              <span className="mono" style={{ color: 'var(--color-neutral-400)', flexShrink: 0 }}>{h.time}</span>
-              <span style={{ fontWeight: 'var(--font-medium)', flexShrink: 0 }}>{h.action}</span>
-              {h.detail && <span style={{ color: 'var(--color-neutral-500)' }}>{h.detail}</span>}
-            </div>
-          ))}
-        </div>
-      </DrawerSection>
+        {tab === 'history' && (
+          <div style={{ display: 'flex', flexDirection: 'column', gap: 'var(--space-2)', maxHeight: 320, overflowY: 'auto' }}>
+            {current.history.map((h, i) => (
+              <div key={i} style={{ display: 'flex', gap: 'var(--space-2)', fontSize: 'var(--text-sm)', alignItems: 'baseline' }}>
+                <span className="mono" style={{ color: 'var(--color-neutral-400)', flexShrink: 0 }}>{h.time}</span>
+                <span style={{ fontWeight: 'var(--font-medium)', flexShrink: 0 }}>{h.action}</span>
+                {h.detail && <span style={{ color: 'var(--color-neutral-500)' }}>{h.detail}</span>}
+              </div>
+            ))}
+          </div>
+        )}
+      </div>
 
       {/* 自营执行信息（采购&发货 / 物流跟踪） */}
       {current.path === 'self' && ((current.selfShipments?.length ?? 0) > 0 || currentPos.length > 0) && (
@@ -441,13 +467,11 @@ function FulfillmentUnitDetail({ family, poDocs, code }: { family: OrderFamily; 
 }
 
 /** 销售单详情 Tab 视图：销售单信息 / 履约单01 / 履约单02… 分开以 Tab 展示（列表「查看」抽屉与本详情页共用） */
-export function SalesOrderDetailTabs({ family, poDocs, initialTab = 'info', showStates = true }: {
+export function SalesOrderDetailTabs({ family, poDocs, initialTab = 'info' }: {
   family: OrderFamily;
   poDocs: PurchaseDoc[];
   /** 初始展示的 Tab：'info' = 销售单信息；其余为履约单对应底层订单编号（子单「查看」进入默认定位该履约单） */
   initialTab?: string;
-  /** 销售单信息 Tab 顶部是否展示三状态药丸（抽屉头部已展示时传 false） */
-  showStates?: boolean;
 }) {
   const units = useMemo(() => fulfillmentUnitsOf(family), [family]);
   const isUnitCode = (code: string) => units.some((u) => u.underlying.code === code);
@@ -478,7 +502,7 @@ export function SalesOrderDetailTabs({ family, poDocs, initialTab = 'info', show
         {units.map((u) => tabBtn(u.underlying.code, `履约单${String(u.seq).padStart(2, '0')} · ${u.code}`))}
       </div>
       {showInfo
-        ? <MotherOrderInfoSection family={family} showStates={showStates} />
+        ? <MotherOrderInfoSection family={family} />
         : <FulfillmentUnitDetail family={family} poDocs={poDocs} code={active} />}
     </>
   );
