@@ -8,8 +8,12 @@ import { CUSTOMER_TYPE_LABELS, CUSTOMER_TYPE_DESC, LEVEL_COLORS, CUSTOMER_GROUP_
 import { PROVINCE_NAMES, getCityNames, getCities, getDistricts } from '../../data/regions';
 import { generateCustomerCode } from '../../utils/customerCode';
 import DetailDrawer, { DrawerSection, InfoGrid, InfoItem } from '../../components/common/DetailDrawer';
+import CustomerFinanceTab from '../../components/business/CustomerFinanceTab';
 import { useCustomerStore } from '../../stores/customerStore';
 import type { CustomerOpRecord } from '../../stores/customerStore';
+import { useSettlementStore, deriveCustomerFinance } from '../../stores/settlementStore';
+import { useOrderFlowStore } from '../../stores/orderFlowStore';
+import { useReturnStore } from '../../stores/returnStore';
 import Pagination from '../../components/common/Pagination';
 
 /** 合作规则示范文字（未设置时预填入输入框，客户可自行删除修改） */
@@ -149,10 +153,10 @@ function PoolScopeEditor({ cfg, update }: { cfg: CustomerPoolConfig; update: (pa
   );
 }
 
-const PRIMARY = '#0F64B5';
-const PRIMARY_LIGHT = '#EBF3FC';
-const SECONDARY = '#CB405D';
-const SECONDARY_LIGHT = '#FEF2F4';
+const PRIMARY = 'var(--color-module-current-base)';
+const PRIMARY_LIGHT = 'var(--color-module-current-lightest)';
+const SECONDARY = 'var(--color-module-current-secondary)';
+const SECONDARY_LIGHT = 'var(--color-module-current-lightest)';
 
 /** 4 个客户类型并列展示配置；前 3 个属于企业客户板块，第 4 个为个人客户 */
 const CUSTOMER_TYPE_CARDS: { key: CustomerType; label: string; desc: string; group: 'enterprise' | 'personal'; icon: React.ReactNode }[] = [
@@ -162,12 +166,12 @@ const CUSTOMER_TYPE_CARDS: { key: CustomerType; label: string; desc: string; gro
   { key: 'personal', label: '个人客户', desc: '个人消费者，可转换为直营客户', group: 'personal', icon: <svg viewBox="0 0 18 18" fill="none"><circle cx="9" cy="6" r="3" stroke="currentColor" strokeWidth="1.3" /><path d="M3 15c0-3.3 2.7-6 6-6s6 2.7 6 6" stroke="currentColor" strokeWidth="1.3" strokeLinecap="round" /></svg> },
 ];
 
-/** 企业客户板块色系 */
-const ENTERPRISE_COLOR = '#0F64B5';
-const ENTERPRISE_COLOR_LIGHT = '#EBF3FC';
+/** 企业客户板块色系（跟随当前模块主题色） */
+const ENTERPRISE_COLOR = 'var(--color-module-current-base)';
+const ENTERPRISE_COLOR_LIGHT = 'var(--color-module-current-lightest)';
 /** 个人客户板块色系 */
-const PERSONAL_COLOR = '#7B1FA2';
-const PERSONAL_COLOR_LIGHT = '#F3E5F5';
+const PERSONAL_COLOR = 'var(--color-module-current-base)';
+const PERSONAL_COLOR_LIGHT = 'var(--color-module-current-lightest)';
 
 export default function SalesCustomers() {
   const [activeTab, setActiveTab] = useState<CustomerType>('direct');
@@ -189,10 +193,19 @@ export default function SalesCustomers() {
   const [detailCustomer, setDetailCustomer] = useState<CustomerItem | null>(null);
   /** 详情抽屉当前 Tab（参照合作商档案的分页设计） */
   const [detailTab, setDetailTab] = useState<'basic' | 'finance' | 'viaPlatform' | 'procurement' | 'contacts' | 'suborg' | 'ops' | 'pool'>('basic');
-  /** 列表筛选：等级 / 是否入合作池（直营）/ 合作状态（平台 Tab 仅状态） */
+  /** 列表筛选：等级 / 结算方式 / 采买平台 / 是否入合作池（直营）/ 合作状态 */
   const [filterLevel, setFilterLevel] = useState('');
+  const [filterSettlement, setFilterSettlement] = useState('');
+  const [filterProcurement, setFilterProcurement] = useState('');
   const [filterPool, setFilterPool] = useState<'all' | 'yes' | 'no'>('all');
   const [filterStatus, setFilterStatus] = useState('');
+  /** 资金与订单数据（用于客户 360 实时派生） */
+  const wallets = useSettlementStore((s) => s.wallets);
+  const salesStatements = useSettlementStore((s) => s.salesStatements);
+  const allOrders = useOrderFlowStore((s) => s.orders);
+  const allReturns = useReturnStore((s) => s.returns);
+  /** 分子机构独立入池范围：当前选中的分子机构 id */
+  const [activeSubPoolId, setActiveSubPoolId] = useState('');
   /** 分页（客户表 / 平台表） */
   const [page, setPage] = useState(1);
   const [pageSize, setPageSize] = useState(10);
@@ -251,6 +264,22 @@ export default function SalesCustomers() {
     return data.filter(c => c.type === activeTab);
   }, [data, activeTab]);
 
+  /** 采买平台状态（单一数据源：以账号表为准，停用即反映在列表） */
+  const procStatusOf = (c: CustomerItem): 'active' | 'disabled' | 'none' => {
+    const acc = customerAccounts.find((a) => (c.customerCode && a.customerCode === c.customerCode) || a.customerName === c.name);
+    if (acc) return acc.status === 'active' ? 'active' : 'disabled';
+    return c.terminal?.enabled ? (c.terminal.status === 'inactive' ? 'disabled' : 'active') : 'none';
+  };
+
+  /** 客户 360 资金与销售实时派生 Map（列表与详情单一口径） */
+  const financeMap = useMemo(() => {
+    const map = new Map<string, ReturnType<typeof deriveCustomerFinance>>();
+    data.forEach((c) => {
+      map.set(c.id, deriveCustomerFinance({ customerCode: c.customerCode, name: c.name }, wallets, salesStatements, allOrders, allReturns));
+    });
+    return map;
+  }, [data, wallets, salesStatements, allOrders, allReturns]);
+
   const filtered = useMemo(() => {
     let result = tabCustomers;
     if (keyword) {
@@ -258,6 +287,8 @@ export default function SalesCustomers() {
     }
     return result.filter(c => {
       if (filterLevel && (c.level ?? '') !== filterLevel) return false;
+      if (filterSettlement && (c.settlementMethod ?? '') !== filterSettlement) return false;
+      if (filterProcurement && procStatusOf(c) !== filterProcurement) return false;
       if (activeTab === 'direct') {
         if (filterPool === 'yes' && poolConfigs[c.id]?.enabled !== true) return false;
         if (filterPool === 'no' && poolConfigs[c.id]?.enabled === true) return false;
@@ -265,7 +296,17 @@ export default function SalesCustomers() {
       if (filterStatus && c.status !== filterStatus) return false;
       return true;
     });
-  }, [tabCustomers, keyword, filterLevel, filterPool, filterStatus, activeTab, poolConfigs]);
+  }, [tabCustomers, keyword, filterLevel, filterSettlement, filterProcurement, filterPool, filterStatus, activeTab, poolConfigs, customerAccounts]);
+
+  const summaryStats = useMemo(() => {
+    let receivable = 0;
+    let wallet = 0;
+    filtered.forEach((c) => {
+      const f = financeMap.get(c.id);
+      if (f) { receivable += f.receivableUnpaid; wallet += f.walletBalance; }
+    });
+    return { receivable, wallet };
+  }, [filtered, financeMap]);
 
   const getPlatformName = (id: string) => platforms.find(p => p.id === id)?.shortName ?? id;
 
@@ -571,26 +612,8 @@ export default function SalesCustomers() {
           </>
         ) : (
           <>
-            <div style={{ display: 'flex', alignItems: 'center', gap: 'var(--space-2)', marginBottom: 'var(--space-5)' }}>
-              <input className="filter-input" placeholder={`搜索${CUSTOMER_TYPE_LABELS[activeTab]}客户名称、简称、编号、联系人、地区...`} value={keyword} onChange={e => setKeyword(e.target.value)} style={{ width: 280 }} />
-              <Button onClick={() => setShowAddDrawer(true)}>
-                <svg viewBox="0 0 16 16" fill="none" style={{ width: 14, height: 14 }}><path d="M8 3v10M3 8h10" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round" /></svg>
-                新增
-              </Button>
-              {deleteMode ? (
-                <>
-                  <Button style={{ background: SECONDARY, borderColor: SECONDARY }} onClick={() => setShowDeleteConfirm(true)} disabled={selectedForDelete.size === 0}>
-                    <svg viewBox="0 0 16 16" fill="none" style={{ width: 14, height: 14 }}><path d="M2 4h12M5.33 4V2.67a1.33 1.33 0 011.34-1.34h2.66a1.33 1.33 0 011.34 1.34V4m2 0v9.33a1.33 1.33 0 01-1.34 1.34H4.67a1.33 1.33 0 01-1.34-1.34V4h9.34z" stroke="currentColor" strokeWidth="1.2" strokeLinecap="round" strokeLinejoin="round" /></svg>
-                    删除所选({selectedForDelete.size})
-                  </Button>
-                  <Button variant="ghost" onClick={exitDeleteMode}>关闭</Button>
-                </>
-              ) : (
-                <Button style={{ background: SECONDARY, borderColor: SECONDARY }} onClick={enterDeleteMode}>
-                  <svg viewBox="0 0 16 16" fill="none" style={{ width: 14, height: 14 }}><path d="M2 4h12M5.33 4V2.67a1.33 1.33 0 011.34-1.34h2.66a1.33 1.33 0 011.34 1.34V4m2 0v9.33a1.33 1.33 0 01-1.34 1.34H4.67a1.33 1.33 0 01-1.34-1.34V4h9.34z" stroke="currentColor" strokeWidth="1.2" strokeLinecap="round" strokeLinejoin="round" /></svg>
-                  删除
-                </Button>
-              )}
+            <div style={{ display: 'flex', alignItems: 'center', gap: 'var(--space-2)', marginBottom: 'var(--space-4)', flexWrap: 'wrap' }}>
+              <input className="filter-input" placeholder={`搜索${CUSTOMER_TYPE_LABELS[activeTab]}名称、简称、编号、联系人、地区...`} value={keyword} onChange={e => setKeyword(e.target.value)} style={{ width: 240 }} />
               <select className="filter-select" value={filterLevel} onChange={(e) => setFilterLevel(e.target.value)} title="按客户等级筛选">
                 <option value="">全部等级</option>
                 <option value="S级">S级</option>
@@ -598,48 +621,119 @@ export default function SalesCustomers() {
                 <option value="B级">B级</option>
                 <option value="C级">C级</option>
               </select>
-              {activeTab === 'direct' && (
-                <select className="filter-select" value={filterPool} onChange={(e) => setFilterPool(e.target.value as 'all' | 'yes' | 'no')} title="按是否入合作池筛选">
-                  <option value="all">是否入合作池：全部</option>
-                  <option value="yes">是否入合作池：是</option>
-                  <option value="no">是否入合作池：否</option>
+              {activeTab !== 'personal' && (
+                <select className="filter-select" value={filterSettlement} onChange={(e) => setFilterSettlement(e.target.value)} title="按结算方式筛选">
+                  <option value="">全部结算方式</option>
+                  <option value="月结">月结</option>
+                  <option value="季结">季结</option>
+                  <option value="见票结算">见票结算</option>
+                  <option value="预付">预付</option>
+                  <option value="现款">现款</option>
                 </select>
               )}
+              {activeTab === 'direct' && (
+                <select className="filter-select" value={filterPool} onChange={(e) => setFilterPool(e.target.value as 'all' | 'yes' | 'no')} title="按是否入合作池筛选">
+                  <option value="all">入合作池：全部</option>
+                  <option value="yes">入合作池：是</option>
+                  <option value="no">入合作池：否</option>
+                </select>
+              )}
+              <select className="filter-select" value={filterProcurement} onChange={(e) => setFilterProcurement(e.target.value)} title="按采买平台状态筛选">
+                <option value="">采买平台：全部</option>
+                <option value="active">已开通</option>
+                <option value="disabled">已停用</option>
+                <option value="none">未开通</option>
+              </select>
               <select className="filter-select" value={filterStatus} onChange={(e) => setFilterStatus(e.target.value)} title="按合作状态筛选">
                 <option value="">全部状态</option>
                 <option value="active">合作中</option>
                 <option value="inactive">已暂停</option>
               </select>
-              <span style={{ marginLeft: 'auto', fontSize: 'var(--text-sm)', color: 'var(--color-neutral-400)' }}>共 {filtered.length} 个客户</span>
+              <span style={{ marginLeft: 'auto', display: 'flex', alignItems: 'center', gap: 'var(--space-2)' }}>
+                <span style={{ fontSize: 'var(--text-xs)', color: 'var(--color-neutral-500)', whiteSpace: 'nowrap' }}>
+                  共 <strong>{filtered.length}</strong> 个客户 · 应收未收 <strong className="mono" style={{ color: summaryStats.receivable > 0 ? SECONDARY : undefined }}>¥{summaryStats.receivable.toLocaleString()}</strong> · 预存余额 <strong className="mono" style={{ color: summaryStats.wallet > 0 ? '#01795D' : undefined }}>¥{summaryStats.wallet.toLocaleString()}</strong>
+                </span>
+                <Button onClick={() => setShowAddDrawer(true)}>+ 新增</Button>
+                {deleteMode ? (
+                  <>
+                    <Button style={{ background: SECONDARY, borderColor: SECONDARY }} onClick={() => setShowDeleteConfirm(true)} disabled={selectedForDelete.size === 0}>
+                      删除所选({selectedForDelete.size})
+                    </Button>
+                    <Button variant="ghost" onClick={exitDeleteMode}>取消</Button>
+                  </>
+                ) : (
+                  <Button style={{ background: SECONDARY, borderColor: SECONDARY }} onClick={enterDeleteMode}>删除</Button>
+                )}
+              </span>
             </div>
 
             <Card style={{ padding: 0 }}>
               <Table
-                headers={[...(deleteMode ? ['选择'] : ['序号']), '客户简称', '客户编号', '客户名称', ...(activeTab === 'direct' ? ['是否经平台'] : []), ...(activeTab === 'personal' ? ['下单人'] : []), '所在地区', '联系人', '联系电话', '客户来源', '等级', '采买平台', ...(activeTab === 'direct' ? ['入合作池'] : []), '状态', '操作']}
+                headers={[
+                  ...(deleteMode ? ['选择'] : ['序号']),
+                  '客户',
+                  ...(activeTab === 'direct' ? ['销售路径'] : []),
+                  '所在地区',
+                  '联系人 / 电话',
+                  ...(activeTab !== 'personal' ? ['结算方式'] : []),
+                  '预存余额',
+                  '应收未收',
+                  '累计销售',
+                  '最近下单',
+                  '采买平台',
+                  ...(activeTab === 'direct' ? ['入合作池'] : []),
+                  '状态',
+                  '操作',
+                ]}
                 rows={pagedRows.map((c, idx) => {
+                  const fin = financeMap.get(c.id);
+                  const ps = procStatusOf(c);
                   const cells: React.ReactNode[] = [
                     deleteMode ? <input key="chk" type="checkbox" checked={selectedForDelete.has(c.id)} onChange={() => toggleSelect(c.id)} /> : <span key="idx" className="mono">{(page - 1) * pageSize + idx + 1}</span>,
-                    <span key="sn" className="cell-emph">{c.shortName || c.name}</span>,
-                    <span key="cc" className="mono" style={{ color: 'var(--color-neutral-600)' }}>{c.customerCode || '—'}</span>,
-                    <span key="name">{c.name}</span>,
+                    <span key="cu" style={{ display: 'block' }}>
+                      <span className="cell-emph" style={{ display: 'block' }}>{c.shortName || c.name}</span>
+                      <span style={{ display: 'inline-flex', alignItems: 'center', gap: 6, marginTop: 2 }}>
+                        <span className="mono" style={{ fontSize: 'var(--text-xs)', color: 'var(--color-neutral-400)' }}>{c.customerCode || '—'}</span>
+                        {levelTag(c.level)}
+                      </span>
+                    </span>,
                   ];
                   if (activeTab === 'direct') {
                     cells.push(<span key="via">{viaPlatformTag(c.viaPlatform ?? false)}</span>);
                   }
-                  if (activeTab === 'personal') {
-                    cells.push(<span key="oc" className="mono">{c.orderContacts?.length || 0}</span>);
-                  }
                   cells.push(
                     <span key="region" style={{ fontSize: 'var(--text-sm)' }}>{[c.province, c.city, c.district].filter(Boolean).join(' / ') || c.region}</span>,
-                    <span key="cp">{c.contactPerson}</span>,
-                    <span key="cph" className="mono" style={{ color: 'var(--color-neutral-600)' }}>{c.contactPhone}</span>,
-                    <span key="src" style={{ fontSize: 'var(--text-xs)', color: c.source ? 'var(--color-neutral-700)' : 'var(--color-neutral-300)' }}>{c.source || '—'}</span>,
-                    <span key="lv">{levelTag(c.level)}</span>,
+                    <span key="cp" style={{ display: 'block' }}>
+                      <span style={{ display: 'block', fontSize: 'var(--text-sm)' }}>{c.contactPerson || '—'}</span>
+                      <span className="mono" style={{ display: 'block', fontSize: 'var(--text-xs)', color: 'var(--color-neutral-500)' }}>{c.contactPhone || '—'}</span>
+                    </span>,
+                  );
+                  if (activeTab !== 'personal') {
+                    cells.push(
+                      <span key="sm" style={{ fontSize: 'var(--text-sm)', whiteSpace: 'nowrap' }}>
+                        {c.settlementMethod || '—'}
+                        {c.paymentTermDays != null && <span style={{ display: 'block', fontSize: 'var(--text-xs)', color: 'var(--color-neutral-400)' }}>{c.paymentTermDays}天账期</span>}
+                      </span>,
+                    );
+                  }
+                  cells.push(
+                    <span key="wal" className="mono" style={{ fontSize: 'var(--text-sm)', color: fin && fin.walletBalance > 0 ? '#01795D' : 'var(--color-neutral-400)', fontWeight: fin && fin.walletBalance > 0 ? 'var(--font-semibold)' : undefined }}>
+                      {fin?.wallet ? `¥${fin.walletBalance.toLocaleString()}` : '—'}
+                    </span>,
+                    <span key="rec" className="mono" style={{ fontSize: 'var(--text-sm)', color: fin && fin.receivableUnpaid > 0 ? SECONDARY : 'var(--color-neutral-400)', fontWeight: fin && fin.receivableUnpaid > 0 ? 'var(--font-semibold)' : undefined }}>
+                      {fin && fin.receivableUnpaid > 0 ? `¥${fin.receivableUnpaid.toLocaleString()}` : '¥0'}
+                      {fin && fin.unpaidStmtCount > 0 && <span style={{ display: 'block', fontSize: 'var(--text-xs)', fontWeight: 400, color: 'var(--color-neutral-400)' }}>{fin.unpaidStmtCount} 单未结</span>}
+                    </span>,
+                    <span key="ts" className="mono" style={{ fontSize: 'var(--text-sm)' }}>
+                      {fin && fin.totalSales > 0 ? `¥${fin.totalSales.toLocaleString()}` : '¥0'}
+                      {fin && fin.yearSales > 0 && <span style={{ display: 'block', fontSize: 'var(--text-xs)', color: 'var(--color-neutral-400)' }}>本年 ¥{fin.yearSales.toLocaleString()}</span>}
+                    </span>,
+                    <span key="lo" className="mono" style={{ fontSize: 'var(--text-xs)', color: 'var(--color-neutral-500)', whiteSpace: 'nowrap' }}>{fin?.lastOrderDate || '—'}</span>,
                     <span key="proc" style={{
                       display: 'inline-block', padding: '2px 9px', borderRadius: 999, fontSize: 'var(--text-xs)', fontWeight: 'var(--font-medium)', whiteSpace: 'nowrap',
-                      background: c.terminal?.enabled ? '#E8F5E9' : 'var(--color-neutral-100)',
-                      color: c.terminal?.enabled ? '#01795D' : 'var(--color-neutral-400)',
-                    }}>{c.terminal?.enabled ? '已开' : '未开'}</span>,
+                      background: ps === 'active' ? '#E8F5E9' : ps === 'disabled' ? '#FFF3E0' : 'var(--color-neutral-100)',
+                      color: ps === 'active' ? '#01795D' : ps === 'disabled' ? '#E65100' : 'var(--color-neutral-400)',
+                    }}>{ps === 'active' ? '已开通' : ps === 'disabled' ? '已停用' : '未开通'}</span>,
                     ...(activeTab === 'direct' ? [<span key="pool" style={{ display: 'inline-flex', alignItems: 'center', gap: 6 }}>
                       <button
                         type="button" role="switch" aria-checked={poolConfigs[c.id]?.enabled === true}
@@ -818,13 +912,15 @@ export default function SalesCustomers() {
                 </>
               ))}
 
-              {/* 结算开票：编辑 / 取消+保存 */}
+              {/* 结算与资金：编辑 / 取消+保存 */}
               {detailTab === 'finance' && detailCustomer.type !== 'personal' && (editFinance === null ? (
                 <Button onClick={() => setEditFinance({
                   settlementMethod: detailCustomer.settlementMethod ?? '',
+                  paymentTermDays: detailCustomer.paymentTermDays !== undefined ? String(detailCustomer.paymentTermDays) : '',
+                  creditLimit: detailCustomer.creditLimit !== undefined ? String(detailCustomer.creditLimit) : '',
                   taxNo: detailCustomer.taxNo ?? '',
                   customerRate: detailCustomer.customerRate !== undefined ? String(detailCustomer.customerRate) : '',
-                })}>编辑</Button>
+                })}>编辑结算信息</Button>
               ) : (
                 <>
                   <Button variant="ghost" onClick={() => setEditFinance(null)}>关闭</Button>
@@ -839,16 +935,22 @@ export default function SalesCustomers() {
                     } else {
                       customerRate = undefined;
                     }
+                    const termRaw = (editFinance.paymentTermDays ?? '').trim();
+                    const paymentTermDays = termRaw === '' ? undefined : Math.max(0, Math.round(Number(termRaw) || 0));
+                    const creditRaw = (editFinance.creditLimit ?? '').trim();
+                    const creditLimit = creditRaw === '' ? undefined : Math.max(0, Math.round(Number(creditRaw) || 0));
                     const updated: CustomerItem = {
                       ...detailCustomer,
-                      settlementMethod: editFinance.settlementMethod?.trim() || detailCustomer.settlementMethod,
-                      taxNo: editFinance.taxNo?.trim() || detailCustomer.taxNo,
+                      settlementMethod: editFinance.settlementMethod?.trim() || undefined,
+                      paymentTermDays,
+                      creditLimit,
+                      taxNo: editFinance.taxNo?.trim() || undefined,
                       customerRate,
                     };
                     setData(prev => prev.map(c => c.id === updated.id ? updated : c));
                     setDetailCustomer(updated);
                     setEditFinance(null);
-                    addOpRecord(updated.customerCode || '—', '修改结算开票', `结算方式：${updated.settlementMethod || '—'} · 税号：${updated.taxNo || '—'} · 客户扣点：${updated.customerRate !== undefined ? `${updated.customerRate}%` : '未设置'}`);
+                    addOpRecord(updated.customerCode || '—', '修改结算与资金', `结算方式：${updated.settlementMethod || '—'} · 账期：${paymentTermDays ?? '—'}天 · 授信：${creditLimit != null ? '¥' + creditLimit.toLocaleString() : '—'} · 客户扣点：${customerRate !== undefined ? `${customerRate}%` : '未设置'}`);
                   }}>保存</Button>
                 </>
               ))}
@@ -969,7 +1071,7 @@ export default function SalesCustomers() {
             <div className="drawer-tab-bar">
               {([
                 ['basic', '基本信息', true],
-                ['finance', '结算开票', detailCustomer.type !== 'personal'],
+                ['finance', '结算与资金', true],
                 ['viaPlatform', '经平台销售', detailCustomer.type !== 'personal'],
                 ['procurement', '采买平台管理', true],
                 ['contacts', '下单人', detailCustomer.type === 'direct'],
@@ -987,6 +1089,19 @@ export default function SalesCustomers() {
             </div>
             <div className="drawer-tab-contents">
             {detailTab === 'basic' && (<>
+              {(() => {
+                const fin = financeMap.get(detailCustomer.id);
+                return fin ? (
+                  <DrawerSection title="资金与销售概览">
+                    <InfoGrid cols={4}>
+                      <InfoItem label="预存余额" mono emph valueStyle={{ color: fin.walletBalance > 0 ? '#01795D' : undefined }}>{fin.wallet ? `¥${fin.walletBalance.toLocaleString()}` : '—'}</InfoItem>
+                      <InfoItem label="应收未收" mono emph valueStyle={{ color: fin.receivableUnpaid > 0 ? SECONDARY : undefined }}>{fin.receivableUnpaid > 0 ? `¥${fin.receivableUnpaid.toLocaleString()}` : '¥0'}</InfoItem>
+                      <InfoItem label="累计销售（本年）" mono>{`¥${fin.totalSales.toLocaleString()}（本年 ¥${fin.yearSales.toLocaleString()}）`}</InfoItem>
+                      <InfoItem label="最近下单" mono>{fin.lastOrderDate || '—'}</InfoItem>
+                    </InfoGrid>
+                  </DrawerSection>
+                ) : null;
+              })()}
               <DrawerSection title="基本信息">
                 {editBasic === null ? (
                   <InfoGrid cols={4}>
@@ -997,7 +1112,7 @@ export default function SalesCustomers() {
                     <InfoItem label="客户等级">{detailCustomer.level}</InfoItem>
                     <InfoItem label="客户来源">{detailCustomer.source || '—'}</InfoItem>
                     <InfoItem label="合作日期">{detailCustomer.cooperationDate}</InfoItem>
-                    <InfoItem label="累计金额" mono>{`¥${(detailCustomer.totalAmount / 10000).toFixed(1)}万`}</InfoItem>
+                    <InfoItem label="累计销售" mono>{`¥${(financeMap.get(detailCustomer.id)?.totalSales ?? 0).toLocaleString()}`}</InfoItem>
                     <InfoItem label="备注">{detailCustomer.remark || '—'}</InfoItem>
                   </InfoGrid>
                 ) : (
@@ -1031,84 +1146,20 @@ export default function SalesCustomers() {
               </DrawerSection>
             </>)}
 
-              {detailTab === 'finance' && detailCustomer.type !== 'personal' && (<>
-                <DrawerSection title="财务信息">
-                  {editFinance === null ? (
-                    <InfoGrid cols={4}>
-                      <InfoItem label="结算方式">{detailCustomer.settlementMethod || '—'}</InfoItem>
-                      <InfoItem label="税号" mono>{detailCustomer.taxNo || '—'}</InfoItem>
-                      <InfoItem label="客户扣点" mono>{detailCustomer.customerRate !== undefined ? `${detailCustomer.customerRate}%` : '未设置'}</InfoItem>
-                    </InfoGrid>
-                  ) : (
-                    <div style={{ display: 'grid', gridTemplateColumns: 'repeat(2, 1fr)', gap: 'var(--space-3)' }}>
-                      <div>
-                        <label className="drawer-label">结算方式</label>
-                        <input className="filter-input" style={{ width: '100%' }} value={editFinance.settlementMethod ?? ''} onChange={e => setEditFinance(f => f ? { ...f, settlementMethod: e.target.value } : f)} />
-                      </div>
-                      <div>
-                        <label className="drawer-label">税号</label>
-                        <input className="filter-input mono" style={{ width: '100%' }} value={editFinance.taxNo ?? ''} onChange={e => setEditFinance(f => f ? { ...f, taxNo: e.target.value } : f)} />
-                      </div>
-                      <div>
-                        <label className="drawer-label">客户扣点（%，0-100，与是否入合作池无关）</label>
-                        <input className="filter-input mono" type="number" min={0} max={100} style={{ width: '100%' }} value={editFinance.customerRate ?? ''} onChange={e => setEditFinance(f => f ? { ...f, customerRate: e.target.value } : f)} placeholder="如 8 表示 8%；留空=未设置" />
-                      </div>
-                    </div>
-                  )}
-                </DrawerSection>
-                <DrawerSection title={`结算账户（${(detailCustomer.bankAccounts ?? []).length}）`}>
-                  {(detailCustomer.bankAccounts ?? []).length === 0 ? (
-                    <EmptyText>暂无结算账户</EmptyText>
-                  ) : (
-                    <table className="detail-inline-table">
-                      <thead>
-                        <tr>
-                          <th>户名</th>
-                          <th>账号</th>
-                          <th>开户行</th>
-                          <th>行号</th>
-                        </tr>
-                      </thead>
-                      <tbody>
-                        {(detailCustomer.bankAccounts ?? []).map((ba, i) => (
-                          <tr key={i}>
-                            <td style={{ fontWeight: 'var(--font-medium)' }}>{ba.accountName}</td>
-                            <td className="mono">{ba.accountNo}</td>
-                            <td>{ba.bankName}</td>
-                            <td className="mono">{ba.bankNo}</td>
-                          </tr>
-                        ))}
-                      </tbody>
-                    </table>
-                  )}
-                </DrawerSection>
-
-                <DrawerSection title="开票信息">
-                  {(detailCustomer.invoiceInfos ?? []).length === 0 ? (
-                    <EmptyText>暂无发票信息</EmptyText>
-                  ) : (
-                    <table className="detail-inline-table">
-                      <thead>
-                        <tr>
-                          <th>发票主体</th>
-                          <th>税号</th>
-                          <th>税率</th>
-                        </tr>
-                      </thead>
-                      <tbody>
-                        {(detailCustomer.invoiceInfos ?? []).map((inv, i) => (
-                          <tr key={i}>
-                            <td style={{ fontWeight: 'var(--font-medium)' }}>{inv.invoiceEntity}</td>
-                            <td className="mono">{inv.taxNo}</td>
-                            <td>{inv.taxRate}</td>
-                          </tr>
-                        ))}
-                      </tbody>
-                    </table>
-                  )}
-                </DrawerSection>
-              </>)}
-
+              {detailTab === 'finance' && (
+                <CustomerFinanceTab
+                  customer={detailCustomer}
+                  fin={financeMap.get(detailCustomer.id) ?? deriveCustomerFinance({ customerCode: detailCustomer.customerCode, name: detailCustomer.name }, wallets, salesStatements, allOrders, allReturns)}
+                  editFinance={editFinance ? {
+                    settlementMethod: editFinance.settlementMethod ?? '',
+                    paymentTermDays: editFinance.paymentTermDays ?? '',
+                    creditLimit: editFinance.creditLimit ?? '',
+                    taxNo: editFinance.taxNo ?? '',
+                    customerRate: editFinance.customerRate ?? '',
+                  } : null}
+                  setEditFinance={(v) => setEditFinance(v ? { ...v } : null)}
+                />
+              )}
 
               {detailTab === 'viaPlatform' && detailCustomer.type !== 'personal' && (
                 <DrawerSection title={`经平台销售（${detailCustomer.platformIds.length}）`}>
@@ -1272,36 +1323,54 @@ export default function SalesCustomers() {
                 </DrawerSection>
               )}
 
-              {detailTab === 'contacts' && detailCustomer.type === 'direct' && (
-                <DrawerSection title={`下单人管理（${detailCustomer.orderContacts?.length || 0}）`}>
-                  {(detailCustomer.orderContacts ?? []).length === 0 ? (
-                    <EmptyText>暂无下单人，请点击右下角「管理下单人」按钮添加</EmptyText>
-                  ) : (
-                    <table className="detail-inline-table">
-                      <thead>
-                        <tr>
-                          <th>姓名</th>
-                          <th>部门</th>
-                          <th>手机号码</th>
-                          <th>地址</th>
-                          <th>备注</th>
-                        </tr>
-                      </thead>
-                      <tbody>
-                        {(detailCustomer.orderContacts ?? []).map((oc, i) => (
-                          <tr key={oc.id}>
-                            <td style={{ fontWeight: 'var(--font-medium)' }}>{oc.name}</td>
-                            <td>{oc.department || '—'}</td>
-                            <td className="mono">{oc.phone || '—'}</td>
-                            <td>{oc.address || '—'}</td>
-                            <td style={{ fontSize: 'var(--text-xs)', color: 'var(--color-neutral-500)' }}>{oc.remark || '—'}</td>
+              {detailTab === 'contacts' && detailCustomer.type === 'direct' && (() => {
+                // 汇总该客户下所有销售单的收件人（按姓名+电话去重）+ 手工维护的下单人
+                const merged: { key: string; name: string; region: string; address: string; phone: string; department?: string; source: string; remark?: string }[] = [];
+                const seen = new Set<string>();
+                (detailCustomer.orderContacts ?? []).forEach((oc) => {
+                  const k = `${oc.name}|${oc.phone || ''}`;
+                  seen.add(k);
+                  merged.push({ key: oc.id, name: oc.name, region: [detailCustomer.province, detailCustomer.city, detailCustomer.district].filter(Boolean).join(' / ') || detailCustomer.region || '—', address: oc.address || '—', phone: oc.phone || '—', department: oc.department, source: oc.autoCreated ? '订单自动带出' : '手工维护', remark: oc.remark });
+                });
+                allOrders
+                  .filter((o) => !o.parentCode && ((detailCustomer.customerCode && o.customerCode === detailCustomer.customerCode) || o.customerName === detailCustomer.name))
+                  .forEach((o) => {
+                    const k = `${o.receiver}|${o.receiverPhone || ''}`;
+                    if (seen.has(k) || !o.receiver) return;
+                    seen.add(k);
+                    merged.push({ key: `ord_${o.id}`, name: o.receiver, region: o.customerRegion || '—', address: o.receiverAddress || '—', phone: o.receiverPhone || '—', source: '历史订单汇总', remark: `最近单号 ${o.code}` });
+                  });
+                return (
+                  <DrawerSection title={`下单人管理（${merged.length}，含订单自动汇总）`}>
+                    {merged.length === 0 ? (
+                      <EmptyText>暂无下单人（该客户产生销售单后将自动汇总收件人，也可点击右下角「管理下单人」手工维护）</EmptyText>
+                    ) : (
+                      <table className="detail-inline-table">
+                        <thead>
+                          <tr>
+                            <th>收件人</th>
+                            <th>地区</th>
+                            <th>收件地址</th>
+                            <th>电话</th>
+                            <th>来源 / 备注</th>
                           </tr>
-                        ))}
-                      </tbody>
-                    </table>
-                  )}
-                </DrawerSection>
-              )}
+                        </thead>
+                        <tbody>
+                          {merged.map((oc) => (
+                            <tr key={oc.key}>
+                              <td style={{ fontWeight: 'var(--font-medium)' }}>{oc.name}{oc.department ? `（${oc.department}）` : ''}</td>
+                              <td>{oc.region}</td>
+                              <td>{oc.address}</td>
+                              <td className="mono">{oc.phone}</td>
+                              <td style={{ fontSize: 'var(--text-xs)', color: 'var(--color-neutral-500)' }}>{oc.source}{oc.remark ? ` · ${oc.remark}` : ''}</td>
+                            </tr>
+                          ))}
+                        </tbody>
+                      </table>
+                    )}
+                  </DrawerSection>
+                );
+              })()}
 
               {detailTab === 'suborg' && detailCustomer.type === 'direct' && (
                 <DrawerSection title={`分子机构（${detailCustomer.subOrganizations?.length || 0}）`}>
@@ -1397,127 +1466,42 @@ export default function SalesCustomers() {
                       </div>
                     </DrawerSection>
 
-                    <DrawerSection title="入合作池范围">
-                      {/* 已选范围摘要（可删标签） */}
-                      {!cfg.nationwide && (cfg.provinces.length + cfg.cities.length + cfg.districts.length) > 0 && (
-                        <div style={{ display: 'flex', alignItems: 'center', gap: 6, flexWrap: 'wrap', marginBottom: 8, paddingBottom: 8, borderBottom: '1px dashed var(--color-neutral-200)' }}>
-                          <span style={{ fontSize: 'var(--text-xs)', color: 'var(--color-neutral-400)' }}>已选（点击 × 删除）：</span>
-                          {scopeChips.map((chip) => (
-                            <span key={chip.key} style={{ display: 'inline-flex', alignItems: 'center', gap: 5, padding: '3px 8px', borderRadius: 999, fontSize: 'var(--text-xs)', fontWeight: 500, background: 'var(--color-module-current-lightest)', color: 'var(--color-module-current-base)', border: '1px solid var(--color-module-current-light)' }}>
-                              {chip.label}
-                              <button type="button" onClick={chip.onRemove} style={{ background: 'none', border: 'none', cursor: 'pointer', color: 'inherit', display: 'inline-flex', padding: 0, lineHeight: 1 }} title="删除">
-                                <svg viewBox="0 0 12 12" fill="none" style={{ width: 9, height: 9 }}><path d="M3 3l6 6M9 3l-6 6" stroke="currentColor" strokeWidth="1.6" strokeLinecap="round" /></svg>
-                              </button>
-                            </span>
-                          ))}
-                        </div>
-                      )}
-                      {cfg.nationwide && (
-                        <div style={{ fontSize: 'var(--text-sm)', color: 'var(--color-neutral-500)', marginBottom: 8 }}>已选择<strong>全国</strong>范围，全部地区合作商均可见。</div>
-                      )}
-
-                      {/* 全国 + 省份 chips（点击勾选全省，▾ 展开市/区县） */}
-                      <div style={{ display: 'flex', gap: 6, flexWrap: 'wrap' }}>
-                        <button
-                          type="button"
-                          onClick={() => update({ nationwide: !cfg.nationwide })}
-                          style={{
-                            display: 'inline-flex', alignItems: 'center', gap: 5, padding: '4px 10px', borderRadius: 8,
-                            fontSize: 12.5, cursor: 'pointer', userSelect: 'none', fontWeight: 600,
-                            border: `1px solid ${cfg.nationwide ? 'var(--color-module-current-base)' : 'var(--color-neutral-200)'}`,
-                            background: cfg.nationwide ? 'var(--color-module-current-lightest)' : 'var(--color-neutral-0)',
-                            color: cfg.nationwide ? 'var(--color-module-current-base)' : 'var(--color-neutral-700)',
-                          }}
-                        >
-                          全国
-                        </button>
-                        {PROVINCE_NAMES.map((pv) => {
-                          const provOn = cfg.provinces.includes(pv);
-                          const provOpen = expandedProv === pv;
-                          const coveredBy = cfg.nationwide;
-                          const provSelCount = cfg.cities.filter((x) => x.startsWith(pv + '/')).length + cfg.districts.filter((x) => x.startsWith(pv + '/')).length;
-                          return (
-                            <span key={pv} style={{ display: 'inline-flex', overflow: 'hidden', borderRadius: 8, border: `1px solid ${provOn || provOpen ? 'var(--color-module-current-base)' : 'var(--color-neutral-200)'}`, background: provOn ? 'var(--color-module-current-lightest)' : 'var(--color-neutral-0)', opacity: coveredBy ? 0.45 : 1 }}>
-                              <label style={{ display: 'inline-flex', alignItems: 'center', gap: 5, padding: '4px 8px', cursor: 'pointer', color: provOn ? 'var(--color-module-current-base)' : 'var(--color-neutral-700)', fontWeight: provOn ? 600 : 400 }}>
-                                <input type="checkbox" checked={provOn} disabled={coveredBy} onChange={() => update({
-                                  provinces: provOn ? cfg.provinces.filter((x) => x !== pv) : [...cfg.provinces, pv],
-                                  cities: cfg.cities.filter((x) => !x.startsWith(pv + '/')),
-                                  districts: cfg.districts.filter((x) => !x.startsWith(pv + '/')),
-                                })} style={{ margin: 0, accentColor: 'var(--color-module-current-base)' }} />
-                                {pv}
-                                {!provOn && provSelCount > 0 && <span style={{ fontSize: 11, color: 'var(--color-module-current-base)' }}>{provSelCount}</span>}
-                              </label>
-                              <button
-                                type="button" title={provOpen ? '收起市/区县' : '展开市/区县'}
-                                onClick={() => { setExpandedProv(provOpen ? '' : pv); setExpandedCity(''); }}
-                                style={{ background: 'rgba(0,0,0,0.04)', border: 'none', borderLeft: '1px solid var(--color-neutral-200)', cursor: 'pointer', color: 'inherit', display: 'inline-flex', alignItems: 'center', padding: '0 5px' }}
-                              >
-                                <svg viewBox="0 0 12 12" fill="none" style={{ width: 9, height: 9, transform: provOpen ? 'rotate(180deg)' : 'none' }}><path d="M2.5 4.5L6 8l3.5-3.5" stroke="currentColor" strokeWidth="1.4" strokeLinecap="round" strokeLinejoin="round" /></svg>
-                              </button>
-                            </span>
-                          );
-                        })}
-                      </div>
-
-                      {/* 内联展开：市/区县 chips */}
-                      {expandedProv && (
-                        <div style={{ marginTop: 8, padding: '8px 10px', background: 'var(--color-neutral-50)', borderRadius: 8, border: '1px solid var(--color-neutral-200)' }}>
-                          <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', marginBottom: 6 }}>
-                            <span style={{ fontSize: 'var(--text-sm)', fontWeight: 600, color: 'var(--color-module-current-base)' }}>
-                              {expandedProv} · 市（勾选=全市，▾ 展开区县）
-                            </span>
-                            <button type="button" onClick={() => { setExpandedProv(''); setExpandedCity(''); }} style={{ background: 'none', border: 'none', cursor: 'pointer', fontSize: 'var(--text-xs)', color: 'var(--color-neutral-400)', padding: 0 }}>收起</button>
-                          </div>
-                          <div style={{ display: 'flex', gap: 6, flexWrap: 'wrap' }}>
-                            {getCities(expandedProv).map((ct) => {
-                              const cityKey = expandedProv + '/' + ct.name;
-                              const cityOn = cfg.cities.includes(cityKey);
-                              const cityOpen = expandedCity === cityKey;
-                              const districts = getDistricts(expandedProv, ct.name);
-                              const provOn = cfg.provinces.includes(expandedProv);
-                              return (
-                                <span key={cityKey} style={{ display: 'inline-flex', flexWrap: 'wrap', overflow: 'hidden', borderRadius: 8, border: `1px solid ${cityOn ? 'var(--color-module-current-base)' : 'var(--color-neutral-200)'}`, background: cityOn ? 'var(--color-module-current-lightest)' : 'var(--color-neutral-0)', opacity: provOn ? 0.45 : 1 }}>
-                                  <label style={{ display: 'inline-flex', alignItems: 'center', gap: 5, padding: '4px 8px', cursor: 'pointer', color: cityOn ? 'var(--color-module-current-base)' : 'var(--color-neutral-700)', fontWeight: cityOn ? 600 : 400 }}>
-                                    <input type="checkbox" checked={cityOn} disabled={provOn} onChange={() => update({
-                                      cities: cityOn ? cfg.cities.filter((x) => x !== cityKey) : [...cfg.cities, cityKey],
-                                      districts: cfg.districts.filter((x) => !x.startsWith(cityKey + '/')),
-                                    })} style={{ margin: 0, accentColor: 'var(--color-module-current-base)' }} />
-                                    {ct.name}
-                                  </label>
-                                  <button
-                                    type="button" title={cityOpen ? '收起区县' : '展开区县'}
-                                    onClick={() => setExpandedCity(cityOpen ? '' : cityKey)}
-                                    style={{ background: 'rgba(0,0,0,0.04)', border: 'none', borderLeft: '1px solid var(--color-neutral-200)', cursor: 'pointer', color: 'inherit', display: 'inline-flex', alignItems: 'center', padding: '0 5px' }}
-                                  >
-                                    <svg viewBox="0 0 12 12" fill="none" style={{ width: 9, height: 9, transform: cityOpen ? 'rotate(180deg)' : 'none' }}><path d="M2.5 4.5L6 8l3.5-3.5" stroke="currentColor" strokeWidth="1.4" strokeLinecap="round" strokeLinejoin="round" /></svg>
-                                  </button>
-                                  {cityOpen && (
-                                    <span style={{ display: 'flex', gap: '4px 10px', flexWrap: 'wrap', alignItems: 'center', padding: '4px 8px', borderTop: '1px dashed var(--color-neutral-200)', width: '100%', background: 'var(--color-neutral-0)' }}>
-                                      {districts.map((dt) => {
-                                        const distKey = cityKey + '/' + dt;
-                                        const distOn = cfg.districts.includes(distKey);
-                                        return (
-                                          <label key={distKey} style={{ display: 'inline-flex', alignItems: 'center', gap: 4, fontSize: 'var(--text-xs)', cursor: provOn || cityOn ? 'not-allowed' : 'pointer', opacity: provOn || cityOn ? 0.45 : 1, color: distOn ? 'var(--color-module-current-base)' : 'var(--color-neutral-700)', fontWeight: distOn ? 600 : 400 }}>
-                                            <input type="checkbox" checked={distOn} disabled={provOn || cityOn} onChange={() => update({
-                                              districts: distOn ? cfg.districts.filter((x) => x !== distKey) : [...cfg.districts, distKey],
-                                            })} style={{ margin: 0, accentColor: 'var(--color-module-current-base)' }} />
-                                            {dt}
-                                          </label>
-                                        );
-                                      })}
-                                      {districts.length === 0 && <span style={{ fontSize: 'var(--text-xs)', color: 'var(--color-neutral-400)' }}>该市暂无区县数据</span>}
-                                    </span>
-                                  )}
-                                </span>
-                              );
-                            })}
-                          </div>
-                        </div>
-                      )}
+                    <DrawerSection title="主客户入合作池范围">
+                      <PoolScopeEditor cfg={cfg} update={update} />
                       <div style={{ marginTop: 'var(--space-2)', fontSize: 'var(--text-xs)', color: 'var(--color-neutral-400)', lineHeight: 1.7 }}>
-                        匹配规则：合作商在客户池页选择地区后，所选地区落在任一入合作池范围内（或已选全国）且入合作池状态为「是」的客户才会展示。勾选即时保存生效。
+                        匹配规则：合作商在客户池页选择地区后，所选地区落在主客户或任一分子机构入合作池范围内（或已选全国）且入合作池状态为「是」的客户才会展示。勾选即时保存生效。
                       </div>
                     </DrawerSection>
+
+                    {(detailCustomer.subOrganizations ?? []).length > 0 && (() => {
+                      const subOrgs = detailCustomer.subOrganizations ?? [];
+                      const curSubId = subOrgs.some((x) => x.id === activeSubPoolId) ? activeSubPoolId : subOrgs[0].id;
+                      const curSub = subOrgs.find((x) => x.id === curSubId)!;
+                      const subScope = cfg.subOrgScopes?.[curSubId] ?? { nationwide: false, provinces: [], cities: [], districts: [] };
+                      const updateSub = (patch: Partial<CustomerPoolConfig>) => {
+                        const nextScope = {
+                          nationwide: patch.nationwide ?? subScope.nationwide,
+                          provinces: patch.provinces ?? subScope.provinces,
+                          cities: patch.cities ?? subScope.cities,
+                          districts: patch.districts ?? subScope.districts,
+                        };
+                        update({ subOrgScopes: { ...(cfg.subOrgScopes ?? {}), [curSubId]: nextScope } });
+                      };
+                      return (
+                        <DrawerSection title={`分子机构独立入合作池范围（${subOrgs.length} 家）`}>
+                          <div style={{ display: 'flex', alignItems: 'center', gap: 'var(--space-2)', marginBottom: 'var(--space-3)' }}>
+                            <span style={{ fontSize: 'var(--text-sm)', color: 'var(--color-neutral-600)' }}>选择分子机构：</span>
+                            <select className="filter-select" value={curSubId} onChange={(e) => setActiveSubPoolId(e.target.value)} style={{ width: 240 }}>
+                              {subOrgs.map((so) => <option key={so.id} value={so.id}>{so.name}</option>)}
+                            </select>
+                            <span style={{ fontSize: 'var(--text-xs)', color: 'var(--color-neutral-400)' }}>
+                              {curSub.province ? `所在地区：${[curSub.province, curSub.city, curSub.district].filter(Boolean).join(' / ')}` : '可单独设置该分子机构的合作范围'}
+                            </span>
+                          </div>
+                          <PoolScopeEditor cfg={{ enabled: true, ...subScope }} update={updateSub} />
+                        </DrawerSection>
+                      );
+                    })()}
                   </>
                 );
               })()}

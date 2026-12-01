@@ -213,7 +213,22 @@ export const useCustomerStore = create<CustomerState>((set, get) => ({
   /* ── 平台档案 CRUD ── */
   setPlatforms: (value) => set((s) => ({ platforms: typeof value === 'function' ? value(s.platforms) : value })),
 
-  addPlatform: (input) => set((s) => ({ platforms: [input, ...s.platforms] })),
+  addPlatform: (input) => set((s) => {
+    let code = input.code?.trim();
+    if (!code) {
+      const max = s.platforms.reduce((m, p) => {
+        if (!p.code?.startsWith('KHPT-')) return m;
+        const n = Number(p.code.slice(5));
+        return Number.isFinite(n) ? Math.max(m, n) : m;
+      }, 0);
+      code = generateCustomerCode('platform', input.shortName || input.name, max + 1);
+    }
+    const platform: PlatformItem = { ...input, code };
+    return {
+      platforms: [platform, ...s.platforms],
+      opRecords: [{ id: `op_${Date.now()}`, customerCode: code, time: nowTime(), action: '新增平台客户', detail: `${platform.name}（${code}）`, operator: '管理员' }, ...s.opRecords],
+    };
+  }),
 
   updatePlatform: (id, patch) => set((s) => ({
     platforms: s.platforms.map((p) => (p.id === id ? { ...p, ...patch } : p)),
@@ -252,8 +267,12 @@ export const useCustomerStore = create<CustomerState>((set, get) => ({
   login: (username, password) => {
     const account = get().accounts.find((a) => a.username === username.trim());
     if (!account || account.password !== password || account.status !== 'active') return null;
+    const t = nowTime();
     set((s) => ({
-      accounts: s.accounts.map((a) => (a.id === account.id ? { ...a, lastLogin: nowTime() } : a)),
+      accounts: s.accounts.map((a) => (a.id === account.id ? { ...a, lastLogin: t } : a)),
+      customers: s.customers.map((c) => (c.customerCode === account.customerCode || c.name === account.customerName
+        ? (c.terminal ? { ...c, terminal: { ...c.terminal, lastLogin: t } } : c)
+        : c)),
     }));
     return account;
   },
@@ -273,7 +292,18 @@ export const useCustomerStore = create<CustomerState>((set, get) => ({
     set((s) => ({ accounts: [...s.accounts, account] })),
 
   setAccountStatus: (id, status) =>
-    set((s) => ({ accounts: s.accounts.map((a) => (a.id === id ? { ...a, status } : a)) })),
+    set((s) => {
+      const target = s.accounts.find((a) => a.id === id);
+      const termStatus = status === 'active' ? 'active' as const : 'inactive' as const;
+      return {
+        accounts: s.accounts.map((a) => (a.id === id ? { ...a, status } : a)),
+        customers: target ? s.customers.map((c) => (
+          (c.customerCode === target.customerCode || c.name === target.customerName) && c.terminal
+            ? { ...c, terminal: { ...c.terminal, status: termStatus } }
+            : c
+        )) : s.customers,
+      };
+    }),
 
   resetPassword: (id, newPassword) =>
     set((s) => ({
@@ -341,6 +371,34 @@ export const useCustomerStore = create<CustomerState>((set, get) => ({
       remark,
     };
     set({ orders: [order, ...orders], cart: [] });
+    /* 客户终端下单自动生成未处理销售单，进入管理后台「销售单处理」（动态导入避免循环依赖） */
+    const cust = get().customers.find((c) => c.name === customerName);
+    void import('./orderFlowStore').then(({ useOrderFlowStore }) => {
+      useOrderFlowStore.getState().addExternalOrder({
+        salesPath: 'direct',
+        externalOrderNo: order.code,
+        customerOrderNo: order.code,
+        customerOrderTime: nowTime(),
+        customerId: cust?.id,
+        customerCode: cust?.customerCode,
+        customerName,
+        customerType: cust?.type === 'channel' ? '渠道客户' : cust?.type === 'personal' ? '个人客户' : '直营客户',
+        customerRegion: cust?.region ?? '',
+        items: order.items.map((it) => ({
+          productId: it.productId,
+          productName: it.productName,
+          spec: it.spec,
+          quantity: it.quantity,
+          price: it.price,
+        })),
+        receiver,
+        receiverPhone,
+        receiverAddress,
+        remark: remark ? `客户采买平台下单：${remark}` : '客户采买平台下单',
+        operator: '客户采买平台',
+        sourceChannel: 'push',
+      });
+    });
     return order;
   },
 

@@ -121,6 +121,7 @@ import SelfopLogin from './pages/selfop/SelfopLogin';
 import SelfopLayout from './pages/selfop/SelfopLayout';
 import SelfopDashboard from './pages/selfop/SelfopDashboard';
 import SelfopOrders from './pages/selfop/SelfopOrders';
+import SelfopReturns from './pages/selfop/SelfopReturns';
 import SelfopLogistics from './pages/selfop/SelfopLogistics';
 import SelfopPurchase from './pages/selfop/SelfopPurchase';
 import SelfopSettlement from './pages/selfop/SelfopSettlement';
@@ -314,6 +315,7 @@ export const router = createBrowserRouter([
       { index: true, element: <Navigate to="/selfop/dashboard" replace /> },
       { path: 'dashboard', element: <SelfopDashboard /> },
       { path: 'orders', element: <SelfopOrders /> },
+      { path: 'returns', element: <SelfopReturns /> },
       { path: 'logistics', element: <SelfopLogistics /> },
       { path: 'purchase', element: <SelfopPurchase /> },
       { path: 'settlement', element: <SelfopSettlement /> },

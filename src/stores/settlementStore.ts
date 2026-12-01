@@ -17,7 +17,9 @@
 import { create } from 'zustand';
 import { useCustomerStore, orderPlatformRate } from './customerStore';
 import type {
+  CustomerWallet,
   ExternalOrder,
+  PartnerReturn,
   PurchaseIncomingInvoice,
   PurchasePayment,
   PurchaseStatement,
@@ -183,15 +185,16 @@ function seedSalesStatements(): SalesStatement[] {
 
 /** 客户预存余额种子：预付客户预存余额 */
 function seedWallets() {
-  const mk = (customerId: string, customerName: string, amount: number, time: string) => ({
+  const mk = (customerId: string, customerCode: string, customerName: string, amount: number, time: string) => ({
     customerId,
+    customerCode,
     customerName,
     balance: amount,
     txns: [{ id: `wt_${customerId}`, time, type: 'recharge' as const, amount, balanceAfter: amount, note: '预付款充值' }],
   });
   return [
-    mk('c3', '品茗轩', 50000, '2026-11-05 09:30'),
-    mk('c5', '云顶茶舍', 20000, '2026-11-12 14:10'),
+    mk('c3', 'KHZY-0003', '品茗轩', 50000, '2026-11-05 09:30'),
+    mk('c5', 'KHZY-0005', '云顶茶舍', 20000, '2026-11-12 14:10'),
   ];
 }
 
@@ -540,7 +543,7 @@ export const useSettlementStore = create<SettlementState>((set, get) => {
         }
         return {
           wallets: [...s.wallets, {
-            customerId: cust?.id ?? '', customerName, balance: amount,
+            customerId: cust?.id ?? '', customerCode: cust?.customerCode, customerName, balance: amount,
             txns: [{ id: `wt_${Date.now()}`, time: nowStamp(), type: 'recharge' as const, amount, balanceAfter: amount, note: note ?? '预付款充值' }],
           }],
         };
@@ -672,3 +675,72 @@ export const useSettlementStore = create<SettlementState>((set, get) => {
     },
   };
 });
+
+/** 客户 360 资金与经营指标（列表与详情抽屉单一口径派生） */
+export interface CustomerFinanceSummary {
+  wallet?: CustomerWallet;
+  walletBalance: number;
+  walletRecharged: number;
+  statements: SalesStatement[];
+  receivableUnpaid: number;
+  unpaidStmtCount: number;
+  pendingInvoice: number;
+  returns: PartnerReturn[];
+  activeReturnCount: number;
+  activeReturnAmount: number;
+  totalSales: number;
+  yearSales: number;
+  lastOrderDate?: string;
+  /** 经平台销售金额（由平台客户结算，供直营客户详情提示） */
+  viaPlatformSales: number;
+}
+
+/** 按客户编号优先、名称兜底派生客户资金与销售汇总 */
+export function deriveCustomerFinance(
+  target: { customerCode?: string; name: string },
+  wallets: CustomerWallet[],
+  statements: SalesStatement[],
+  orders: ExternalOrder[],
+  returns: PartnerReturn[],
+): CustomerFinanceSummary {
+  const code = target.customerCode;
+  const name = target.name;
+  const matchRef = (cCode?: string, cName?: string) => (code && cCode ? cCode === code : cName === name);
+
+  const wallet = wallets.find((w) => matchRef(w.customerCode, w.customerName));
+  const walletBalance = wallet?.balance ?? 0;
+  const walletRecharged = wallet ? wallet.txns.filter((t) => t.type === 'recharge').reduce((s, t) => s + t.amount, 0) : 0;
+
+  const stmts = statements.filter((s) => matchRef(s.customerCode, s.settleTarget));
+  const openStmts = stmts.filter((s) => s.status !== 'closed');
+  const receivableUnpaid = openStmts.reduce((s, x) => s + Math.max(0, netOf(x) - receivedOf(x)), 0);
+  const unpaidStmtCount = openStmts.filter((x) => netOf(x) - receivedOf(x) > 0.001).length;
+  const pendingInvoice = openStmts.reduce((s, x) => s + Math.max(0, netOf(x) - invoicedOf(x)), 0);
+
+  const custReturns = returns.filter((r) => r.customerName === name);
+  const activeReturns = custReturns.filter((r) => !['completed', 'rejected'].includes(r.status));
+  const activeReturnCount = activeReturns.length;
+  const activeReturnAmount = activeReturns.reduce((s, r) => s + r.refundAmount, 0);
+
+  const thisYear = new Date().getFullYear().toString();
+  // 母销售单（不含拆出的子履约单，避免重复统计）
+  const motherOrders = orders.filter((o) => !o.parentCode && o.processStatus !== 'cancelled' && (
+    matchRef(o.customerCode, o.customerName) || (o.salesPath === 'via_platform' && o.platformCustomerName === name)
+  ));
+  const totalSales = motherOrders.reduce((s, o) => s + o.totalAmount, 0);
+  const yearSales = motherOrders.filter((o) => o.entryTime.startsWith(thisYear)).reduce((s, o) => s + o.totalAmount, 0);
+  const lastOrderDate = motherOrders.length > 0
+    ? motherOrders.reduce((max, o) => (o.entryTime > max ? o.entryTime : max), '').slice(0, 10)
+    : undefined;
+  const viaPlatformSales = motherOrders
+    .filter((o) => o.salesPath === 'via_platform' && matchRef(o.customerCode, o.customerName))
+    .reduce((s, o) => s + o.totalAmount, 0);
+
+  return {
+    wallet, walletBalance, walletRecharged,
+    statements: stmts, receivableUnpaid, unpaidStmtCount, pendingInvoice,
+    returns: custReturns, activeReturnCount, activeReturnAmount,
+    totalSales, yearSales, lastOrderDate, viaPlatformSales,
+  };
+}
+

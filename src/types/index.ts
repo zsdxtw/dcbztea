@@ -764,6 +764,13 @@ export interface CustomerPoolConfig {
   districts: string[];
   /** 合作规则（整段文本，可含「1.基础要求：2.订单流程…」分段；管理后台入合作池管理维护，展示于合作商终端客户池） */
   coopRuleText?: string;
+  /** 分子机构独立入合作池范围（键 = 分子机构 id；未配置时沿用主客户范围） */
+  subOrgScopes?: Record<string, {
+    nationwide: boolean;
+    provinces: string[];
+    cities: string[];
+    districts: string[];
+  }>;
 }
 
 /* ════════════════════════════════════════
@@ -879,6 +886,10 @@ export interface CustomerItem {
   cooperationDate: string;
   status: 'active' | 'inactive';
   settlementMethod?: string;
+  /** 账期天数（如 30 天，参考用，不参与下单拦截） */
+  paymentTermDays?: number;
+  /** 授信额度（元，参考用） */
+  creditLimit?: number;
   taxNo?: string;
   /** 客户扣点（百分比，针对该客户的扣点，与是否入合作池无关；客户列表-结算开票 TAB 维护；扣点模式采购价 = 销售实价 ×（1 − 客户扣点 − 平台扣点〔仅经平台销售〕）） */
   customerRate?: number;
@@ -1037,20 +1048,26 @@ export type PartnerReturnStatus = 'pending' | 'accepted' | 'rejected' | 'shipped
 /** 处理方案：refund=退款 / exchange=换货 */
 export type PartnerReturnSolution = 'refund' | 'exchange';
 
-/** 客户退货单（合作商终端处理） */
+/** 客户退货单（管理后台发起，按履约主体分派至合作商工作台或自营工作台处理） */
 export interface PartnerReturn {
   id: string;
-  /** 退货编号（TH+日期+3位序号） */
+  /** 退货编号（原单号+TH+2位序号） */
   code: string;
-  /** 处理合作商 */
+  /** 执行方类型：partner=合作商工作台 / self=自营工作台 */
+  handlerType: 'partner' | 'self';
+  /** 处理合作商（自营时为 'self' / '淡茶半盏（自营）'） */
   supplierId: string;
   supplierName: string;
-  /** 关联销售单号 */
+  /** 关联履约单 id（可选，便于精确关联） */
+  sourceOrderId?: string;
+  /** 关联销售单/履约单号 */
   sourceOrderCode: string;
   /** 客户名称 */
   customerName: string;
-  /** 退货商品（数量为退货数量） */
-  items: { productName: string; spec: string; price: number; quantity: number }[];
+  /** 客户联系人与电话（默认取原单收件人，供工作台联系客户） */
+  customerContact?: { name: string; phone: string };
+  /** 退货商品（quantity 为本次退货数量；orderQty 为原单该商品数量） */
+  items: { productId?: string; productName: string; spec: string; price: number; quantity: number; orderQty?: number }[];
   /** 退货原因 */
   reason: string;
   /** 处理方案：退款 / 换货 */
@@ -1059,7 +1076,11 @@ export interface PartnerReturn {
   refundAmount: number;
   /** 状态 */
   status: PartnerReturnStatus;
-  /** 客户申请/登记时间 */
+  /** 客户寄回物流（客户寄回时登记） */
+  returnLogistics?: { company: string; trackingNo: string };
+  /** 换货补发物流（换货完成时登记） */
+  exchangeLogistics?: { company: string; trackingNo: string };
+  /** 发起时间 */
   applyTime: string;
   /** 受理时间 */
   acceptTime?: string;
@@ -1067,7 +1088,7 @@ export interface PartnerReturn {
   finishTime?: string;
   /** 处理轨迹 */
   history: { time: string; action: string; detail?: string }[];
-  /** 退货完成的采购联动（关联采购单退货记录，完成时自动定位生成） */
+  /** 退货完成的采购联动（退款完成时按关联采购单自动定位生成；合作商单、以销定采的自营单均可定位） */
   purchaseLinkage?: {
     poCode: string;
     supplierName: string;
@@ -2035,6 +2056,8 @@ export interface SalesStatement {
   source: StatementSource;
   /** 结算对象（直接销售＝客户本人；经平台销售＝平台客户） */
   settleTarget: string;
+  /** 结算对象客户编号（优先按编号匹配，名称兜底） */
+  customerCode?: string;
   customerType: string;
   /** 账期说明（默认账期仅作参考，手工生成时填写） */
   period: string;
@@ -2076,6 +2099,8 @@ export interface WalletTxn {
 /** 客户预存余额（客户维度预付账户：预付收款登记为余额，对账收款可选余额支付） */
 export interface CustomerWallet {
   customerId: string;
+  /** 关联客户编号（优先按编号匹配，名称兜底） */
+  customerCode?: string;
   customerName: string;
   balance: number;
   txns: WalletTxn[];

@@ -85,6 +85,8 @@ interface QuoteCustomerOption {
   sub: string;
   /** 经平台列表（含扣点）；仅直营客户可能有 */
   platforms: { id: string; name: string; rate: string }[];
+  /** 分子机构列表（仅直营客户可能有，支持按分子机构单独报品报价） */
+  subOrgs?: { id: string; name: string }[];
 }
 
 interface QuoteConfiguratorProps {
@@ -113,7 +115,12 @@ function QuoteConfigurator({ customers, allowPlatformQuotes, selectedId, onSelec
   const purchaseRules = usePriceStore((s) => s.purchaseRules);
 
   const customer = customers.find((c) => c.id === selectedId) ?? customers[0];
-  const cfg = customer ? getQuoteConfig(customerQuotes, customer.id) : { brandDiscounts: {}, products: {} };
+  const [selectedSubOrgId, setSelectedSubOrgId] = useState('');
+  const subOrgs = customer?.subOrgs ?? [];
+  const activeSubOrgId = subOrgs.some((so) => so.id === selectedSubOrgId) ? selectedSubOrgId : '';
+  /** 报价归属键：选中具体分子机构时为 `${customer.id}::${subOrgId}`，否则为主客户 `customer.id` */
+  const quoteOwnerId = customer ? (activeSubOrgId ? `${customer.id}::${activeSubOrgId}` : customer.id) : '';
+  const cfg = quoteOwnerId ? getQuoteConfig(customerQuotes, quoteOwnerId) : { brandDiscounts: {}, products: {} };
 
   /** 左侧品牌栏:全部品牌(含未配置的品牌)，按拼音首字母 A-Z 排序并分组 */
   const brands = useMemo(() => {
@@ -221,11 +228,11 @@ function QuoteConfigurator({ customers, allowPlatformQuotes, selectedId, onSelec
   if (!customer) return null;
 
   /** 有效报价(单独报价 > 单独折扣 > 品牌折扣 > 未配置) */
-  const quoteOf = (productId: string) => effectiveCustomerQuote(customerQuotes, customer.id, productId, products);
+  const quoteOf = (productId: string) => effectiveCustomerQuote(customerQuotes, quoteOwnerId, productId, products);
   const saveBrandDiscount = () => {
     const v = Number(discountDraft);
     if (!discountDraft || Number.isNaN(v) || v <= 0 || v > 100) { window.alert('请输入 1-100 之间的折扣百分比（如 85 表示市场价的 85%）'); return; }
-    setBrandDiscount(customer.id, selectedBrand, v);
+    setBrandDiscount(quoteOwnerId, selectedBrand, v);
     setDiscountDraft('');
   };
   const saveOverride = () => {
@@ -234,16 +241,16 @@ function QuoteConfigurator({ customers, allowPlatformQuotes, selectedId, onSelec
     const value = overrideDialog.value;
     const product = overrideDialog.product;
     // 客户侧商品编号（直接销售）：非必输，随弹窗保存
-    setCustomerDirectCode(customer.id, product.id, overrideDialog.directCode);
+    setCustomerDirectCode(quoteOwnerId, product.id, overrideDialog.directCode);
     if (mode === 'none') {
-      setCustomerProductOverride(customer.id, product.id, null);
+      setCustomerProductOverride(quoteOwnerId, product.id, null);
       setOverrideDialog(null);
       return;
     }
     const v = Number(value);
     if (!value || Number.isNaN(v) || v <= 0) { window.alert(mode === 'discount' ? '请输入有效的折扣百分比（如 85）' : '请输入有效的报价（元）'); return; }
     if (mode === 'discount' && v > 100) { window.alert('折扣百分比不能超过 100'); return; }
-    setCustomerProductOverride(customer.id, product.id, mode === 'discount' ? { discount: v } : { price: v });
+    setCustomerProductOverride(quoteOwnerId, product.id, mode === 'discount' ? { discount: v } : { price: v });
     setOverrideDialog(null);
   };
 
@@ -269,8 +276,9 @@ function QuoteConfigurator({ customers, allowPlatformQuotes, selectedId, onSelec
       <div style={{ display: 'flex', gap: 'var(--space-3)', alignItems: 'center', flexWrap: 'wrap', marginBottom: 'var(--space-4)' }}>
         <label style={{ fontSize: 'var(--text-sm)', fontWeight: 'var(--font-medium)' }}>选择客户：</label>
         <select className="filter-select" value={customer.id} onChange={(e) => {
-          // 重新选择客户：列表筛选项全部重置
+          // 重新选择客户：分子机构与列表筛选项全部重置
           onSelect(e.target.value);
+          setSelectedSubOrgId('');
           setSelectedBrand('');
           setDiscountDraft('');
           setKeyword('');
@@ -282,6 +290,20 @@ function QuoteConfigurator({ customers, allowPlatformQuotes, selectedId, onSelec
         }} style={{ width: 240 }}>
           {customers.map((c) => <option key={c.id} value={c.id}>{c.name}</option>)}
         </select>
+        {subOrgs.length > 0 && (
+          <>
+            <label style={{ fontSize: 'var(--text-sm)', fontWeight: 'var(--font-medium)' }}>分子机构：</label>
+            <select
+              className="filter-select"
+              value={activeSubOrgId}
+              onChange={(e) => { setSelectedSubOrgId(e.target.value); setSelectedBrand(''); setDiscountDraft(''); }}
+              style={{ width: 200 }}
+            >
+              <option value="">主客户（{customer.name}）</option>
+              {subOrgs.map((so) => <option key={so.id} value={so.id}>{so.name}</option>)}
+            </select>
+          </>
+        )}
         <span style={{ fontSize: 'var(--text-xs)', padding: '2px 8px', borderRadius: 'var(--radius-sm)', background: 'var(--color-neutral-100)', color: 'var(--color-neutral-500)' }}>{customer.sub}</span>
         {allowPlatformQuotes && customer.platforms.map((p) => (
           <span key={p.id} style={{ fontSize: 'var(--text-xs)', padding: '2px 8px', borderRadius: 'var(--radius-sm)', background: '#FFF3E0', color: '#E65100', fontWeight: 'var(--font-medium)' }}>
@@ -378,7 +400,7 @@ function QuoteConfigurator({ customers, allowPlatformQuotes, selectedId, onSelec
               <span style={{ fontSize: 'var(--text-xs)', color: 'var(--color-neutral-500)' }}>%（基于市场价，对该品牌下未单独设置的商品生效）</span>
               <Button size="sm" onClick={saveBrandDiscount}>保存折扣</Button>
               {cfg.brandDiscounts[selectedBrand] != null && (
-                <Button size="sm" variant="ghost" onClick={() => { setBrandDiscount(customer.id, selectedBrand, null); setDiscountDraft(''); }}>清除折扣</Button>
+                <Button size="sm" variant="ghost" onClick={() => { setBrandDiscount(quoteOwnerId, selectedBrand, null); setDiscountDraft(''); }}>清除折扣</Button>
               )}
             </div>
           )}
@@ -448,7 +470,7 @@ function QuoteConfigurator({ customers, allowPlatformQuotes, selectedId, onSelec
                   const mode = modeTag(p);
                   const q = cfg.products[p.id];
                   const platforms = allowPlatformQuotes ? customer.platforms : [];
-                  const stockInfo = getCustomerStock(customerStock, customer.id, p.id);
+                  const stockInfo = getCustomerStock(customerStock, quoteOwnerId, p.id);
                   const pinfo = purchaseInfoOf(p.id, purchaseRules);
                   const setPlats = platforms
                     .map((plat) => ({ plat, pq: (q?.platformQuotes ?? []).find((x) => x.platformId === plat.id) }))
@@ -553,7 +575,7 @@ function QuoteConfigurator({ customers, allowPlatformQuotes, selectedId, onSelec
                               <button
                                 type="button" role="switch" aria-checked={reported} disabled={!shelfOn}
                                 title={shelfOn ? (reported ? '报品：是（点击改为否）' : '报品：否（点击改为是）') : '商品已下架，是否报品强制为否'}
-                                onClick={() => setCustomerProductReported(customer.id, p.id, !reported)}
+                                onClick={() => setCustomerProductReported(quoteOwnerId, p.id, !reported)}
                                 style={{
                                   position: 'relative', width: 38, height: 20, borderRadius: 999, border: 'none', cursor: shelfOn ? 'pointer' : 'not-allowed',
                                   background: reported ? PRIMARY : 'var(--color-neutral-300)', transition: 'background .15s', padding: 0,
@@ -720,7 +742,7 @@ function QuoteConfigurator({ customers, allowPlatformQuotes, selectedId, onSelec
                               value={pq?.price ?? ''}
                               onChange={(e) => {
                                 const digits = e.target.value.replace(/[^\d.]/g, '');
-                                setCustomerPlatformQuote(customer.id, overrideDialog.product.id, plat.id, { price: digits === '' ? undefined : Number(digits) || 0 });
+                                setCustomerPlatformQuote(quoteOwnerId, overrideDialog.product.id, plat.id, { price: digits === '' ? undefined : Number(digits) || 0 });
                               }}
                               style={{ width: '100%', height: 28 }}
                             />
@@ -729,7 +751,7 @@ function QuoteConfigurator({ customers, allowPlatformQuotes, selectedId, onSelec
                             <input
                               className="filter-input mono" placeholder="客户侧商品编号（SKU）"
                               value={pq?.sku ?? ''}
-                              onChange={(e) => setCustomerPlatformQuote(customer.id, overrideDialog.product.id, plat.id, { sku: e.target.value })}
+                              onChange={(e) => setCustomerPlatformQuote(quoteOwnerId, overrideDialog.product.id, plat.id, { sku: e.target.value })}
                               style={{ width: '100%', height: 28 }}
                             />
                           </td>
@@ -756,7 +778,7 @@ function QuoteConfigurator({ customers, allowPlatformQuotes, selectedId, onSelec
             <h3 style={{ fontSize: 'var(--text-lg)', fontWeight: 'var(--font-semibold)', marginBottom: 4 }}>设置可售量</h3>
             <div style={{ fontSize: 'var(--text-xs)', color: 'var(--color-text-tertiary)', marginBottom: 'var(--space-3)', lineHeight: 1.7 }}>
               {stockDialog.product.name} · {customer.name}<br />
-              当前可售量 <strong className="mono" style={{ color: PRIMARY }}>{getCustomerStock(customerStock, customer.id, stockDialog.product.id).stock}</strong>
+              当前可售量 <strong className="mono" style={{ color: PRIMARY }}>{getCustomerStock(customerStock, quoteOwnerId, stockDialog.product.id).stock}</strong>
               　（该客户的独立可售量，不联动商品全局库存）
             </div>
             <div style={{ display: 'flex', gap: 'var(--space-4)', marginBottom: 'var(--space-3)' }}>
@@ -788,12 +810,12 @@ function QuoteConfigurator({ customers, allowPlatformQuotes, selectedId, onSelec
                   return;
                 }
                 const delta = stockDialog.mode === 'add' ? qty : -qty;
-                const cur = getCustomerStock(customerStock, customer.id, stockDialog.product.id).stock;
+                const cur = getCustomerStock(customerStock, quoteOwnerId, stockDialog.product.id).stock;
                 if (stockDialog.mode === 'sub' && cur - delta < 0) {
                   setStockDialog(f => f ? { ...f, err: `减少后可售量不能低于 0（当前可售量 ${cur}，最多可减少 ${cur}）` } : f);
                   return;
                 }
-                const res = adjustCustomerStock(customer.id, stockDialog.product.id, delta);
+                const res = adjustCustomerStock(quoteOwnerId, stockDialog.product.id, delta);
                 if (!res.ok) { setStockDialog(f => f ? { ...f, err: res.msg } : f); return; }
                 setStockDialog(null);
               }}>保存</Button>
@@ -815,7 +837,7 @@ export default function SalesPricing() {
   const [selPlatform, setSelPlatform] = useState('p1');
   const customerQuotes = usePriceStore((s) => s.customerQuotes);
 
-  /** 直营客户（含经平台标记与扣点） */
+  /** 直营客户（含经平台标记与扣点、分子机构列表） */
   const directCustomers: QuoteCustomerOption[] = useMemo(() => customerItems.filter((c) => c.type === 'direct').map((c) => ({
     id: c.id, name: c.name, sub: `${c.level} · 直营客户`,
     platforms: (c.platformIds ?? []).map((pid) => ({
@@ -823,15 +845,16 @@ export default function SalesPricing() {
       name: platformItems.find((p) => p.id === pid)?.shortName ?? pid,
       rate: c.platformCommissionRates?.[pid] ?? '0%',
     })),
-  })), []);
+    subOrgs: (c.subOrganizations ?? []).map((so) => ({ id: so.id, name: so.name })),
+  })), [customerItems, platformItems]);
   /** 渠道客户 */
   const channelCustomers: QuoteCustomerOption[] = useMemo(() => customerItems.filter((c) => c.type === 'channel').map((c) => ({
     id: c.id, name: c.name, sub: `${c.level} · 渠道客户`, platforms: [],
-  })), []);
+  })), [customerItems]);
   /** 平台客户（淡茶直接销售给平台客户） */
   const platformCustomers: QuoteCustomerOption[] = useMemo(() => platformItems.map((p) => ({
     id: p.id, name: p.name, sub: '平台客户', platforms: [],
-  })), []);
+  })), [platformItems]);
 
   const channelSel = channelCustomers.find((c) => c.id === selChannel)?.id ?? channelCustomers[0]?.id ?? '';
   const configuredCount = (customers: QuoteCustomerOption[]) =>

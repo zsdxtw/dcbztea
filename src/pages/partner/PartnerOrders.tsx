@@ -459,8 +459,8 @@ export default function PartnerOrders() {
   /** 比单中的单数（参与中、尚未定标） */
   const comparingCount = myCompareOrders.filter((o) => o.status === 'pending').length;
 
-  /** 退货单（本合作商）：退货管理弹窗数据；处理中 = 未完成 / 未拒绝 */
-  const myReturns = useReturnStore((s) => s.returns).filter((r) => r.supplierId === myId);
+  /** 退货单（本合作商）：退货管理弹窗数据；处理中 = 未完成 / 未拒绝。仅统计管理后台推送给本合作商的（handlerType='partner'） */
+  const myReturns = useReturnStore((s) => s.returns).filter((r) => r.handlerType === 'partner' && r.supplierId === myId);
   const processingReturns = myReturns.filter((r) => !['completed', 'rejected'].includes(r.status)).length;
 
   const updateStatus = (id: string, status: PartnerOrderStatus) => {
