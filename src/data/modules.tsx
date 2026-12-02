@@ -242,7 +242,7 @@ export const MODULE_CONFIGS: Record<ModuleKey, ModuleConfig> = {
   },
   [ModuleKey.PURCHASE]: {
     key: ModuleKey.PURCHASE,
-    label: '采购&仓储',
+    label: '采购',
     menus: [
       { key: 'purchase-overview', label: '概览', icon: <OverviewIcon /> },
       { key: 'purchase-manage', label: '采购管理', icon: <OrdersIcon />, children: [
@@ -251,22 +251,35 @@ export const MODULE_CONFIGS: Record<ModuleKey, ModuleConfig> = {
         { key: 'purchase-pricing', label: '采购报价', icon: <PriceIcon /> },
         { key: 'purchase-return', label: '采购退货', icon: <ReturnIcon /> },
         { key: 'purchase-order-settlement', label: '采购单结算', icon: <ReconciliationIcon /> },
+        { key: 'direct-delivery-confirm', label: '直发确认', icon: <OutboundIcon /> },
       ] },
       { key: 'purchase-statements', label: '采购结算', icon: <ReconciliationIcon /> },
-      { key: 'warehouse-io', label: '入库出库', icon: <InboundIcon />, children: [
-        { key: 'purchase-inbound', label: '采购收货', icon: <InboundIcon /> },
+    ],
+  },
+  [ModuleKey.INVENTORY]: {
+    key: ModuleKey.INVENTORY,
+    label: '仓储',
+    menus: [
+      { key: 'inventory-overview', label: '库存总览', icon: <StockIcon /> },
+      { key: 'warehouse-io', label: '出入库作业', icon: <InboundIcon />, children: [
+        { key: 'inventory-purchase-receipt', label: '采购收货', icon: <InboundIcon /> },
         { key: 'inventory-sales-outbound', label: '销售出库', icon: <OutboundIcon /> },
-        { key: 'direct-delivery-confirm', label: '直发确认', icon: <OutboundIcon /> },
+        { key: 'inventory-purchase-return-outbound', label: '采购退货出库', icon: <OutboundIcon /> },
+        { key: 'inventory-return-inbound', label: '退货入库', icon: <InboundIcon /> },
         { key: 'inventory-other-io', label: '其他出入库', icon: <InboundRecordIcon /> },
+      ] },
+      { key: 'warehouse-inner', label: '库内作业', icon: <TraceabilityIcon />, children: [
         { key: 'inventory-transfer', label: '库存调拨', icon: <TraceabilityIcon /> },
+        { key: 'inventory-check', label: '库存盘点', icon: <CheckIcon /> },
       ] },
       { key: 'warehouse-stock', label: '库存管理', icon: <StockIcon />, children: [
         { key: 'inventory-detail', label: '库存明细', icon: <StockIcon /> },
         { key: 'inventory-reservation', label: '库存预留', icon: <CheckIcon /> },
-        { key: 'inventory-check', label: '库存盘点', icon: <CheckIcon /> },
         { key: 'inventory-io-record', label: '库存流水', icon: <InboundRecordIcon /> },
-        { key: 'inventory-warehouse-settings', label: '仓库设置', icon: <WarehouseSettingsIcon /> },
-        { key: 'inventory-alert-settings', label: '预警设置', icon: <AlertSettingsIcon /> },
+      ] },
+      { key: 'warehouse-settings', label: '仓储设置', icon: <WarehouseSettingsIcon />, children: [
+        { key: 'inventory-warehouse-settings', label: '仓库档案', icon: <WarehouseSettingsIcon /> },
+        { key: 'inventory-alert-settings', label: '库存规则', icon: <AlertSettingsIcon /> },
       ] },
     ],
   },
@@ -294,6 +307,7 @@ export const MODULE_CONFIGS: Record<ModuleKey, ModuleConfig> = {
         { key: 'sales-order-processing', label: '销售单处理', icon: <TodoIcon /> },
         { key: 'sales-orders', label: '销售单列表', icon: <OrdersIcon /> },
         { key: 'order-distribute', label: '履约单分发', icon: <OrdersIcon /> },
+        { key: 'compare-manage', label: '比单管理', icon: <ReportMgmtIcon /> },
         { key: 'sales-fulfillment', label: '履约单履约', icon: <InboundIcon /> },
         { key: 'sales-settlement', label: '履约单结算', icon: <ReconciliationIcon /> },
       ] },
@@ -392,15 +406,16 @@ export function getModuleMenus(key: ModuleKey): MenuItem[] {
   return MODULE_CONFIGS[key]?.menus ?? [];
 }
 
-/** 顶栏模块 Tab 列表（含图标组件） */
+/** 顶栏模块 Tab 列表（含图标组件）：工作台、采购、销售、合作商、财务、仓储、商品、人员、统计、系统 */
 export const TOPNAV_TABS: Array<{ key: ModuleKey; label: string; icon: React.ReactNode }> = [
   { key: ModuleKey.DASHBOARD, label: '工作台', icon: <DashboardTabIcon /> },
-  { key: ModuleKey.PURCHASE, label: '采购&仓储', icon: <PurchaseTabIcon /> },
+  { key: ModuleKey.PURCHASE, label: '采购', icon: <PurchaseTabIcon /> },
   { key: ModuleKey.SALES, label: '销售', icon: <SalesTabIcon /> },
   { key: ModuleKey.PARTNER, label: '合作商', icon: <PartnerTabIcon /> },
+  { key: ModuleKey.FINANCE, label: '财务', icon: <FinanceTabIcon /> },
+  { key: ModuleKey.INVENTORY, label: '仓储', icon: <InventoryTabIcon /> },
   { key: ModuleKey.PRODUCT, label: '商品', icon: <ProductTabIcon /> },
   { key: ModuleKey.PERSONNEL, label: '人员', icon: <PersonnelTabIcon /> },
-  { key: ModuleKey.FINANCE, label: '财务', icon: <FinanceTabIcon /> },
   { key: ModuleKey.STATISTICS, label: '统计', icon: <StatisticsTabIcon /> },
   { key: ModuleKey.SETTINGS, label: '系统', icon: <SettingsTabIcon /> },
 ];
@@ -414,7 +429,8 @@ export const moduleBasePath = (module: ModuleKey): string =>
 
 /**
  * 菜单 key 前缀 → 路由前缀重写:
- * 采购&仓储合并后,仓储类菜单(inventory-*)页面路由仍挂在 /inventory/* 下(站内旧链接直达),菜单点击需按前缀重写。
+ * 仓储已成为独立一级菜单（ModuleKey.INVENTORY，基础路径 /inventory），
+ * 保留 inventory-* 前缀重写以兼容站内旧链接。
  */
 const MENU_PATH_PREFIX_OVERRIDES: Record<string, string> = {
   'inventory-': '/inventory',
@@ -447,6 +463,7 @@ export function resolveMenuByPath(path: string): { module: ModuleKey; subMenu: s
 export const MODULE_HOME_PATH: Record<ModuleKey, string> = {
   [ModuleKey.DASHBOARD]: '/dashboard/overview',
   [ModuleKey.PURCHASE]: '/purchase/purchase-overview',
+  [ModuleKey.INVENTORY]: '/inventory/inventory-overview',
   [ModuleKey.PARTNER]: '/cooperation/cooperation-overview',
   [ModuleKey.SALES]: '/sales/sales-overview',
   [ModuleKey.PRODUCT]: '/product/product-overview',

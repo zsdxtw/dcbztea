@@ -1,121 +1,83 @@
+/**
+ * 采购 · 概览（设计文档 6.1）
+ * 统计卡、待办、近期采购单全部取采购单真实数据。
+ */
+import { useMemo } from 'react';
+import { useNavigate } from 'react-router-dom';
 import ContentHeader from '../../components/layout/ContentHeader';
-import StatCard from '../../components/common/StatCard';
 import Card from '../../components/common/Card';
 import Table from '../../components/common/Table';
 import Button from '../../components/common/Button';
-import Tag from '../../components/common/Tag';
-import StatusTag, { orderStatusToVariant, orderStatusLabel } from '../../components/common/StatusTag';
-import LineChart from '../../components/charts/LineChart';
-import { purchaseOrders } from '../../data/mock';
-import type { StatCardData } from '../../types';
+import { usePurchaseStore } from '../../stores/purchaseStore';
+import { useInventoryStore } from '../../stores/inventoryStore';
+import { PURCHASE_DOC_TYPE_LABELS, PURCHASE_CONFIRM_LABELS } from '../../types';
 
-/* ── 统计卡片数据 ── */
-const statCards: StatCardData[] = [
-  {
-    label: '本月采购额',
-    value: '856,200',
-    unit: '¥',
-    trend: { direction: 'down', value: '3.2%' },
-    icon: <svg viewBox="0 0 18 18" fill="none"><path d="M3 5h12l-1.2 8H4.2L3 5z" stroke="currentColor" strokeWidth="1.3" strokeLinejoin="round"/><path d="M7 5V3.5a2 2 0 014 0V5" stroke="currentColor" strokeWidth="1.3" strokeLinecap="round"/></svg>,
-  },
-  {
-    label: '采购订单数',
-    value: '47',
-    trend: { direction: 'up', value: '+5 单' },
-    icon: <svg viewBox="0 0 18 18" fill="none"><rect x="4" y="2" width="10" height="14" rx="2" stroke="currentColor" strokeWidth="1.3"/></svg>,
-  },
-  {
-    label: '待审核',
-    value: '6',
-    trend: { direction: 'down', value: '3 单' },
-    icon: <svg viewBox="0 0 18 18" fill="none"><rect x="3" y="5" width="12" height="10" rx="1.5" stroke="currentColor" strokeWidth="1.3"/><path d="M7 8h4M7 11h2" stroke="currentColor" strokeWidth="1.2" strokeLinecap="round"/></svg>,
-  },
-  {
-    label: '供应商数',
-    value: '10',
-    trend: { direction: 'up', value: '+2' },
-    icon: <svg viewBox="0 0 18 18" fill="none"><circle cx="9" cy="7" r="3" stroke="currentColor" strokeWidth="1.3"/><path d="M3 15a6 6 0 0112 0" stroke="currentColor" strokeWidth="1.3" strokeLinecap="round"/></svg>,
-  },
-  {
-    label: '本月退货额',
-    value: '45,680',
-    unit: '¥',
-    trend: { direction: 'down', value: '8.5%' },
-    icon: <svg viewBox="0 0 18 18" fill="none"><path d="M3 5h12l-1.2 8H4.2L3 5z" stroke="currentColor" strokeWidth="1.3" strokeLinejoin="round"/><path d="M11 5l2-2M13 3l0 2.5" stroke="currentColor" strokeWidth="1.3" strokeLinecap="round"/></svg>,
-  },
-  {
-    label: '待对账',
-    value: '8',
-    trend: { direction: 'up', value: '需及时处理' },
-    icon: <svg viewBox="0 0 18 18" fill="none"><rect x="2" y="4" width="14" height="10" rx="2" stroke="currentColor" strokeWidth="1.3"/><path d="M6 8h6M6 11h4" stroke="currentColor" strokeWidth="1.2" strokeLinecap="round"/></svg>,
-  },
-];
-
-/* ── 采购趋势数据 ── */
-const purchaseTrendData = {
-  labels: ['1月', '2月', '3月', '4月', '5月', '6月', '7月'],
-  series: [
-    { name: '采购额', color: 'var(--color-module-current-base)', data: [68, 72, 85, 78, 92, 88, 86] },
-    { name: '去年同期', color: 'var(--color-neutral-300)', data: [55, 60, 70, 65, 75, 72, 70] },
-  ],
-};
-
-/* ── 待办事项 ── */
-const todoItems = [
-  { text: '审核采购订单 PO-2025-0151', time: '10:30', done: false },
-  { text: '确认大红袍入库', time: '11:00', done: false },
-  { text: '供应商对账 — 武夷山茶业', time: '14:00', done: false },
-  { text: '确认清香铁观音到货', time: '15:30', done: false },
-  { text: '跟进白牡丹采购进度', time: '16:00', done: false },
-];
+const money = (n: number) => `¥${Math.round(n).toLocaleString()}`;
 
 export default function PurchaseOverview() {
+  const navigate = useNavigate();
+  const docs = usePurchaseStore((s) => s.docs);
+  const applications = usePurchaseStore((s) => s.applications);
+  const returns = usePurchaseStore((s) => s.returns);
+  const inv = useInventoryStore();
+
+  const stats = useMemo(() => {
+    const pending = docs.filter((d) => d.confirmStatus === 'pending').length;
+    const reconcile = docs.filter((d) => d.settleStatus === 'pending_reconcile').length;
+    const amount = docs.filter((d) => d.confirmStatus === 'confirmed' || d.confirmStatus === 'pending').reduce((s, d) => s + d.amount, 0);
+    const pendingReceipt = docs.flatMap((d) => d.shipments ?? []).filter((s) => s.destination === 'own_warehouse' && s.status === 'in_transit').length;
+    const pendingPayable = docs.flatMap((d) => d.shipments ?? []).filter((s) => s.status !== 'void' && !s.payableConfirmed).length;
+    return { pending, reconcile, amount, pendingReceipt, pendingPayable };
+  }, [docs]);
+
+  const recent = [...docs].sort((a, b) => b.createTime.localeCompare(a.createTime)).slice(0, 8);
+  const byType = (['stock', 'sales', 'transfer'] as const).map((t) => ({ t, count: docs.filter((d) => d.type === t).length, amount: docs.filter((d) => d.type === t).reduce((s, d) => s + d.amount, 0) }));
+
+  const card = (label: string, value: string, sub: string, onClick?: () => void) => (
+    <div onClick={onClick} style={{ flex: 1, minWidth: 180, padding: 'var(--space-4)', background: '#fff', border: '1px solid var(--color-neutral-100)', borderRadius: 'var(--radius-lg)', cursor: onClick ? 'pointer' : undefined }}>
+      <div style={{ fontSize: 'var(--text-sm)', color: 'var(--color-neutral-500)' }}>{label}</div>
+      <div className="mono" style={{ fontSize: 24, fontWeight: 600, color: 'var(--color-module-current-base)', marginTop: 4 }}>{value}</div>
+      <div style={{ fontSize: 'var(--text-xs)', color: 'var(--color-neutral-400)', marginTop: 2 }}>{sub}</div>
+    </div>
+  );
+
   return (
     <>
-      <ContentHeader title="采购概览" breadcrumbs={['采购&仓储', '采购概览']} />
+      <ContentHeader title="采购概览" breadcrumbs={['采购', '概览']} actions={<Button onClick={() => navigate('/purchase/purchase-orders')}>采购订单 →</Button>} />
       <div className="content-body">
-        {/* 核心指标 */}
-        <div className="stat-cards">
-          {statCards.map((s, i) => <StatCard key={i} data={s} />)}
+        <div style={{ display: 'flex', gap: 'var(--space-3)', flexWrap: 'wrap', marginBottom: 'var(--space-4)' }}>
+          {card('待确认采购单', String(stats.pending), '等待供货方接单 / 采购员代确认', () => navigate('/purchase/purchase-orders'))}
+          {card('待对账', String(stats.reconcile), '应付已确认，等待生成采购结算单', () => navigate('/purchase/purchase-order-settlement'))}
+          {card('在途采购金额', money(stats.amount), '已确认 / 待确认采购单合计', () => navigate('/purchase/purchase-orders'))}
+          {card('待收货发货单', String(stats.pendingReceipt), '入自有仓、还在途', () => navigate('/inventory/inventory-purchase-receipt'))}
+          {card('待确认应付', String(stats.pendingPayable), '直发 / 寄存发货单待交付确认', () => navigate('/purchase/direct-delivery-confirm'))}
         </div>
 
-        {/* 采购趋势 + 待办事项 */}
-        <div className="grid-2">
-          <Card title="采购趋势">
-            <LineChart data={purchaseTrendData} />
-          </Card>
-          <Card title="待办事项" headerRight={<span style={{ fontSize: 'var(--text-xs)', color: 'var(--color-module-purchase-secondary)' }}>{todoItems.filter(t => !t.done).length} 项待处理</span>}>
-            <div style={{ padding: 'var(--space-2) 0' }}>
-              {todoItems.map((item, i) => (
-                <div key={i} style={{ display: 'flex', alignItems: 'center', gap: 'var(--space-3)', padding: 'var(--space-2) 0', borderBottom: i < todoItems.length - 1 ? '1px solid var(--color-neutral-100)' : 'none' }}>
-                  <span style={{
-                    width: 6, height: 6, borderRadius: '50%', flexShrink: 0,
-                    background: item.done ? 'var(--color-neutral-300)' : 'var(--color-module-current-base)',
-                  }} />
-                  <span style={{
-                    flex: 1, fontSize: 'var(--text-sm)',
-                    color: item.done ? 'var(--color-neutral-400)' : 'var(--color-neutral-700)',
-                    textDecoration: item.done ? 'line-through' : 'none',
-                  }}>{item.text}</span>
-                  <span style={{ fontSize: 'var(--text-xs)', color: 'var(--color-neutral-400)', fontFamily: 'var(--font-family-mono)', flexShrink: 0 }}>{item.time}</span>
-                </div>
-              ))}
-            </div>
+        <div style={{ display: 'flex', gap: 'var(--space-3)', marginBottom: 'var(--space-4)', flexWrap: 'wrap' }}>
+          {byType.map((b) => (
+            <Card key={b.t} title={PURCHASE_DOC_TYPE_LABELS[b.t]} style={{ flex: 1, minWidth: 220 }}>
+              <div className="mono" style={{ fontSize: 20, fontWeight: 600 }}>{b.count} 单</div>
+              <div className="mono" style={{ fontSize: 'var(--text-sm)', color: 'var(--color-neutral-500)', marginTop: 2 }}>{money(b.amount)}</div>
+            </Card>
+          ))}
+          <Card title="库存与预警" style={{ flex: 1, minWidth: 220 }}>
+            <div style={{ fontSize: 'var(--text-sm)' }}>平台可用 <strong className="mono">{inv.summary().available}</strong> · 在途 <strong className="mono">{inv.summary().inTransit}</strong></div>
+            <div style={{ fontSize: 'var(--text-xs)', color: 'var(--color-neutral-400)', marginTop: 4 }}>采购申请 {applications.filter((a) => a.status === 'pending').length} 张待下单 · 采购退货 {returns.filter((r) => r.status !== 'done' && r.status !== 'cancelled').length} 张处理中</div>
+            <Button size="sm" variant="ghost" style={{ marginTop: 6 }} onClick={() => navigate('/inventory/inventory-overview')}>库存总览 →</Button>
           </Card>
         </div>
 
-        {/* 近期采购订单 */}
-        <Card title="近期采购订单" style={{ marginTop: 'var(--space-4)' }}>
+        <Card title="近期采购单" style={{ padding: 0 }}>
           <Table
-            headers={['订单编号', '供应商', '商品', '茶类', '数量', '金额', '状态']}
-            rows={purchaseOrders.map(order => [
-              <span className="mono" style={{ fontWeight: 'var(--font-medium)' }}>{order.code}</span>,
-              <span>{order.partner}</span>,
-              <span style={{ fontWeight: 'var(--font-medium)' }}>{order.product}</span>,
-              <Tag category={order.teaCategory} />,
-              <span className="mono">{order.quantity}</span>,
-              <span className="mono">{order.amount}</span>,
-              <StatusTag variant={orderStatusToVariant(order.status)} label={orderStatusLabel(order.status)} />,
+            headers={['采购单号', '采购类型', '供货方', '采购金额', '确认状态', '执行状态', '下单时间']}
+            rows={recent.map((d) => [
+              <span key="c" className="cell-mono-emph">{d.code}</span>,
+              <span key="t" style={{ fontSize: 'var(--text-sm)' }}>{PURCHASE_DOC_TYPE_LABELS[d.type]}</span>,
+              <span key="s" className="cell-emph">{d.supplierName || '—'}</span>,
+              <span key="a" className="mono">{money(d.amount)}</span>,
+              <span key="ct" style={{ fontSize: 'var(--text-sm)' }}>{PURCHASE_CONFIRM_LABELS[d.confirmStatus ?? 'pending']}</span>,
+              <span key="et" style={{ fontSize: 'var(--text-sm)' }}>{d.execStatus === 'completed' ? '已完成' : d.execStatus === 'fully_ship' ? '全部发货' : d.execStatus === 'partial_ship' ? '部分发货' : '待发货'}</span>,
+              <span key="tt" className="mono" style={{ fontSize: 'var(--text-xs)' }}>{d.createTime}</span>,
             ])}
           />
         </Card>

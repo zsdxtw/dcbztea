@@ -571,7 +571,7 @@ export const useSettlementStore = create<SettlementState>((set, get) => {
       const used = get().purchaseStatements.flatMap((s) => s.lines.map((l) => l.poId));
       const dup = picked.find((d) => used.includes(d.id));
       if (dup) return { ok: false, msg: `采购单 ${dup.code} 已在采购结算单中，不能重复纳入` };
-      const lines: PurchaseStatementLine[] = picked.map((d) => ({ poId: d.id, poCode: d.code, orderCode: d.childOrderCode, amount: d.amount }));
+      const lines: PurchaseStatementLine[] = picked.map((d) => ({ poId: d.id, poCode: d.code, orderCode: d.childOrderCode, amount: d.payableAmount ?? d.amount }));
       const amount = lines.reduce((s, l) => s + l.amount, 0);
       const prepaidAmount = paymentStage === 'prepaid' ? Math.round(amount * prepaidRatio / 100) : undefined;
       const code = nextCode('JSCG', get().purchaseStatements.map((s) => s.code));
@@ -660,7 +660,7 @@ export const useSettlementStore = create<SettlementState>((set, get) => {
         const before = coverageByLine(fresh.lines, stmt.payments);
         const after = coverageByLine(fresh.lines, fresh.payments);
         fresh.lines.forEach((l, i) => {
-          if (after[i] >= l.amount && before[i] < l.amount) poStore.settleByChild(l.orderCode);
+          if (after[i] >= l.amount && before[i] < l.amount) poStore.settleDoc(l.poId);
         });
       }
       if (stmt.paymentStage === 'prepaid' && paidAll) {

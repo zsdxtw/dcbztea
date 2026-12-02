@@ -9,6 +9,7 @@ import type { PartnerReturn, PartnerReturnStatus } from '../types';
 import { genReturnCode, soRootOf } from '../utils/orderCodes';
 import { useSettlementStore } from './settlementStore';
 import { usePurchaseStore } from './purchaseStore';
+import { teaProducts } from '../data/teaProducts';
 
 const now = () => new Date().toISOString().slice(0, 10);
 
@@ -138,7 +139,7 @@ const seedReturns: PartnerReturn[] = [
     supplierId: 'self', supplierName: '淡茶半盏（自营）',
     sourceOrderId: 'eo4', sourceOrderCode: 'SO-2610180001', customerName: '浦发银行',
     customerContact: { name: '浦发银行采购中心', phone: '021-5888****' },
-    items: [{ productId: 'p8', productName: '白毫银针·特级', spec: '50g/罐', price: 768, quantity: 1, orderQty: 10 }],
+    items: [{ productId: '13', productName: '白毫银针·特级', spec: '50g/罐', price: 768, quantity: 1, orderQty: 10 }],
     reason: '礼盒外罐压痕，客户申请退回 1 罐退款',
     solution: 'refund', refundAmount: 768,
     status: 'pending', applyTime: '2026-11-18',
@@ -220,6 +221,29 @@ export const useReturnStore = create<ReturnState>((set, get) => ({
           returns: get().returns.map((r) => (r.id === id
             ? { ...r, purchaseLinkage: { poCode: po.code, supplierName: po.supplierName, amount: target.refundAmount, date: now() } }
             : r)),
+        });
+        // 销售退货联动：自动生成一张待确认的采购退货单（冲减应付）
+        usePurchaseStore.getState().createReturn({
+          docId: po.id,
+          source: 'sales_return',
+          items: target.items.map((it) => ({
+            productId: it.productId ?? teaProducts.find((p) => p.name === it.productName)?.id ?? it.productName,
+            qty: it.quantity,
+          })),
+          reason: `销售退货联动：${target.customerName} · ${target.reason}`,
+          scheme: 'refund',
+          operator: '系统联动',
+        });
+      }
+    }
+    /* 换货完成：同样生成采购退货单（换货），由采购员确认后通知供货方换货 */
+    if (target && status === 'completed' && target.solution === 'exchange') {
+      const po = usePurchaseStore.getState().docs.find((d) => d.childOrderCode === target.sourceOrderCode || d.motherCode === soRootOf(target.sourceOrderCode));
+      if (po) {
+        usePurchaseStore.getState().createReturn({
+          docId: po.id, source: 'sales_return', scheme: 'replace',
+          items: target.items.map((it) => ({ productId: it.productId ?? teaProducts.find((p) => p.name === it.productName)?.id ?? it.productName, qty: it.quantity })),
+          reason: `销售换货联动：${target.customerName} · ${target.reason}`, operator: '系统联动',
         });
       }
     }

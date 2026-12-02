@@ -1,5 +1,4 @@
 import { useEffect, useMemo, useState } from 'react';
-import { useNavigate } from 'react-router-dom';
 import ContentHeader from '../../components/layout/ContentHeader';
 import Card from '../../components/common/Card';
 import Table from '../../components/common/Table';
@@ -22,6 +21,8 @@ import TakebackDialog from '../../components/business/TakebackDialog';
 import { buildFamilies, familyStatesOf, orderProgressOf, FAMILY_STATE_COLORS } from '../../utils/salesOrderFamily';
 import SplitDraftBuilder, { type DraftFulfillment } from '../../components/business/SplitDraftBuilder';
 import DispatchDialog from '../../components/business/DispatchDialog';
+import CompareManageModal from '../../components/business/CompareManageModal';
+import { dachaRateOf } from '../../utils/purchasePricing';
 import type { ExternalOrder } from '../../types';
 
 const pill = (bg: string, color: string, text: string) => (
@@ -84,7 +85,6 @@ function regionText(o: ExternalOrder): string {
 }
 
 export default function ExternalOrders() {
-  const navigate = useNavigate();
   const orders = useOrderFlowStore((s) => s.orders);
   const settings = useOrderFlowStore((s) => s.settings);
   const store = useOrderFlowStore;
@@ -131,6 +131,8 @@ export default function ExternalOrders() {
   /** 报名处理弹窗（转派比单中） */
   const [enrollOf, setEnrollOf] = useState<string | null>(null);
   const [enrollMsg, setEnrollMsg] = useState('');
+  /** 比单管理弹窗（履约单分发内嵌，不跳转页面） */
+  const [compareOpen, setCompareOpen] = useState(false);
   /** 直接选定弹窗 */
   const [awarding, setAwarding] = useState<{ orderId: string; supplierId: string; supplierName: string } | null>(null);
   const [awardReason, setAwardReason] = useState('');
@@ -358,7 +360,7 @@ export default function ExternalOrders() {
           )}
           <span style={{ marginLeft: 'auto', display: 'flex', gap: 'var(--space-2)' }}>
             {/* 管理按钮仅在对应状态页面展示 */}
-            {filterStatus === 'comparing' && <Button onClick={() => navigate('/sales/compare-manage')}>比单管理</Button>}
+            {filterStatus === 'comparing' && <Button onClick={() => setCompareOpen(true)}>比单管理</Button>}
           </span>
         </div>
 
@@ -546,8 +548,9 @@ export default function ExternalOrders() {
             <div className="category-dialog" onClick={(e) => e.stopPropagation()} style={{ width: 880, maxWidth: '94vw', maxHeight: '85vh', overflowY: 'auto' }}>
               <div style={{ fontSize: 'var(--text-lg)', fontWeight: 'var(--font-semibold)', marginBottom: 'var(--space-2)' }}>报名处理 · {enrollOrder.code}</div>
               <div style={{ fontSize: 'var(--text-sm)', color: 'var(--color-neutral-500)', marginBottom: 'var(--space-3)', lineHeight: 1.7 }}>
-                该笔<strong>转派比单中</strong>订单的公开报名情况（报价不得低于底价），支持<strong>延长报名</strong>、<strong>评分定标</strong>
-                （截止前可强制：评分=报价 {settings.compareWeights.quote}0% + 积分 {settings.compareWeights.score}0%，按商品积分排名定标）与<strong>直接选定</strong>（转为指定转派）。
+                该笔<strong>转派比单中</strong>订单的公开报名情况（仅服务商参加·扣点模式，报价不得低于底价），支持<strong>延长报名</strong>、<strong>评分定标</strong>
+                （截止前可强制：评分=报价 {settings.compareWeights.quote}0% + 积分 {settings.compareWeights.score}0%，按商品积分排名定标）与<strong>直接选定</strong>（按比单报价定标）。
+                采购价 = 比单报价 ×（1 − 淡茶扣点）；采购价不低于销售实价的报名标红。
               </div>
               <div style={{ border: '1px solid var(--color-neutral-100)', borderRadius: 'var(--radius-md)', padding: 'var(--space-3)', marginBottom: 'var(--space-3)' }}>
                 <div style={{ display: 'flex', alignItems: 'center', gap: 'var(--space-3)', flexWrap: 'wrap', marginBottom: 'var(--space-2)' }}>
@@ -563,16 +566,29 @@ export default function ExternalOrders() {
                   </span>
                 </div>
                 <table className="detail-inline-table" style={{ marginBottom: 'var(--space-2)' }}>
-                  <thead><tr><th>报名合作商</th><th>报名报价</th><th>报价分预览</th><th>积分</th><th>报名商品</th><th>报名时间</th><th>操作</th></tr></thead>
+                  <thead><tr><th>报名合作商</th><th>报名报价</th><th>采购价</th><th>淡茶利润</th><th>报价分预览</th><th>积分</th><th>报名商品</th><th>报名时间</th><th>操作</th></tr></thead>
                   <tbody>
-                    {cmp.quotes.length === 0 && <tr><td colSpan={7} style={{ color: 'var(--color-neutral-400)', textAlign: 'center', padding: 'var(--space-2)' }}>暂无合作商报名</td></tr>}
+                    {cmp.quotes.length === 0 && <tr><td colSpan={9} style={{ color: 'var(--color-neutral-400)', textAlign: 'center', padding: 'var(--space-2)' }}>暂无合作商报名</td></tr>}
                     {cmp.quotes.map((q) => {
                       const sc = scoreOf(q.supplierId, q.supplierName);
                       const quoteScore = q.amount > 0 && minQuote > 0 ? Math.round((minQuote / q.amount) * 100) : 0;
+                      // 采购价 = 比单报价 ×（1 − 淡茶扣点）；淡茶利润 = 报名商品销售实价 − 采购价
+                      const quoteItems = q.items ?? enrollOrder.items.map((i) => i.productName);
+                      const salesAmount = enrollOrder.items
+                        .filter((it) => quoteItems.includes(it.productName))
+                        .reduce((sum, it) => sum + it.price * it.quantity, 0);
+                      const purchaseAmount = Math.round(q.amount * (1 - dachaRateOf(enrollOrder) / 100));
+                      const profit = salesAmount - purchaseAmount;
+                      const overpriced = purchaseAmount >= salesAmount;
                       return (
                         <tr key={q.supplierId}>
                           <td style={{ fontWeight: 'var(--font-medium)' }}>{q.supplierName}</td>
                           <td className="mono">{money(q.amount)}</td>
+                          <td className="mono" style={{ color: overpriced ? '#C62828' : undefined, fontWeight: overpriced ? 'var(--font-semibold)' : undefined }}>
+                            {money(purchaseAmount)}
+                            {overpriced && <span style={{ display: 'block', fontSize: 'var(--text-xs)', fontWeight: 400 }}>不低于销售实价</span>}
+                          </td>
+                          <td className="mono" style={{ color: profit > 0 ? '#01795D' : '#C62828' }}>{money(profit)}</td>
                           <td className="mono">{quoteScore}</td>
                           <td className="mono">{sc.total}</td>
                           <td style={{ fontSize: 'var(--text-sm)' }}>{(q.items ?? enrollOrder.items.map((i) => i.productName)).join('、')}</td>
@@ -607,7 +623,7 @@ export default function ExternalOrders() {
           <div className="category-dialog" onClick={(e) => e.stopPropagation()} style={{ width: 500 }}>
             <div style={{ fontSize: 'var(--text-lg)', fontWeight: 'var(--font-semibold)', marginBottom: 'var(--space-2)' }}>直接选定合作商</div>
             <div style={{ fontSize: 'var(--text-sm)', color: 'var(--color-neutral-500)', marginBottom: 'var(--space-3)', lineHeight: 1.7 }}>
-              选定 <strong>{awarding.supplierName}</strong>，订单将跳过评分直接转为<strong>指定转派</strong>，进入转派待接单等待其接单。
+              选定 <strong>{awarding.supplierName}</strong>，订单将跳过评分直接按比单报价定标（采购价 = 比单报价 ×（1 − 淡茶扣点）），进入转派待接单等待其接单。
             </div>
             <div style={{ marginBottom: 'var(--space-3)' }}>
               <label style={{ display: 'block', fontSize: 'var(--text-sm)', fontWeight: 'var(--font-medium)', marginBottom: 'var(--space-1)' }}>选定理由 *</label>
@@ -625,6 +641,9 @@ export default function ExternalOrders() {
           </div>
         </div>
       )}
+
+      {/* ── 比单管理弹窗（履约单分发 → 比单管理，内嵌比单列表与报名明细） ── */}
+      {compareOpen && <CompareManageModal onClose={() => setCompareOpen(false)} />}
 
       {/* ── 履约单分发弹窗（仅整单分发 + 四方向，报备方向内嵌人工匹配；可跳转拆单） ── */}
       <DispatchDialog

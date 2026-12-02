@@ -1,4 +1,4 @@
-import { useEffect, useRef } from 'react';
+import { useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { useAppStore } from '../../stores/appStore';
 import { TOPNAV_TABS, MODULE_HOME_PATH } from '../../data/modules';
@@ -30,25 +30,114 @@ const TERMINAL_ICONS: Record<string, React.ReactNode> = {
   ),
 };
 
+/** 一级菜单间距档位：浏览器变窄时先逐步收缩内边距与间距（间距最小 4px、最大 6px），最小档仍放不下再折叠进「更多」 */
+const NAV_DENSITIES = [
+  { pad: 20, gap: 6 },
+  { pad: 16, gap: 6 },
+  { pad: 12, gap: 5 },
+  { pad: 9, gap: 5 },
+  { pad: 6, gap: 4 },
+];
+
 /** 顶部导航栏 */
 export default function TopNav() {
   const navigate = useNavigate();
   const currentModule = useAppStore((s) => s.currentModule);
   const switchModule = useAppStore((s) => s.switchModule);
   const tabsRef = useRef<HTMLElement>(null);
+  const measureRef = useRef<HTMLDivElement>(null);
+  const terminalRef = useRef<HTMLDivElement>(null);
+  const moreRef = useRef<HTMLDivElement>(null);
 
-  /* 窄视口下模块 tab 区可横向滚动：切换模块时把选中 tab 滚入可视区 */
-  useEffect(() => {
+  /** 可见模块 Tab 数量（空间不足时后面的折叠进「更多」） */
+  const [visibleCount, setVisibleCount] = useState(TOPNAV_TABS.length);
+  /** 当前间距档位 */
+  const [density, setDensity] = useState(0);
+  const [moreOpen, setMoreOpen] = useState(false);
+  const [terminalOpen, setTerminalOpen] = useState(false);
+
+  const densityStyle = {
+    '--topnav-tab-pad-x': `${NAV_DENSITIES[density].pad}px`,
+    '--topnav-tab-gap': `${NAV_DENSITIES[density].gap}px`,
+  } as React.CSSProperties;
+
+  /** 用隐藏镜像测量每个 Tab 的自然宽度：先逐档收缩间距，最小档仍放不下再计算折叠数量 */
+  useLayoutEffect(() => {
     const nav = tabsRef.current;
-    if (!nav) return;
-    const active = nav.querySelector('.topnav-tab.active');
-    active?.scrollIntoView({ block: 'nearest', inline: 'nearest' });
-  }, [currentModule]);
+    const mirror = measureRef.current;
+    if (!nav || !mirror) return;
+    const measure = () => {
+      const tabs = Array.from(mirror.querySelectorAll<HTMLElement>('.topnav-tab'));
+      if (tabs.length === 0) return;
+      const available = nav.clientWidth;
+      let chosen = NAV_DENSITIES[NAV_DENSITIES.length - 1];
+      let widths: number[] = [];
+      for (const lv of NAV_DENSITIES) {
+        mirror.style.setProperty('--topnav-tab-pad-x', `${lv.pad}px`);
+        const ws = tabs.map((el) => el.getBoundingClientRect().width);
+        const total = ws.reduce((s, w) => s + w, 0) + lv.gap * (ws.length - 1);
+        if (total <= available) {
+          chosen = lv;
+          widths = ws;
+          break;
+        }
+      }
+      if (widths.length === 0) {
+        mirror.style.setProperty('--topnav-tab-pad-x', `${chosen.pad}px`);
+        widths = tabs.map((el) => el.getBoundingClientRect().width);
+      }
+      setDensity(NAV_DENSITIES.indexOf(chosen));
+
+      /** 最小档仍放不下：后面的收进「更多」 */
+      const moreWidth = chosen.pad * 2 + 64;
+      let used = 0;
+      let count = 0;
+      for (let i = 0; i < widths.length; i += 1) {
+        const add = widths[i] + (i > 0 ? chosen.gap : 0);
+        const needMore = i < widths.length - 1;
+        if (used + add + (needMore ? moreWidth + chosen.gap : 0) <= available) {
+          used += add;
+          count += 1;
+        } else {
+          break;
+        }
+      }
+      setVisibleCount(Math.max(1, Math.min(widths.length, count)));
+    };
+    measure();
+    const ro = new ResizeObserver(measure);
+    ro.observe(nav);
+    return () => ro.disconnect();
+  }, []);
+
+  /** 点击外部 / Esc 关闭下拉 */
+  useEffect(() => {
+    if (!moreOpen && !terminalOpen) return;
+    const onDown = (e: MouseEvent) => {
+      const t = e.target as Node;
+      if (moreOpen && !moreRef.current?.contains(t)) setMoreOpen(false);
+      if (terminalOpen && !terminalRef.current?.contains(t)) setTerminalOpen(false);
+    };
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') { setMoreOpen(false); setTerminalOpen(false); }
+    };
+    document.addEventListener('mousedown', onDown);
+    document.addEventListener('keydown', onKey);
+    return () => {
+      document.removeEventListener('mousedown', onDown);
+      document.removeEventListener('keydown', onKey);
+    };
+  }, [moreOpen, terminalOpen]);
 
   const handleTabClick = (key: ModuleKey) => {
     switchModule(key);
     navigate(MODULE_HOME_PATH[key]);
+    setMoreOpen(false);
   };
+
+  const visibleTabs = TOPNAV_TABS.slice(0, visibleCount);
+  const hiddenTabs = TOPNAV_TABS.slice(visibleCount);
+  const activeHidden = hiddenTabs.some((t) => t.key === currentModule);
 
   return (
     <header className="topnav">
@@ -58,9 +147,9 @@ export default function TopNav() {
         <span className="topnav-brand-text">淡茶半盏</span>
       </div>
 
-      {/* 模块 Tab */}
-      <nav className="topnav-tabs" ref={tabsRef}>
-        {TOPNAV_TABS.map((tab) => (
+      {/* 模块 Tab（空间不足时后面的收进「更多」） */}
+      <nav className="topnav-tabs" ref={tabsRef} style={densityStyle}>
+        {visibleTabs.map((tab) => (
           <button
             key={tab.key}
             className={`topnav-tab ${currentModule === tab.key ? 'active' : ''}`}
@@ -70,6 +159,41 @@ export default function TopNav() {
             {tab.label}
           </button>
         ))}
+        {hiddenTabs.length > 0 && (
+          <div className="topnav-more-wrap" ref={moreRef}>
+            <button
+              className={`topnav-tab topnav-more-btn ${activeHidden ? 'active' : ''}`}
+              onClick={() => setMoreOpen((v) => !v)}
+              title="展开更多一级菜单"
+            >
+              <span className="topnav-tab-icon">
+                <svg viewBox="0 0 18 18" fill="none">
+                  <circle cx="4" cy="9" r="1.4" fill="currentColor"/>
+                  <circle cx="9" cy="9" r="1.4" fill="currentColor"/>
+                  <circle cx="14" cy="9" r="1.4" fill="currentColor"/>
+                </svg>
+              </span>
+              更多
+              <svg viewBox="0 0 12 12" fill="none" style={{ width: 10, height: 10, transform: moreOpen ? 'rotate(180deg)' : undefined, transition: 'transform .15s' }}>
+                <path d="M2.5 4.5L6 8l3.5-3.5" stroke="currentColor" strokeWidth="1.4" strokeLinecap="round" strokeLinejoin="round"/>
+              </svg>
+            </button>
+            {moreOpen && (
+              <div className="topnav-more-menu">
+                {hiddenTabs.map((tab) => (
+                  <button
+                    key={tab.key}
+                    className={`topnav-more-item ${currentModule === tab.key ? 'active' : ''}`}
+                    onClick={() => handleTabClick(tab.key)}
+                  >
+                    <span className="topnav-tab-icon">{tab.icon}</span>
+                    {tab.label}
+                  </button>
+                ))}
+              </div>
+            )}
+          </div>
+        )}
       </nav>
 
       {/* 右侧工具栏 */}
@@ -88,24 +212,50 @@ export default function TopNav() {
           </svg>
           <span className="notification-dot"></span>
         </button>
-        {/* 终端切换：合作商工作台 / 自营工作台 / 客户采买平台 */}
-        {TERMINAL_SWITCH_LIST.map((t) => (
+        {/* 终端入口：合作商工作台 / 自营工作台 / 客户采买平台（上下折叠，缩短导航占位） */}
+        <div className="topnav-terminal-wrap" ref={terminalRef}>
           <button
-            key={t.key}
-            onClick={() => navigate(t.loginPath)}
-            title={t.name}
-            style={{
-              display: 'inline-flex', alignItems: 'center', gap: 5, padding: '5px 12px',
-              borderRadius: 'var(--radius-md)', border: '1px solid var(--color-neutral-200)',
-              background: 'var(--color-neutral-0)', color: '#01795D', fontSize: 'var(--text-xs)',
-              fontWeight: 'var(--font-medium)', cursor: 'pointer', whiteSpace: 'nowrap',
-            }}
+            className="topnav-terminal-btn"
+            onClick={() => setTerminalOpen((v) => !v)}
+            title="切换工作台入口"
           >
-            {TERMINAL_ICONS[t.key]}
-            {t.short}
+            <svg viewBox="0 0 16 16" fill="none" style={{ width: 13, height: 13 }}>
+              <rect x="2" y="2.5" width="12" height="4" rx="1" stroke="currentColor" strokeWidth="1.2"/>
+              <rect x="2" y="8.5" width="12" height="4" rx="1" stroke="currentColor" strokeWidth="1.2"/>
+            </svg>
+            工作台入口
+            <svg viewBox="0 0 12 12" fill="none" style={{ width: 10, height: 10, transform: terminalOpen ? 'rotate(180deg)' : undefined, transition: 'transform .15s' }}>
+              <path d="M2.5 4.5L6 8l3.5-3.5" stroke="currentColor" strokeWidth="1.4" strokeLinecap="round" strokeLinejoin="round"/>
+            </svg>
+          </button>
+          {terminalOpen && (
+            <div className="topnav-terminal-menu">
+              {TERMINAL_SWITCH_LIST.map((t) => (
+                <button
+                  key={t.key}
+                  className="topnav-terminal-item"
+                  onClick={() => { setTerminalOpen(false); navigate(t.loginPath); }}
+                  title={t.name}
+                >
+                  {TERMINAL_ICONS[t.key]}
+                  <span className="topnav-terminal-item-name">{t.name}</span>
+                  <span className="topnav-terminal-item-short">{t.short}</span>
+                </button>
+              ))}
+            </div>
+          )}
+        </div>
+        <div className="topnav-avatar">陈</div>
+      </div>
+
+      {/* 隐藏镜像：仅用于测量每个 Tab 的自然宽度 */}
+      <div className="topnav-measure" ref={measureRef} aria-hidden="true" style={densityStyle}>
+        {TOPNAV_TABS.map((tab) => (
+          <button key={tab.key} className="topnav-tab">
+            <span className="topnav-tab-icon">{tab.icon}</span>
+            {tab.label}
           </button>
         ))}
-        <div className="topnav-avatar">陈</div>
       </div>
 
       {/* 模块色指示条 */}

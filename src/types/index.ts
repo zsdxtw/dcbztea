@@ -2,6 +2,7 @@
 export enum ModuleKey {
   DASHBOARD = 'dashboard',
   PURCHASE = 'purchase',
+  INVENTORY = 'inventory',
   PARTNER = 'partner',
   SALES = 'sales',
   PRODUCT = 'product',
@@ -589,7 +590,10 @@ export interface SupplierTerminal {
 /** 仓库归属类型：独立仓库（自有的纯仓库）/ 门店仓库（自有的在茶叶门店的仓库）/ 合作仓库（供应商的合作仓库） */
 export type WarehouseCategory = 'independent' | 'store' | 'partner';
 
-/** 仓库信息（仓库设置模块统一结构） */
+/** 仓库细分类：独立仓 / 门店仓 / 品牌商仓 / 供应商仓 / 服务商仓 */
+export type WarehouseKind = 'independent' | 'store' | 'brand' | 'supplier' | 'service';
+
+/** 仓库信息（仓库档案统一结构） */
 export interface Warehouse {
   id: string;
   name: string;
@@ -610,6 +614,16 @@ export interface Warehouse {
   supplierId?: string;
   /** 合作仓库关联的供应商名称（独立/门店仓库为空） */
   supplierName?: string;
+  /** 仓库细分类 */
+  kind?: WarehouseKind;
+  /** 货权方（自有仓=淡茶半盏；合作仓=所属合作商） */
+  ownership?: string;
+  /** 是否接受寄存（仅合作仓） */
+  acceptsConsignment?: boolean;
+  /** 默认收货仓（仅自有仓） */
+  defaultInbound?: boolean;
+  /** 默认发货仓（仅自有仓） */
+  defaultOutbound?: boolean;
 }
 
 /** 开票信息 */
@@ -1909,6 +1923,8 @@ export interface ExternalOrder {
   dispatchState?: 'unprocessed' | 'dispatched';
   /** 本单与合作商的合作模式（订单维度选择，非合作商档案属性；差价模式 / 扣点模式） */
   coopMode?: PartnerCoopMode;
+  /** 转派时手工输入的采购价（商品 ID → 单价；仅服务商差价模式使用，随单固化） */
+  purchasePrices?: Record<string, number>;
   /** 来源附加标签：比单未成（分拆后未成交商品形成的子订单）/ 自营退回 / 待接单取回（按原分发来源） */
   sourceTag?:
     | 'compare_failed'
@@ -2268,11 +2284,23 @@ export interface MarketingClaim {
 /** PO 来源：转派自动 / 自营自动 / 手工 */
 export type PurchaseDocSource = 'distribute' | 'self' | 'manual';
 
+/** 采购类型：备货采购 / 以销定采 / 转派履约（《采购与仓储重塑设计方案》第三节） */
+export type PurchaseDocType = 'stock' | 'sales' | 'transfer';
+
+export const PURCHASE_DOC_TYPE_LABELS: Record<PurchaseDocType, string> = {
+  stock: '备货采购',
+  sales: '以销定采',
+  transfer: '转派履约',
+};
+
+/** 采购取价方式：报价 / 扣点 / 比单 / 手工输入 */
+export type PurchasePriceMode = 'quote' | 'commission' | 'compare' | 'manual';
+
 /** 配送方式：direct=直送客户（免入库）/ warehouse=入库制（到货入库再出库） */
 export type PurchaseDeliveryMode = 'direct' | 'warehouse';
 
 /** PO 状态：待确认（合作商接单）→ 已确认 → 部分发货 → 全部发货 → 已签收 → 已结算 */
-export type PurchaseDocStatus = 'pending' | 'confirmed' | 'partial_shipped' | 'fully_shipped' | 'received' | 'delivered' | 'settled';
+export type PurchaseDocStatus = 'pending' | 'confirmed' | 'partial_shipped' | 'fully_shipped' | 'received' | 'delivered' | 'settled' | 'cancelled' | 'rejected';
 
 /** PO 商品行（行级已发数量支持同一商品分 N 批发货） */
 export interface PurchaseDocItem {
@@ -2282,8 +2310,31 @@ export interface PurchaseDocItem {
   quantity: number;
   /** 累计已发数量（发货登记累加，包裹作废回退） */
   shippedQty: number;
-  /** 采购口径单价 */
+  /** 采购口径单价（采购实价） */
   price: number;
+  /** 取价方式：报价 / 扣点 / 比单 / 手工输入（随单固化） */
+  priceMode?: PurchasePriceMode;
+  /** 取价时的淡茶扣点快照（%）：扣点 / 比单方式有效 */
+  dachaRate?: number;
+  /** 采购报价（取价时的报价快照） */
+  quotePrice?: number;
+  /** 客户扣点快照（%） */
+  customerRate?: number;
+  /** 平台扣点快照（%） */
+  platformRate?: number;
+  /** 累计到货 / 实收数量 */
+  arrivalQty?: number;
+  /** 累计合格数量（入自有仓） */
+  qualifiedQty?: number;
+  /** 累计签收 / 寄存入库数量 */
+  signedQty?: number;
+  /** 累计已退数量 */
+  returnedQty?: number;
+  /** 计划去向（下单时按行设置，发货登记可沿用） */
+  destination?: PurchaseShipmentDestination;
+  /** 计划收货仓（入自有仓 / 寄存合作仓） */
+  warehouseId?: string;
+  warehouseName?: string;
 }
 
 /** 包裹 / 发货单（每次发货登记生成一条；物流信息唯一挂载点） */
@@ -2325,6 +2376,9 @@ export interface PurchaseDoc {
   id: string;
   code: string;
   source: PurchaseDocSource;
+  /** 采购类型：备货采购 / 以销定采 / 转派履约 */
+  type: PurchaseDocType;
+  /** 兼容字段：单据级默认交货方式（新逻辑以采购发货单去向为准） */
   deliveryMode: PurchaseDeliveryMode;
   /** 关联子销售订单 */
   childOrderId: string;
@@ -2336,10 +2390,29 @@ export interface PurchaseDoc {
   items: PurchaseDocItem[];
   /** 采购口径金额 */
   amount: number;
+  /** 兼容字段：汇总状态（由三块状态派生） */
   status: PurchaseDocStatus;
   createTime: string;
+  /** 兼容字段：包裹镜像（由采购发货单派生） */
   packages: ShipmentPackage[];
   remark?: string;
+
+  /* ── 重塑新增 ── */
+  confirmStatus?: PurchaseConfirmStatus;
+  execStatus?: PurchaseExecStatus;
+  settleStatus?: PurchaseSettleStatus;
+  /** 采购发货单 */
+  shipments?: PurchaseShipment[];
+  /** 关联销售履约单 ID（转派履约 / 以销定采） */
+  orderId?: string;
+  /** 关联采购申请 ID */
+  applicationId?: string;
+  /** 付款节点：先款后货 / 入库或签收后付款 */
+  paymentStage?: 'prepay' | 'after_receipt';
+  /** 已确认应付金额（扣除退货冲减） */
+  payableAmount?: number;
+  /** 处理记录 */
+  history?: { time: string; action: string; detail?: string }[];
 }
 
 export const PURCHASE_DOC_STATUS_LABELS: Record<PurchaseDocStatus, string> = {
@@ -2350,6 +2423,8 @@ export const PURCHASE_DOC_STATUS_LABELS: Record<PurchaseDocStatus, string> = {
   received: '已入库',
   delivered: '已签收',
   settled: '已结算',
+  cancelled: '已取消',
+  rejected: '已拒绝',
 };
 
 export const PURCHASE_DOC_STATUS_TONES: Record<PurchaseDocStatus, { bg: string; color: string }> = {
@@ -2360,4 +2435,351 @@ export const PURCHASE_DOC_STATUS_TONES: Record<PurchaseDocStatus, { bg: string; 
   received: { bg: '#E8EAF6', color: '#3949AB' },
   delivered: { bg: '#E9F4EF', color: '#01795D' },
   settled: { bg: '#F0F2F0', color: '#67716B' },
+  cancelled: { bg: '#F5F5F5', color: '#9E9E9E' },
+  rejected: { bg: '#FDECEA', color: '#C62828' },
 };
+
+/* ═══════════════ 采购重塑：状态块 / 采购发货单 / 采购申请 / 采购退货 ═══════════════ */
+
+/** 采购确认状态：待确认 → 已确认；分支：已拒绝 / 已取消（转派履约显示为待接单/已接单） */
+export type PurchaseConfirmStatus = 'pending' | 'confirmed' | 'rejected' | 'cancelled';
+
+/** 采购执行状态（由采购发货单汇总） */
+export type PurchaseExecStatus = 'pending_ship' | 'partial_ship' | 'fully_ship' | 'completed';
+
+/** 采购结算状态 */
+export type PurchaseSettleStatus = 'none' | 'pending_prepay' | 'prepaid' | 'pending_reconcile' | 'reconciling' | 'settling' | 'settled';
+
+/** 采购发货单去向：直发客户 / 入自有仓 / 寄存合作仓 */
+export type PurchaseShipmentDestination = 'customer' | 'own_warehouse' | 'consign';
+
+/** 采购发货单状态（按去向不同链路） */
+export type PurchaseShipmentStatus =
+  | 'in_transit'            // 入自有仓：在途
+  | 'pending_consign'       // 寄存：待入库确认
+  | 'pending_accept'        // 直发/寄存：待确收（交付确认）
+  | 'accepted'              // 已确收（应付可确认）
+  | 'void';                 // 已作废
+
+export interface PurchaseShipmentItem {
+  productId: string;
+  productName: string;
+  spec?: string;
+  qty: number;
+  batchNo?: string;
+  productionDate?: string;
+  /** 到货 / 实收数量 */
+  arrivalQty?: number;
+  qualifiedQty?: number;
+  unqualifiedQty?: number;
+  signedQty?: number;
+}
+
+/** 采购发货单：采购单下的一张发货单据，一次发货登记一条，去向可各不相同 */
+export interface PurchaseShipment {
+  id: string;
+  code: string;
+  docId: string;
+  docCode: string;
+  destination: PurchaseShipmentDestination;
+  /** 入自有仓 / 寄存合作仓的收货仓 */
+  warehouseId?: string;
+  warehouseName?: string;
+  /** 直发客户的收货信息 */
+  receiverName?: string;
+  receiverAddress?: string;
+  items: PurchaseShipmentItem[];
+  logisticsCompany?: string;
+  trackingNo?: string;
+  expectedArrival?: string;
+  status: PurchaseShipmentStatus;
+  /** 应付是否已确认，及确认金额 */
+  payableConfirmed: boolean;
+  payableAmount: number;
+  /** 差异数量 / 说明 */
+  diffQty?: number;
+  diffNote?: string;
+  /** 直发同时生成的销售发货单号 */
+  salesShipmentCode?: string;
+  /** 入库单号 */
+  inboundCode?: string;
+  createTime: string;
+  operator?: string;
+}
+
+/** 采购申请来源 */
+export type PurchaseApplicationSource = 'manual' | 'warning' | 'shortage' | 'selfop';
+
+/** 采购申请状态：待下单 / 已转采购单 / 已取消 */
+export type PurchaseApplicationStatus = 'pending' | 'ordered' | 'cancelled';
+
+export interface PurchaseApplicationItem {
+  productId: string;
+  productName: string;
+  spec?: string;
+  qty: number;
+  destination: PurchaseShipmentDestination;
+  warehouseId?: string;
+  warehouseName?: string;
+}
+
+/** 采购申请（暂不审批，采购员直接生成采购单） */
+export interface PurchaseApplication {
+  id: string;
+  code: string;
+  source: PurchaseApplicationSource;
+  items: PurchaseApplicationItem[];
+  expectedDate?: string;
+  applicant: string;
+  createTime: string;
+  status: PurchaseApplicationStatus;
+  remark?: string;
+  /** 已生成的采购单号 */
+  docCode?: string;
+}
+
+/** 采购退货来源 */
+export type PurchaseReturnSource = 'receive_reject' | 'manual' | 'sales_return';
+
+/** 采购退货状态 */
+export type PurchaseReturnStatus = 'pending' | 'confirmed' | 'pending_outbound' | 'returning' | 'pending_supplier' | 'done' | 'cancelled';
+
+export interface PurchaseReturnItem {
+  productId: string;
+  productName: string;
+  spec?: string;
+  qty: number;
+  price: number;
+  amount: number;
+}
+
+/** 采购退货单（冲减应付） */
+export interface PurchaseReturnDoc {
+  id: string;
+  code: string;
+  source: PurchaseReturnSource;
+  docId?: string;
+  docCode?: string;
+  shipmentId?: string;
+  supplierId: string;
+  supplierName: string;
+  items: PurchaseReturnItem[];
+  amount: number;
+  reason: string;
+  scheme: 'refund' | 'replace';
+  /** 寄售库存退货：货已在合作仓，不需要出库 */
+  consign: boolean;
+  status: PurchaseReturnStatus;
+  createTime: string;
+  remark?: string;
+}
+
+export const PURCHASE_CONFIRM_LABELS: Record<PurchaseConfirmStatus, string> = {
+  pending: '待确认',
+  confirmed: '已确认',
+  rejected: '已拒绝',
+  cancelled: '已取消',
+};
+
+export const PURCHASE_EXEC_LABELS: Record<PurchaseExecStatus, string> = {
+  pending_ship: '待发货',
+  partial_ship: '部分发货',
+  fully_ship: '全部发货',
+  completed: '已完成',
+};
+
+export const PURCHASE_SETTLE_LABELS: Record<PurchaseSettleStatus, string> = {
+  none: '未结算',
+  pending_prepay: '待预付',
+  prepaid: '已预付',
+  pending_reconcile: '待对账',
+  reconciling: '对账中',
+  settling: '结算中',
+  settled: '已结算',
+};
+
+export const PURCHASE_SHIPMENT_STATUS_LABELS: Record<PurchaseShipmentStatus, string> = {
+  in_transit: '在途',
+  pending_consign: '待入库确认',
+  pending_accept: '待确收',
+  accepted: '已确收',
+  void: '已作废',
+};
+
+export const PURCHASE_DESTINATION_LABELS: Record<PurchaseShipmentDestination, string> = {
+  customer: '直发客户',
+  own_warehouse: '入自有仓',
+  consign: '寄存合作仓',
+};
+
+/* ═══════════════ 仓储：批次台账 / 出入库单据 / 预留 / 调拨 / 盘点 ═══════════════ */
+
+/** 库存批次（商品 × 仓库 × 批次，记五个数） */
+export interface StockBatch {
+  id: string;
+  productId: string;
+  productName: string;
+  spec?: string;
+  warehouseId: string;
+  warehouseName: string;
+  batchNo: string;
+  productionDate?: string;
+  /** 入库时间（先进先出依据） */
+  inboundTime: string;
+  /** 实物数量 */
+  qty: number;
+  /** 预留数量 */
+  reserved: number;
+  /** 不可用数量 */
+  unavailable: number;
+  /** 在途数量 */
+  inTransit: number;
+  /** 批次成本（入库时采购实价） */
+  cost: number;
+  location?: string;
+}
+
+/** 库存流水业务类型 */
+export type StockBizType =
+  | '采购入库' | '寄存入库' | '退货入库' | '其他入库'
+  | '销售出库' | '采购退货出库' | '其他出库' | '调拨出库' | '调拨入库' | '盘盈' | '盘亏';
+
+/** 库存流水：每一笔变动和来源单据 */
+export interface StockMovement {
+  id: string;
+  time: string;
+  bizType: StockBizType;
+  docCode: string;
+  warehouseId: string;
+  warehouseName: string;
+  productId: string;
+  productName: string;
+  batchNo?: string;
+  changeQty: number;
+  afterQty: number;
+  operator: string;
+  remark?: string;
+}
+
+/** 预留记录（占用可用量） */
+export interface ReservationRecord {
+  id: string;
+  orderId: string;
+  orderCode: string;
+  customerName?: string;
+  warehouseId: string;
+  warehouseName: string;
+  productId: string;
+  productName: string;
+  qty: number;
+  outboundId?: string;
+  status: 'active' | 'released' | 'done';
+  createTime: string;
+}
+
+/** 入库单（采购入库 / 寄存入库 / 退货入库 / 其他入库） */
+export interface InboundDoc {
+  id: string;
+  code: string;
+  type: 'purchase' | 'consign' | 'return' | 'other';
+  sourceCode: string;
+  warehouseId: string;
+  warehouseName: string;
+  items: {
+    productId: string;
+    productName: string;
+    qty: number;
+    qualifiedQty: number;
+    unqualifiedQty: number;
+    batchNo: string;
+    productionDate?: string;
+    cost: number;
+    location?: string;
+  }[];
+  createTime: string;
+  operator: string;
+  remark?: string;
+}
+
+/** 出库单（销售出库 / 采购退货出库 / 其他出库） */
+export interface OutboundDoc {
+  id: string;
+  code: string;
+  type: 'sales' | 'purchase_return' | 'other';
+  sourceCode: string;
+  orderId?: string;
+  orderCode?: string;
+  customerName?: string;
+  warehouseId: string;
+  warehouseName: string;
+  /** 合作仓寄售出库 */
+  consign?: boolean;
+  items: {
+    productId: string;
+    productName: string;
+    qty: number;
+    batchNo?: string;
+    cost?: number;
+    reason?: string;
+  }[];
+  logisticsCompany?: string;
+  trackingNo?: string;
+  status: 'pending' | 'done' | 'void';
+  createTime: string;
+  operator: string;
+}
+
+/** 调拨单 */
+export interface TransferDoc {
+  id: string;
+  code: string;
+  fromWarehouseId: string;
+  fromWarehouseName: string;
+  toWarehouseId: string;
+  toWarehouseName: string;
+  items: { productId: string; productName: string; qty: number; receivedQty?: number }[];
+  status: 'pending' | 'in_transit' | 'done';
+  createTime: string;
+  receiveTime?: string;
+}
+
+/** 盘点单 */
+export interface StocktakeDoc {
+  id: string;
+  code: string;
+  warehouseId: string;
+  warehouseName: string;
+  items: { productId: string; productName: string; batchNo: string; bookQty: number; actualQty: number }[];
+  status: 'counting' | 'pending_review' | 'done';
+  createTime: string;
+  operator?: string;
+}
+
+/** 其他出入库单 */
+export interface OtherIoDoc {
+  id: string;
+  code: string;
+  direction: 'in' | 'out';
+  type: string;
+  warehouseId: string;
+  warehouseName: string;
+  items: { productId: string; productName: string; qty: number; batchNo?: string; productionDate?: string; cost?: number }[];
+  reason: string;
+  status: 'pending' | 'done';
+  createTime: string;
+  operator?: string;
+}
+
+/** 销售发货单（直发 / 出库共用的发货物流记录） */
+export interface SalesShipmentRecord {
+  id: string;
+  code: string;
+  orderCode: string;
+  purchaseShipmentCode?: string;
+  outboundCode?: string;
+  logisticsCompany: string;
+  trackingNo: string;
+  items: { productId: string; productName: string; qty: number }[];
+  time: string;
+  status: 'shipped' | 'delivered' | 'void';
+}

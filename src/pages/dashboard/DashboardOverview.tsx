@@ -3,16 +3,37 @@ import Card from '../../components/common/Card';
 import Table from '../../components/common/Table';
 import Tag from '../../components/common/Tag';
 import StatusTag, { orderStatusToVariant, orderStatusLabel } from '../../components/common/StatusTag';
-import AlertItem from '../../components/business/AlertItem';
-import TodoItem from '../../components/business/TodoItem';
 import ShortcutItem from '../../components/business/ShortcutItem';
 import LineChart from '../../components/charts/LineChart';
 import Button from '../../components/common/Button';
-import { dashboardStats, alertItems, todoItems, purchaseOrders, salesOrders } from '../../data/mock';
+import { dashboardStats, salesOrders } from '../../data/mock';
 import ContentHeader from '../../components/layout/ContentHeader';
+import { usePurchaseStore } from '../../stores/purchaseStore';
+import { useInventoryStore } from '../../stores/inventoryStore';
+import { useOrderFlowStore } from '../../stores/orderFlowStore';
+import { PURCHASE_CONFIRM_LABELS } from '../../types';
 
 /** 首页概览 */
 export default function DashboardOverview() {
+  const purchaseDocs = usePurchaseStore((s) => s.docs);
+  const applications = usePurchaseStore((s) => s.applications);
+  const inv = useInventoryStore();
+  const orders = useOrderFlowStore((s) => s.orders);
+  const invBatches = useInventoryStore((s) => s.batches);
+
+  const pendingDistribute = orders.filter((o) => ['pending', 'unprocessed'].includes(o.processStatus)).length;
+  const pendingFulfill = orders.filter((o) => o.fulfillment?.stage === 'pending_accept' && o.path === 'distribute').length;
+  const pendingPurchase = purchaseDocs.filter((d) => d.confirmStatus === 'pending').length;
+  const lowStock = inv.lowStockRows(() => 50);
+  const realStats = [
+    { label: '待分发履约单', value: String(pendingDistribute), unit: '单', icon: dashboardStats[0]?.icon ?? null },
+    { label: '待接单履约单', value: String(pendingFulfill), unit: '单', icon: dashboardStats[1]?.icon ?? null },
+    { label: '待确认采购单', value: String(pendingPurchase), unit: '单', icon: dashboardStats[2]?.icon ?? null },
+    { label: '平台可用库存', value: String(inv.summary().available), unit: '件', icon: dashboardStats[3]?.icon ?? null },
+  ];
+  void invBatches;
+  const recentPurchase = [...purchaseDocs].sort((a, b) => b.createTime.localeCompare(a.createTime)).slice(0, 5);
+
   return (
     <>
       <ContentHeader
@@ -23,7 +44,7 @@ export default function DashboardOverview() {
       <div className="content-body">
         {/* 统计卡片 */}
         <div className="stat-cards">
-          {dashboardStats.map((s, i) => (
+          {realStats.map((s, i) => (
             <StatCard key={i} data={s} />
           ))}
         </div>
@@ -49,14 +70,23 @@ export default function DashboardOverview() {
             </div>
           </Card>
           <div style={{ display: 'flex', flexDirection: 'column', gap: 'var(--space-6)' }}>
-            <Card title="库存预警" headerRight={<span style={{ fontSize: 'var(--text-xs)', color: 'var(--color-semantic-warning)' }}>4 项预警</span>}>
-              <div style={{ padding: 'var(--space-3) 0' }}>
-                {alertItems.map((a, i) => <AlertItem key={i} data={a} />)}
+            <Card title="库存预警" headerRight={<span style={{ fontSize: 'var(--text-xs)', color: 'var(--color-semantic-warning)' }}>{lowStock.length} 项预警</span>}>
+              <div style={{ padding: 'var(--space-3) 0', display: 'flex', flexDirection: 'column', gap: 8 }}>
+                {lowStock.slice(0, 4).map((r) => (
+                  <div key={r.productId} style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', fontSize: 'var(--text-sm)' }}>
+                    <span>{r.productName}</span>
+                    <span style={{ color: '#C13A54' }}>可用 {r.available} / 安全 {r.safety} · 建议补 {r.suggest}</span>
+                  </div>
+                ))}
+                {lowStock.length === 0 && <div style={{ fontSize: 'var(--text-sm)', color: 'var(--color-neutral-400)' }}>暂无库存预警</div>}
               </div>
             </Card>
-            <Card title="待办事项" headerRight={<span style={{ fontSize: 'var(--text-xs)', color: 'var(--color-neutral-500)' }}>5 项</span>}>
-              <div style={{ padding: 'var(--space-3) 0' }}>
-                {todoItems.map((t, i) => <TodoItem key={i} data={t} />)}
+            <Card title="待办事项" headerRight={<span style={{ fontSize: 'var(--text-xs)', color: 'var(--color-neutral-500)' }}>{pendingDistribute + pendingPurchase + applications.filter((a) => a.status === 'pending').length} 项</span>}>
+              <div style={{ padding: 'var(--space-3) 0', display: 'flex', flexDirection: 'column', gap: 8, fontSize: 'var(--text-sm)' }}>
+                <div style={{ display: 'flex', justifyContent: 'space-between' }}><span>待处理销售单</span><strong className="mono">{pendingDistribute}</strong></div>
+                <div style={{ display: 'flex', justifyContent: 'space-between' }}><span>待确认采购单</span><strong className="mono">{pendingPurchase}</strong></div>
+                <div style={{ display: 'flex', justifyContent: 'space-between' }}><span>采购申请待下单</span><strong className="mono">{applications.filter((a) => a.status === 'pending').length}</strong></div>
+                <div style={{ display: 'flex', justifyContent: 'space-between' }}><span>待收货发货单</span><strong className="mono">{purchaseDocs.flatMap((d) => d.shipments ?? []).filter((s) => s.destination === 'own_warehouse' && s.status === 'in_transit').length}</strong></div>
               </div>
             </Card>
           </div>
@@ -66,13 +96,13 @@ export default function DashboardOverview() {
         <div className="grid-2" style={{ marginBottom: 'var(--space-6)' }}>
           <Card title="最新采购订单" headerRight={<Button variant="ghost" size="sm">查看全部</Button>}>
             <Table
-              headers={['订单编号', '供应商', '商品', '金额', '状态']}
-              rows={purchaseOrders.map((o) => [
+              headers={['采购单号', '供货方', '商品', '金额', '确认状态']}
+              rows={recentPurchase.map((o) => [
                 <span className="mono">{o.code}</span>,
-                o.partner,
-                <><Tag category={o.teaCategory} /> {o.product}</>,
-                <span className="mono">{o.amount}</span>,
-                <StatusTag variant={orderStatusToVariant(o.status)} label={orderStatusLabel(o.status)} />,
+                o.supplierName || '—',
+                <span style={{ fontSize: 'var(--text-sm)' }}>{o.items.map((it) => `${it.productName}×${it.quantity}`).join('、')}</span>,
+                <span className="mono">¥{o.amount.toLocaleString()}</span>,
+                <span style={{ fontSize: 'var(--text-sm)' }}>{PURCHASE_CONFIRM_LABELS[o.confirmStatus ?? 'pending']}</span>,
               ])}
             />
           </Card>

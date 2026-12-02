@@ -11,8 +11,8 @@ const PARTNER_MODULE_PATHS = ['/cooperation'];
 function inferModuleFromPath(): ModuleKey {
   const path = window.location.pathname;
   if (PARTNER_MODULE_PATHS.some((p) => path.startsWith(p))) return ModuleKey.PARTNER;
-  // 仓储已并入采购&仓储:原 /inventory 路径归入 purchase 模块
-  if (path.startsWith('/inventory')) return ModuleKey.PURCHASE;
+  // 仓储已拆为独立一级菜单：/inventory/* 归入仓储模块
+  if (path.startsWith('/inventory')) return ModuleKey.INVENTORY;
   const segments = path.split('/').filter(Boolean);
   const first = segments[0] ?? '';
   const validKeys: string[] = Object.values(ModuleKey);

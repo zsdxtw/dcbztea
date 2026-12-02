@@ -7,6 +7,7 @@ import DetailDrawer, { DrawerSection, InfoGrid, InfoItem } from '../../component
 import { useOrderFlowStore } from '../../stores/orderFlowStore';
 import { useScoreStore, getScoreSummary } from '../../stores/scoreStore';
 import { compareFloorAmount, platformLabelOf } from '../../data/externalOrders';
+import { dachaRateOf } from '../../utils/purchasePricing';
 import type { ExternalOrder } from '../../types';
 
 const money = (n: number) => `¥${n.toLocaleString()}`;
@@ -46,7 +47,7 @@ const PHASE_STYLE: Record<CmpPhase, { bg: string; color: string }> = {
 };
 
 /** 销售 · 比单管理：过去及正在进行的所有比单履约单，支持筛选与查看报名 / 中单情况 */
-export default function CompareManage() {
+export default function CompareManage({ embedded = false }: { embedded?: boolean }) {
   const orders = useOrderFlowStore((s) => s.orders);
   const settings = useOrderFlowStore((s) => s.settings);
   const store = useOrderFlowStore;
@@ -132,13 +133,15 @@ export default function CompareManage() {
 
   return (
     <>
-      <ContentHeader title="比单管理" breadcrumbs={['销售', '销售单管理', '比单管理']} />
-      <div className="content-body">
-        <div style={{ marginBottom: 'var(--space-4)', fontSize: 'var(--text-sm)', color: 'var(--color-neutral-500)', padding: 'var(--space-3) var(--space-4)', background: 'var(--color-module-current-lightest)', borderRadius: 'var(--radius-md)', lineHeight: 1.7 }}>
-          展示<strong>过去及正在进行</strong>的全部比单履约单：比单为<strong>公开报名制</strong>，发起时设定底价，全部合作商可在期限内报名（报价不得低于底价）。
-          截止后按 <strong>报价 {wq}0% + 积分 {ws}0%</strong> 综合评分定标，也可直接选定合作商（转为指定转派）。
-          查看可浏览报名合作商、评分明细与中单合作商；报名中的比单可在详情内延长报名或强制定标。
-        </div>
+      {!embedded && <ContentHeader title="比单管理" breadcrumbs={['销售', '销售单管理', '比单管理']} />}
+      <div className={embedded ? '' : 'content-body'} style={embedded ? { padding: 0 } : undefined}>
+        {!embedded && (
+          <div style={{ marginBottom: 'var(--space-4)', fontSize: 'var(--text-sm)', color: 'var(--color-neutral-500)', padding: 'var(--space-3) var(--space-4)', background: 'var(--color-module-current-lightest)', borderRadius: 'var(--radius-md)', lineHeight: 1.7 }}>
+            展示<strong>过去及正在进行</strong>的全部比单履约单：比单为<strong>公开报名制</strong>，发起时设定底价，<strong>仅服务商</strong>可在期限内报名（报价不得低于底价，固定扣点模式）。
+            截止后按 <strong>报价 {wq}0% + 积分 {ws}0%</strong> 综合评分定标，也可直接选定中单服务商。
+            采购价 = 比单报价 ×（1 − 淡茶扣点）；报名列表同步展示采购价与淡茶利润，采购价不低于销售实价的报名标红。
+          </div>
+        )}
 
         {msg && (
           <div style={{ padding: '10px 14px', background: '#E8F5E9', color: '#01795D', borderRadius: 'var(--radius-md)', fontSize: 'var(--text-sm)', marginBottom: 'var(--space-3)' }}>{msg}</div>
@@ -277,6 +280,8 @@ export default function CompareManage() {
                     <th>报名合作商</th>
                     <th>报名商品</th>
                     <th>报名报价</th>
+                    <th>采购价</th>
+                    <th>淡茶利润</th>
                     <th>积分总分</th>
                     <th>报价分</th>
                     <th>积分分</th>
@@ -292,6 +297,14 @@ export default function CompareManage() {
                       ? Object.entries(current.compare!.itemAwards).filter(([, p]) => p === q.supplierName).map(([item]) => item)
                       : [];
                     const isWinner = current.compare!.winnerId === q.supplierId || wonItems.length > 0;
+                    // 采购价 = 比单报价 ×（1 − 淡茶扣点）；淡茶利润 = 报名商品销售实价 − 采购价
+                    const quoteItems = q.items ?? current.items.map((i) => i.productName);
+                    const salesAmount = current.items
+                      .filter((it) => quoteItems.includes(it.productName))
+                      .reduce((sum, it) => sum + it.price * it.quantity, 0);
+                    const purchaseAmount = Math.round(q.amount * (1 - dachaRateOf(current) / 100));
+                    const profit = salesAmount - purchaseAmount;
+                    const overpriced = purchaseAmount >= salesAmount;
                     return (
                       <tr key={q.supplierId} style={isWinner ? { background: '#E8F5E9' } : undefined}>
                         <td style={{ fontWeight: 'var(--font-medium)' }}>
@@ -303,6 +316,11 @@ export default function CompareManage() {
                         </td>
                         <td style={{ fontSize: 'var(--text-sm)' }}>{(q.items ?? ['整单']).join('、')}</td>
                         <td className="mono">{money(q.amount)}</td>
+                        <td className="mono" style={{ color: overpriced ? '#C62828' : undefined, fontWeight: overpriced ? 'var(--font-semibold)' : undefined }}>
+                          {money(purchaseAmount)}
+                          {overpriced && <span style={{ display: 'block', fontSize: 'var(--text-xs)', fontWeight: 400 }}>不低于销售实价</span>}
+                        </td>
+                        <td className="mono" style={{ color: profit > 0 ? '#01795D' : '#C62828' }}>{money(profit)}</td>
                         <td className="mono">{summary.total}</td>
                         <td className="mono">{s ? s.quoteScore : '—'}</td>
                         <td className="mono">{s ? s.scoreScore : '—'}</td>
@@ -312,7 +330,7 @@ export default function CompareManage() {
                     );
                   })}
                   {current.compare.quotes.length === 0 && (
-                    <tr><td colSpan={8} style={{ color: 'var(--color-neutral-400)', textAlign: 'center', padding: 'var(--space-3)' }}>暂无合作商报名</td></tr>
+                    <tr><td colSpan={10} style={{ color: 'var(--color-neutral-400)', textAlign: 'center', padding: 'var(--space-3)' }}>暂无合作商报名</td></tr>
                   )}
                 </tbody>
               </table>

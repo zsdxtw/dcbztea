@@ -26,6 +26,7 @@ import { useSupplierStore } from './supplierStore';
 import { usePriceStore } from './priceStore';
 import { useScoreStore, getScoreSummary } from './scoreStore';
 import { usePurchaseStore } from './purchaseStore';
+import { compareLinePriceOf, dachaRateOf, resolveSupplierQuote } from '../utils/purchasePricing';
 import {
   genSalesOrderCode, genFulfillmentCode as genFulfillmentCodeUtil, nextShipmentCode, soRootOf,
 } from '../utils/orderCodes';
@@ -157,7 +158,7 @@ interface OrderFlowState {
 
   /* ── 路径选择与分发 ── */
   chooseSelfPath: (id: string) => void;
-  assignPartner: (id: string, supplierId: string, supplierName: string, coopMode?: PartnerCoopMode) => void;
+  assignPartner: (id: string, supplierId: string, supplierName: string, coopMode?: PartnerCoopMode, purchasePrices?: Record<string, number>) => void;
   /** 人工匹配报备（订单分发弹窗·报备匹配，可多选），确认后直接转出报备合作商 */
   matchReportManual: (id: string, reportCodes: string[]) => { ok: boolean; msg: string };
   /** 分发-待处理订单按商品+数量拆单：拆出履约单（母销售单编号+FO01/02…），母子在列表独立展示 */
@@ -205,7 +206,7 @@ interface OrderFlowState {
   closeOrder: (id: string) => { ok: boolean; msg: string };
 
   /* ── 比单（公开报名制） ── */
-  startCompare: (id: string, floorRule: CompareFloorRule, region?: RegionScope, filters?: { partnerTypes?: ('service' | 'supplier')[]; coopMode?: 'supplier' | 'service' }) => { ok: boolean; msg: string };
+  startCompare: (id: string, floorRule: CompareFloorRule, region?: RegionScope) => { ok: boolean; msg: string };
   /** 合作商报名（报价不得低于底价） */
   signUpCompare: (id: string, supplierId: string, supplierName: string, amount: number, itemNames?: string[]) => { ok: boolean; msg: string };
   /** 延长报名截止时间（分钟） */
@@ -250,9 +251,23 @@ export const useOrderFlowStore = create<OrderFlowState>((set, get) => {
     }));
   };
 
-  /** 内部：转出合作商（报备/指定/比单共用）→ 转派待接单 */
-  const transfer = (id: string, supplierId: string, supplierName: string, source: TransferSource, detail: string) => {
+  /**
+   * 内部：转出合作商（报备/指定/比单共用）→ 转派待接单
+   * 采购取价（设计文档 5.3）：
+   *  - 比单：仅服务商·固定扣点，采购价 = 比单报价按行金额占比分摊 ×（1 − 淡茶扣点）
+   *  - 报备：仅服务商·固定扣点，采购价 = 销售实价 ×（1 − 淡茶扣点）
+   *  - 指定：品牌商固定差价（合作商报价）；服务商可选扣点（同上）或差价（手工输入采购价）
+   */
+  const transfer = (
+    id: string, supplierId: string, supplierName: string, source: TransferSource, detail: string,
+    opts?: { coopMode?: PartnerCoopMode; purchasePrices?: Record<string, number> },
+  ) => {
     const cur = get().orders.find((o) => o.id === id);
+    // 报备 / 比单固定扣点模式（服务商）；指定由分发弹窗按合作商类型选择
+    const coopMode: PartnerCoopMode | undefined =
+      source === 'report' || source === 'compare' ? 'service' : opts?.coopMode;
+    const manualPrices = opts?.purchasePrices && Object.keys(opts.purchasePrices).length > 0
+      ? opts.purchasePrices : undefined;
     patchOrder(id, {
       processStatus: 'distribute_pending',
       path: 'distribute',
@@ -261,22 +276,43 @@ export const useOrderFlowStore = create<OrderFlowState>((set, get) => {
       transferSource: source,
       transferTime: now(),
       partnerStatus: undefined,
+      ...(coopMode ? { coopMode } : {}),
+      ...(manualPrices ? { purchasePrices: manualPrices } : {}),
       fulfillment: fulfil(cur, { stage: 'pending_accept', arriveTime: nowMin() }),
     }, { action: source === 'report' ? '报备匹配转出' : source === 'assign' ? '指定转派' : '比单转派', detail: `${detail} → ${supplierName} · 等待合作商接单` });
-    // 三单联动：转派定案自动生成直送采购单（比单按中单价口径）
+    // 三单联动：转派定案自动生成直送采购单（取价方式随单固化）
     const after = get().orders.find((o) => o.id === id);
     if (after) {
       const winQuote = after.compare?.quotes.find((q) => q.supplierId === supplierId);
-      usePurchaseStore.getState().createFromChild({
-        child: after,
-        source: 'distribute',
-        deliveryMode: 'direct',
-        priceOf: source === 'compare' && winQuote ? (it) => {
-          // 比单中单价按子单行金额占比分摊到行
-          const totalAmt = Math.max(1, after.items.reduce((s, i) => s + i.price * i.quantity, 0));
-          return Math.round((winQuote.amount * (it.price * it.quantity)) / totalAmt / Math.max(1, it.quantity));
-        } : undefined,
-      });
+      if (source === 'compare' && winQuote) {
+        // 比单：中单报价按行金额占比分摊为行单价，再乘（1 − 淡茶扣点）
+        const orderTotal = Math.max(1, after.items.reduce((s, i) => s + i.price * i.quantity, 0));
+        const rate = dachaRateOf(after);
+        usePurchaseStore.getState().createFromChild({
+          child: after,
+          source: 'distribute',
+          deliveryMode: 'direct',
+          priceMode: 'compare',
+          priceOf: (it) => compareLinePriceOf(winQuote.amount, orderTotal, it.price, it.quantity, rate),
+        });
+      } else if (source === 'assign' && after.coopMode === 'supplier' && manualPrices) {
+        // 指定服务商·差价模式：采购价逐商品手工输入（未填行回退合作商报价）
+        usePurchaseStore.getState().createFromChild({
+          child: after,
+          source: 'distribute',
+          deliveryMode: 'direct',
+          priceMode: 'manual',
+          priceOf: (it) => manualPrices[it.productId] ?? resolveSupplierQuote(supplierId, it.productId, it.productName).price,
+        });
+      } else {
+        // 品牌商差价（合作商报价）/ 指定·报备服务商扣点（createFromChild 内按 coopMode 计算）
+        usePurchaseStore.getState().createFromChild({
+          child: after,
+          source: 'distribute',
+          deliveryMode: 'direct',
+          priceMode: after.coopMode === 'service' ? 'commission' : 'quote',
+        });
+      }
     }
   };
 
@@ -551,8 +587,9 @@ export const useOrderFlowStore = create<OrderFlowState>((set, get) => {
       }, { action: '选择自营路径', detail: '背对背采购 · 等待管理后台接单（销售订单 → 分发订单）' });
     },
 
-    assignPartner: (id, supplierId, supplierName, coopMode) => {
-      transfer(id, supplierId, supplierName, 'assign', '运营指定转派');
+    assignPartner: (id, supplierId, supplierName, coopMode, purchasePrices) => {
+      // coopMode / 手工采购价必须在建采购单前写入，保证采购单取价方式正确
+      transfer(id, supplierId, supplierName, 'assign', '运营指定转派', { coopMode, purchasePrices });
       if (coopMode) {
         patchOrder(id, { coopMode }, {
           action: '设置合作模式',
@@ -577,6 +614,10 @@ export const useOrderFlowStore = create<OrderFlowState>((set, get) => {
         partnerName: r.partnerName,
       })).filter((m) => m.partnerId);
       if (matches.length === 0) return { ok: false, msg: '报备合作商不在合作商档案中' };
+      // 转派-报备仅服务商承接（品牌商 / 供应商不参与报备履约）
+      const serviceMatches = matches.filter((m) =>
+        suppliers.find((s) => s.id === m.partnerId)?.types.includes('service'));
+      if (serviceMatches.length === 0) return { ok: false, msg: '报备仅服务商可承接，所选报备的合作商不是服务商' };
       // 一笔订单可对应多条报备：全部记录为匹配信息，转出给首家勾选报备的合作商
       patchOrder(id, { reportMatches: matches });
       // 无货源订单报备：退回分发-待处理，由平台自营或转派供货商（可指定 / 可比单）
@@ -590,7 +631,7 @@ export const useOrderFlowStore = create<OrderFlowState>((set, get) => {
         });
         return { ok: true, msg: `已匹配无货源报备（${matches[0].partnerName}），订单退回分发-待处理由平台分发` };
       }
-      transfer(id, matches[0].partnerId!, matches[0].partnerName, 'report', `人工匹配报备 ${matches.map((m) => m.reportCode).join('、')}`);
+      transfer(id, serviceMatches[0].partnerId!, serviceMatches[0].partnerName, 'report', `人工匹配报备 ${matches.map((m) => m.reportCode).join('、')}`);
       return { ok: true, msg: `已匹配 ${matches.length} 条报备并转出 ${matches[0].partnerName}，等待合作商接单` };
     },
 
@@ -915,11 +956,8 @@ export const useOrderFlowStore = create<OrderFlowState>((set, get) => {
             itemSubset: lines,
             supplierId: purchase.supplierId,
             supplierName: purchase.supplierName,
-            priceOf: (it) => {
-              const rules = usePriceStore.getState().purchaseRules;
-              const rule = rules.find((r) => r.productId === it.productId && r.supplierId === purchase.supplierId && r.status === 'active');
-              return rule?.purchasePrice ?? Math.round(it.price * 0.55);
-            },
+            priceMode: 'quote',
+            priceOf: (it) => resolveSupplierQuote(purchase.supplierId, it.productId, it.productName).price,
           });
           const excess = lines.reduce((s2, l) => {
             const it = order.items.find((x) => x.productId === l.productId)!;
@@ -1141,7 +1179,7 @@ export const useOrderFlowStore = create<OrderFlowState>((set, get) => {
     },
 
     /* ── 比单（公开报名制） ── */
-    startCompare: (id, floorRule, region, filters) => {
+    startCompare: (id, floorRule, region) => {
       const order = get().orders.find((o) => o.id === id);
       if (!order) return { ok: false, msg: '订单不存在' };
       const minutes = get().settings.compareMinutes;
@@ -1150,16 +1188,14 @@ export const useOrderFlowStore = create<OrderFlowState>((set, get) => {
         ? `报名报价不得低于订单金额的 ${floorRule.value} 折（¥${floor.toLocaleString()}）`
         : `报名报价不得低于 ¥${floor.toLocaleString()}`;
       const hasScope = region && (region.province || region.city || region.district);
-      const partnerTypes = filters?.partnerTypes?.length ? filters.partnerTypes : undefined;
-      const coopMode = filters?.coopMode;
-      const typeNote = partnerTypes?.length
-        ? ` · 限${partnerTypes.map((t) => (t === 'service' ? '服务商' : '供应商')).join(' / ')}`
-        : '';
-      const modeNote = coopMode ? ` · 限${coopMode === 'service' ? '扣点模式' : '差价模式'}` : '';
+      // 比单固定：仅服务商报名 · 扣点模式（采购价 = 比单报价 ×（1 − 淡茶扣点））
+      const partnerTypes: ('service' | 'supplier')[] = ['service'];
+      const coopMode: PartnerCoopMode = 'service';
       patchOrder(id, {
         path: 'distribute',
         distributeMode: 'compare',
         processStatus: 'comparing',
+        coopMode: 'service',
         compare: {
           deadline: nowTs() + minutes * 60 * 1000,
           floorRule,
@@ -1170,8 +1206,8 @@ export const useOrderFlowStore = create<OrderFlowState>((set, get) => {
           partnerTypes,
           coopMode,
         },
-      }, { action: '发起比单', detail: `公开报名 · ${floorNote} · 评分 = 报价 ${get().settings.compareWeights.quote}0% + 积分 ${get().settings.compareWeights.score}0%${hasScope ? ` · 限 ${[region!.province, region!.city, region!.district].filter(Boolean).join(' ')} 地区合作商` : ''}${typeNote}${modeNote}` });
-      return { ok: true, msg: '比单已发起，等待合作商报名' };
+      }, { action: '发起比单', detail: `公开报名 · 仅服务商 · 扣点模式 · ${floorNote} · 评分 = 报价 ${get().settings.compareWeights.quote}0% + 积分 ${get().settings.compareWeights.score}0%${hasScope ? ` · 限 ${[region!.province, region!.city, region!.district].filter(Boolean).join(' ')} 地区合作商` : ''}` });
+      return { ok: true, msg: '比单已发起，等待服务商报名' };
     },
 
     signUpCompare: (id, supplierId, supplierName, amount, itemNames) => {
@@ -1267,6 +1303,7 @@ export const useOrderFlowStore = create<OrderFlowState>((set, get) => {
           processStatus: 'distribute_pending', path: 'distribute', distributeMode: 'compare',
           partnerId: grp.supplierId, partnerName: grp.supplierName,
           transferSource: 'compare', transferTime: now(),
+          coopMode: 'service',
           fulfillment: { stage: 'pending_accept', arriveTime: nowMin() },
           compare: { ...cmp, scored: true, scores, itemAwards },
         }, '比单定标（按商品·积分优先）', `${grp.items.map((i) => i.productName).join('、')} → ${grp.supplierName}（积分排名第一）· 等待合作商接单`));
@@ -1295,13 +1332,18 @@ export const useOrderFlowStore = create<OrderFlowState>((set, get) => {
       for (const child of children) {
         if (!child.partnerId || !child.partnerName) continue;
         const winQuote = cmp.quotes.find((q) => q.supplierId === child.partnerId);
-        const totalAmt = Math.max(1, child.items.reduce((s, i) => s + i.price * i.quantity, 0));
+        const childTotal = Math.max(1, child.items.reduce((s, i) => s + i.price * i.quantity, 0));
+        const rate = dachaRateOf(child);
         usePurchaseStore.getState().createFromChild({
           child,
           source: 'distribute',
           deliveryMode: 'direct',
           ...(winQuote
-            ? { priceOf: (it: { productId: string; price: number; quantity: number }) => Math.round((winQuote.amount * (it.price * it.quantity)) / totalAmt / Math.max(1, it.quantity)) }
+            ? {
+                priceMode: 'compare' as const,
+                priceOf: (it: { productId: string; price: number; quantity: number }) =>
+                  compareLinePriceOf(winQuote.amount, childTotal, it.price, it.quantity, rate),
+              }
             : {}),
         });
       }
@@ -1314,7 +1356,7 @@ export const useOrderFlowStore = create<OrderFlowState>((set, get) => {
       if (!order?.compare || order.processStatus !== 'comparing') return { ok: false, msg: '订单不在比单报名中' };
       const target = order.compare.quotes.find((q) => q.supplierId === supplierId);
       if (!target) return { ok: false, msg: '该合作商尚未报名' };
-      transfer(id, supplierId, target.supplierName, 'assign', `比单直接选定（${reason.trim() || '管理后台综合判断'}）`);
+      transfer(id, supplierId, target.supplierName, 'compare', `比单直接选定（${reason.trim() || '管理后台综合判断'}）`);
       // 记录定标结果：直接选定按整单中单，供「比单管理」历史列表展示中单合作商
       set((s) => ({
         orders: s.orders.map((o) => (o.id === id && o.compare
@@ -1329,7 +1371,7 @@ export const useOrderFlowStore = create<OrderFlowState>((set, get) => {
             }
           : o)),
       }));
-      return { ok: true, msg: `已选定 ${target.supplierName}，转为指定转派` };
+      return { ok: true, msg: `已选定 ${target.supplierName}，按比单报价定标` };
     },
 
     /* ── 履约推进（合作商链：接单 → 发货 → 妥投；确收/结算由管理后台执行） ── */
@@ -1458,19 +1500,15 @@ export function getPartnerSystemQuote(supplierId: string, items: ExternalOrderIt
   }, 0);
 }
 
-/** 采购价参考（自营选供应商时展示） */
+/** 采购价参考（自营选供应商时展示）：唯一来源合作商报价（取消 55% 兜底）；仅品牌商 / 供应商可供货 */
 export function getSelfPurchaseEstimate(items: ExternalOrderItem[]): { supplierId: string; supplierName: string; amount: number }[] {
   const { suppliers } = useSupplierStore.getState();
-  const rules = usePriceStore.getState().purchaseRules;
   return suppliers
-    .filter((s) => s.status === 'active')
+    .filter((s) => s.status === 'active' && (s.types.includes('brand') || s.types.includes('supplier')))
     .map((s) => ({
       supplierId: s.id,
       supplierName: s.name,
-      amount: items.reduce((sum, it) => {
-        const rule = rules.find((r) => r.productId === it.productId && r.supplierId === s.id && r.status === 'active');
-        return sum + it.quantity * (rule?.purchasePrice ?? Math.round(it.price * 0.55));
-      }, 0),
+      amount: items.reduce((sum, it) => sum + it.quantity * resolveSupplierQuote(s.id, it.productId, it.productName).price, 0),
     }))
     .sort((a, b) => a.amount - b.amount);
 }

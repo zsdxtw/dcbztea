@@ -30,13 +30,20 @@ export default function PurchaseStatementCreateDialog({ open, onClose }: { open:
     return st?.settlementMethod === 'prepaid' ? 'prepaid' : 'after_receipt';
   };
 
-  /** 生成候选：所选合作商下、未纳入任何未办结结算单的采购单 */
+  /** 生成候选：所选合作商下、已到应付确认点、且未纳入任何结算单的采购单 */
+  const eligible = (d: PurchaseDoc) => {
+    if (purchaseStatementOfPo(purchaseStatements, d.id)) return false;
+    if (d.confirmStatus === 'cancelled' || d.confirmStatus === 'rejected' || d.confirmStatus === 'pending') return false;
+    const allPayable = (d.shipments ?? []).filter((s) => s.status !== 'void').length > 0
+      && (d.shipments ?? []).filter((s) => s.status !== 'void').every((s) => s.payableConfirmed);
+    return allPayable || d.settleStatus === 'pending_prepay';
+  };
   const candidates = useMemo(() => {
     if (!genSupplier) return [] as PurchaseDoc[];
-    return poDocs.filter((d) => d.supplierId === genSupplier && !purchaseStatementOfPo(purchaseStatements, d.id)?.id);
+    return poDocs.filter((d) => d.supplierId === genSupplier && eligible(d));
   }, [genSupplier, poDocs, purchaseStatements]);
 
-  const genAmount = candidates.filter((d) => genPicked.has(d.id)).reduce((s, d) => s + d.amount, 0);
+  const genAmount = candidates.filter((d) => genPicked.has(d.id)).reduce((s, d) => s + (d.payableAmount ?? d.amount), 0);
   const genSupplierName = candidates[0]?.supplierName ?? '';
   const genHasTerminal = hasTerminal(genSupplier);
 
@@ -57,7 +64,9 @@ export default function PurchaseStatementCreateDialog({ open, onClose }: { open:
     setMsg(res.msg);
   };
 
-  const stageText = (d: PurchaseDoc) => (d.status === 'confirmed' ? '已确认' : d.status === 'delivered' ? '已签收' : d.status === 'received' ? '已入库' : d.status);
+  const stageText = (d: PurchaseDoc) => (
+    d.settleStatus === 'pending_prepay' ? '待预付' : d.settleStatus === 'pending_reconcile' ? '待对账' : d.confirmStatus === 'confirmed' ? '已确认' : d.confirmStatus ?? ''
+  );
 
   return (
     <div className="category-dialog-overlay" onClick={onClose}>
@@ -78,8 +87,8 @@ export default function PurchaseStatementCreateDialog({ open, onClose }: { open:
           <div style={{ marginBottom: 'var(--space-3)', display: 'flex', gap: 'var(--space-2)', flexWrap: 'wrap', alignItems: 'center' }}>
             <select className="filter-select" style={{ minWidth: 220 }} value={genSupplier} onChange={(e) => { setGenSupplier(e.target.value); setGenStage(defaultStage(e.target.value)); setGenPicked(new Set()); }}>
               <option value="">选择合作商</option>
-              {suppliers.filter((s) => poDocs.some((d) => d.supplierId === s.id && !purchaseStatementOfPo(purchaseStatements, d.id)?.id)).map((s) => {
-                const cnt = poDocs.filter((d) => d.supplierId === s.id && !purchaseStatementOfPo(purchaseStatements, d.id)?.id).length;
+              {suppliers.filter((s) => poDocs.some((d) => d.supplierId === s.id && eligible(d))).map((s) => {
+                const cnt = poDocs.filter((d) => d.supplierId === s.id && eligible(d)).length;
                 return <option key={s.id} value={s.id}>{s.name}（{cnt} 单{hasTerminal(s.id) ? '' : ' · 未开终端'}）</option>;
               })}
             </select>
@@ -114,7 +123,7 @@ export default function PurchaseStatementCreateDialog({ open, onClose }: { open:
                           <td className="mono" style={{ fontWeight: 'var(--font-medium)' }}>{d.code}</td>
                           <td className="mono" style={{ fontSize: 'var(--text-sm)' }}>{d.childOrderCode}</td>
                           <td style={{ fontSize: 'var(--text-sm)' }}>{stageText(d)}</td>
-                          <td className="mono">{money(d.amount)}</td>
+                          <td className="mono">{money(d.payableAmount ?? d.amount)}</td>
                         </tr>
                       );
                     })}

@@ -465,7 +465,7 @@ export default function PurchasePricing() {
 
   return (
     <>
-      <ContentHeader title="采购报价" breadcrumbs={['采购&仓储', '采购报价']} />
+      <ContentHeader title="采购报价" breadcrumbs={['采购', '采购报价']} />
       <div className="content-body">
         <div style={{ fontSize: 'var(--text-sm)', color: 'var(--color-text-tertiary)', marginBottom: 'var(--space-4)' }}>
           管理后台对<strong>品牌商 / 供应商</strong>各品牌各商品的采购报价配置：报价方式优先级为 单品报价 &gt; 品牌统一折扣（市场价×折扣%）&gt; 供货未报价按市场价；

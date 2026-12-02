@@ -5,7 +5,7 @@ function img(prompt: string): string {
   return `https://trae-api-cn.mchost.guru/api/ide/v1/text_to_image?prompt=${encodeURIComponent(prompt)}&image_size=square_hd`;
 }
 
-export const teaProducts: TeaProduct[] = [
+export const baseTeaProducts: TeaProduct[] = [
   // ── 绿茶 ──
   {
     id: '1',
@@ -2082,5 +2082,41 @@ export const nonTeaDemoProducts: TeaProduct[] = [
     stockAlert: 20, stock: 120, reservedStock: 0, totalSales: 302,
     features: '天然沉香粉制作，无烟无呛，品茶伴香禅意',
     includesTeaware: false, remark: '',
+  },
+];
+
+/** 全量商品档案（含补充商品，ID 统一为档案 ID） */
+export const teaProducts: TeaProduct[] = [
+  ...baseTeaProducts,
+  /* ── 补充档案商品（原种子订单使用，统一为档案 ID） ── */
+  {
+    ...baseTeaProducts[2],
+    id: '36', code: '101004000036', name: '雨花茶·特级',
+    category: '绿茶-雨花茶', categories: ['绿茶-雨花茶'],
+    brand: '雨花', series: '经典系列', spec: '100g/罐', packageUnit: '罐',
+    grade: '特级', origin: '江苏南京', shelfLife: 12,
+    marketPrice: 380, tmallPrice: 328, jdPrice: 338, salesPrice: 268,
+    features: '松针形·清香鲜爽', remark: '南京雨花茶，松针形特级',
+    mainImages: [], detailImages: [],
+  },
+  {
+    ...baseTeaProducts[9],
+    id: '37', code: '103004000037', name: '武夷岩茶·水金龟',
+    category: '青茶-武夷岩茶', categories: ['青茶-武夷岩茶'],
+    brand: '武夷星', series: '岩茶名丛', spec: '50g/罐', packageUnit: '罐',
+    grade: '特级', origin: '福建武夷山', shelfLife: 24,
+    marketPrice: 560, tmallPrice: 520, jdPrice: 528, salesPrice: 420,
+    features: '岩骨花香·名丛水金龟', remark: '武夷岩茶四大名丛之一',
+    mainImages: [], detailImages: [],
+  },
+  {
+    ...baseTeaProducts[20],
+    id: '38', code: '107001000038', name: '冷泡茶便携装',
+    category: '花草茶-冷泡茶', categories: ['花草茶-冷泡茶'],
+    brand: '茶里', series: '冷泡系列', spec: '3g/袋', packageUnit: '袋',
+    grade: '合格品', origin: '福建', shelfLife: 18,
+    marketPrice: 12, tmallPrice: 9.9, jdPrice: 9.9, salesPrice: 9,
+    features: '冷水即泡·便携条装', remark: '冷泡茶便携装',
+    mainImages: [], detailImages: [],
   },
 ];
