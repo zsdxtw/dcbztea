@@ -8,6 +8,7 @@
  * 库存变动统一走 inventoryStore（入库、在途、寄售、出库）。
  */
 import { create } from 'zustand';
+import { createJSONStorage, persist } from 'zustand/middleware';
 import type {
   ExternalOrder, PurchaseApplication, PurchaseApplicationItem, PurchaseConfirmStatus, PurchaseDoc, PurchaseDocItem,
   PurchaseDocSource, PurchaseDocType, PurchaseExecStatus, PurchasePriceMode, PurchaseReturnDoc, PurchaseSettleStatus,
@@ -502,7 +503,7 @@ interface PurchaseState {
   listByChildOrder: (childOrderId: string) => PurchaseDoc[];
 }
 
-export const usePurchaseStore = create<PurchaseState>((set, get) => {
+export const usePurchaseStore = create<PurchaseState>()(persist((set, get) => {
   const patchDoc = (id: string, fn: (d: PurchaseDoc) => PurchaseDoc) => {
     set((s) => ({ docs: s.docs.map((d) => (d.id === id ? recalcDoc(fn(d)) : d)) }));
   };
@@ -1132,7 +1133,22 @@ export const usePurchaseStore = create<PurchaseState>((set, get) => {
     },
     listByChildOrder: (childOrderId) => get().docs.filter((d) => d.childOrderId === childOrderId || d.orderId === childOrderId),
   };
-});
+}, {
+  /* 采购单需跨工作台标签页共享：管理后台新建后，合作商工作台新标签页可直接看到 */
+  name: 'dacha-purchase-store',
+  storage: createJSONStorage(() => localStorage),
+  version: 1,
+  partialize: (s) => ({ docs: s.docs, applications: s.applications, returns: s.returns }),
+}));
+
+/** 多标签页同步：任一标签页新建/确认/发货采购单后，其他标签页实时重新水合 */
+if (typeof window !== 'undefined') {
+  window.addEventListener('storage', (e) => {
+    if (e.key === 'dacha-purchase-store' && e.newValue) {
+      void usePurchaseStore.persist.rehydrate();
+    }
+  });
+}
 
 /** 由自营子单 + 库存台账生成默认供应方案行（库存优先直发，缺口为净需求） */
 export function buildSupplyPlan(child: { items: { productId: string; productName: string; spec: string; quantity: number }[] }): SupplyPlanLine[] {
