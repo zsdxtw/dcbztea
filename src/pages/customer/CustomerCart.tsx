@@ -1,4 +1,5 @@
 import { useMemo, useState } from 'react';
+import { specOfProduct } from '../../utils/productSpec';
 import { useNavigate } from 'react-router-dom';
 import { PageHead, Pill } from './CustomerUI';
 import { getCustomerAuth } from './CustomerUI';
@@ -82,7 +83,7 @@ export default function CustomerCart() {
                   </div>
                   <div className="pk-row-main">
                     <div className="pk-row-title">{item.productName}</div>
-                    <div className="pk-row-sub">{item.spec} · ¥{item.price.toLocaleString()}/件 · 小计 ¥{(item.price * item.quantity).toLocaleString()}</div>
+                    <div className="pk-row-sub">{specOfProduct(item.productId, item.spec)} · ¥{item.price.toLocaleString()}/件 · 小计 ¥{(item.price * item.quantity).toLocaleString()}</div>
                   </div>
                   <div className="ck-qty">
                     <button className="ck-qty-btn" onClick={() => updateQuantity(item.productId, item.quantity - 1)} title="减少">−</button>

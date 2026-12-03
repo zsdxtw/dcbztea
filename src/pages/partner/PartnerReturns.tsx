@@ -7,6 +7,7 @@
  * embedded=true 时作为弹窗嵌入订单管理页（省去页头）。
  */
 import { useState, useMemo, useEffect } from 'react';
+import { specOfProduct } from '../../utils/productSpec';
 import Button from '../../components/common/Button';
 import DetailDrawer, { DrawerSection, InfoGrid, InfoItem } from '../../components/common/DetailDrawer';
 import Pagination from '../../components/common/Pagination';
@@ -317,7 +318,7 @@ export default function PartnerReturns({ embedded = false, variant = 'partner' }
                   {selected.items.map((it, i) => (
                     <tr key={i}>
                       <td style={{ fontWeight: 'var(--font-medium)' }}>{it.productName}</td>
-                      <td>{it.spec}</td>
+                      <td>{specOfProduct(it.productId, it.spec)}</td>
                       <td className="mono">{money(it.price)}</td>
                       <td className="mono">{it.orderQty ?? '—'}</td>
                       <td className="mono" style={{ fontWeight: 'var(--font-medium)' }}>{it.quantity}</td>

@@ -1,4 +1,5 @@
 import { useEffect, useMemo, useState } from 'react';
+import { specOfProduct } from '../../utils/productSpec';
 import Button from '../common/Button';
 import SplitDraftBuilder, { type DraftFulfillment, REMAINDER_DRAFT_ID } from './SplitDraftBuilder';
 import { ReportMatchPicker } from './ReportMatchDialog';
@@ -418,7 +419,7 @@ export default function DispatchDialog({ order, mode, onClose, onDone, onGoSplit
         if (err) { setNoticeOk(false); setNotice(`「${labelOf(REMAINDER_DRAFT_ID)}」分发失败：${err}`); return; }
         onDone('已整单分发（该销售单即一张履约单）');
       } else {
-        onDone(`已生成 1 张履约单（${o.code}LY01），进入待分发`);
+        onDone(`已生成 1 张履约单（${o.code}-LY01），进入待分发`);
       }
       onClose();
       return;
@@ -503,7 +504,7 @@ export default function DispatchDialog({ order, mode, onClose, onDone, onGoSplit
                 />
                 <div style={{ marginTop: 'var(--space-2)', fontSize: 'var(--text-xs)', color: 'var(--color-neutral-400)' }}>
                   {drafts.length === 0
-                    ? `未拆出履约单 TAB：确认后整个销售单作为一张履约单（${order.code}LY01）；未预确定分发方式的进入待分发。`
+                    ? `未拆出履约单 TAB：确认后整个销售单作为一张履约单（${order.code}-LY01）；未预确定分发方式的进入待分发。`
                     : '剩余部分以虚线 TAB 排在末尾，可与其他 TAB 分别预确定分发方式；未预确定的履约单确认后进入待分发。'}
                 </div>
               </>
@@ -672,7 +673,7 @@ export default function DispatchDialog({ order, mode, onClose, onDone, onGoSplit
                             const row = priceRowOf(it);
                             return (
                               <tr key={it.productId}>
-                                <td style={{ fontWeight: 'var(--font-medium)' }}>{it.productName}<span style={{ color: 'var(--color-neutral-400)', marginLeft: 4, fontSize: 'var(--text-xs)' }}>{it.spec}</span></td>
+                                <td style={{ fontWeight: 'var(--font-medium)' }}>{it.productName}<span style={{ color: 'var(--color-neutral-400)', marginLeft: 4, fontSize: 'var(--text-xs)' }}>{specOfProduct(it.productId, it.spec)}</span></td>
                                 <td className="mono">{it.quantity}</td>
                                 <td className="mono">{money(it.price)}</td>
                                 {isBrandSupplier && <td className="mono" style={{ color: row.quoted ? undefined : 'var(--color-neutral-400)' }}>{row.quoted ? money(row.quote) : '未报价'}</td>}

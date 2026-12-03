@@ -3,6 +3,7 @@ import ContentHeader from '../../components/layout/ContentHeader';
 import Card from '../../components/common/Card';
 import Button from '../../components/common/Button';
 import { teaProducts } from '../../data/teaProducts';
+import { specWithBox } from '../../utils/productSpec';
 import { useSupplierStore } from '../../stores/supplierStore';
 import type { SupplierItem, SupplierType, TeaProduct } from '../../types';
 
@@ -317,7 +318,7 @@ function PurchaseQuoteConfigurator({ partners, selectedId, onSelect }: {
                       <td><ProductThumb p={p} /></td>
                       <td>
                         <div className="cell-emph" style={{ maxWidth: 200, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>{p.name}</div>
-                        <div style={{ fontSize: 'var(--text-xs)', color: 'var(--color-neutral-400)' }}>{p.spec}</div>
+                        <div style={{ fontSize: 'var(--text-xs)', color: 'var(--color-neutral-400)' }}>{specWithBox(p)}</div>
                       </td>
                       <td style={{ fontSize: 'var(--text-sm)' }}>{p.brand}</td>
                       <td className="mono">{formatMoney(p.marketPrice)}</td>

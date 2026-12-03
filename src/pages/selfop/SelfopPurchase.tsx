@@ -16,7 +16,7 @@ const pill = (text: string, bg: string, color: string) => (
   <span style={{ padding: '2px 8px', borderRadius: 'var(--radius-full)', fontSize: 'var(--text-xs)', fontWeight: 500, background: bg, color, whiteSpace: 'nowrap' }}>{text}</span>
 );
 
-/** 自营工作台 · 采购：以销定采采购单跟踪 + 发起补货申请 */
+/** 自营工作台 · 采购：以销定采采购单跟踪 + 发起备货采购 */
 export default function SelfopPurchase() {
   const orders = useOrderFlowStore((s) => s.orders);
   const docs = usePurchaseStore((s) => s.docs);
@@ -38,13 +38,13 @@ export default function SelfopPurchase() {
     if (!(Number(qty) > 0)) { setNotice('请填写数量'); return; }
     const wh = warehouses.find((w) => w.id === whId);
     usePurchaseStore.getState().createApplication({
-      source: 'selfop', applicant: '自营运营',
+      source: 'selfop', kind: 'stock', applicant: '自营运营',
       items: [{
         productId, productName: teaProducts.find((p) => p.id === productId)?.name ?? productId,
         spec: teaProducts.find((p) => p.id === productId)?.spec, qty: Number(qty),
         destination, warehouseId: wh?.id, warehouseName: wh?.name,
       }],
-      remark: '自营工作台发起补货申请',
+      remark: '自营工作台发起备货采购',
     });
     setApplyOpen(false); setNotice('');
   };
@@ -54,8 +54,8 @@ export default function SelfopPurchase() {
       <PageHead
         eyebrow="采购"
         title="以销定采采购单"
-        desc={<>自营供应方案提交后生成的采购单（共 {poList.length} 张）：供货方确认 → 登记发货 → 入仓 / 直发；到货后回订单「出库发货」。也可以主动发起补货申请。</>}
-        actions={<Button onClick={() => { setApplyOpen(true); setNotice(''); setWhId(warehouses.find((w) => w.category !== 'partner')?.id ?? ''); }}>发起补货申请</Button>}
+        desc={<>自营供应方案提交后生成的以销定采采购单（共 {poList.length} 张）：供货方确认 → 登记发货 → 入仓 / 直发；到货后回订单「出库发货」。也可以主动发起备货采购。</>}
+        actions={<Button onClick={() => { setApplyOpen(true); setNotice(''); setWhId(warehouses.find((w) => w.category !== 'partner')?.id ?? ''); }}>发起备货采购</Button>}
       />
 
       <div className="pk-panel" style={{ padding: 0 }}>
@@ -90,7 +90,7 @@ export default function SelfopPurchase() {
       {applyOpen && (
         <div className="category-dialog-overlay" onClick={() => setApplyOpen(false)}>
           <div className="category-dialog" onClick={(e) => e.stopPropagation()} style={{ width: 520 }}>
-            <div style={{ fontSize: 'var(--text-lg)', fontWeight: 600, marginBottom: 'var(--space-3)' }}>发起补货申请</div>
+            <div style={{ fontSize: 'var(--text-lg)', fontWeight: 600, marginBottom: 'var(--space-3)' }}>发起备货采购</div>
             <div style={{ marginBottom: 'var(--space-2)' }}>
               <label className="drawer-label">商品</label>
               <select className="filter-select" style={{ width: '100%' }} value={productId} onChange={(e) => setProductId(e.target.value)}>
@@ -114,7 +114,7 @@ export default function SelfopPurchase() {
                 {warehouses.filter((w) => destination === 'own_warehouse' ? w.category !== 'partner' : w.category === 'partner' && (w.acceptsConsignment ?? true)).map((w) => <option key={w.id} value={w.id}>{w.name}</option>)}
               </select>
             </div>
-            <div style={{ fontSize: 'var(--text-xs)', color: 'var(--color-neutral-400)', marginBottom: 'var(--space-3)' }}>提交后生成采购申请（PR-），由采购员在「采购管理 → 采购申请」生成采购单。</div>
+            <div style={{ fontSize: 'var(--text-xs)', color: 'var(--color-neutral-400)', marginBottom: 'var(--space-3)' }}>提交后生成采购申请（CGSQ-），由采购员在「采购管理 → 采购申请」生成采购单。</div>
             {notice && <div style={{ padding: '8px 12px', background: '#FDECEA', color: '#C13A54', borderRadius: 'var(--radius-md)', fontSize: 'var(--text-sm)', marginBottom: 'var(--space-2)' }}>{notice}</div>}
             <div style={{ display: 'flex', justifyContent: 'flex-end', gap: 'var(--space-3)' }}>
               <Button variant="ghost" onClick={() => setApplyOpen(false)}>取消</Button>

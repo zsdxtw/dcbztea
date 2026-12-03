@@ -1,7 +1,7 @@
 /**
  * 仓储 · 库存总览（《采购与仓储重塑设计方案》8.7）
  * 指标：平台可用（自有仓 + 寄售）、预留、在途、不可用、库存金额；待办：待收货 / 待出库 / 预警。
- * 各仓卡片 + 预警列表（转采购申请）。
+ * 各仓卡片 + 预警列表（预警商品由库存预警页自动生成采购申请）。
  */
 import { useMemo } from 'react';
 import { useNavigate } from 'react-router-dom';
@@ -31,30 +31,13 @@ export default function InventoryOverview() {
     .map((s) => ({ doc: d, shipment: s }))), [docs]);
   /** 待出库：待处理销售出库单 */
   const pendingOutbounds = inv.outbounds.filter((o) => o.status === 'pending');
-  /** 预警：按规则页安全库存计算 */
-  const safetyStock = useMemo(() => {
-    try {
-      const raw = localStorage.getItem('tea_inventory_safety');
-      if (raw) return JSON.parse(raw) as Record<string, number>;
-    } catch { /* ignore */ }
-    return {} as Record<string, number>;
-  }, []);
+  /** 预警：按「库存规则」中的安全库存计算 */
+  const safetyStock = useInventoryStore((s) => s.safetyStock);
+  const expiryDays = useInventoryStore((s) => s.expiryDays);
   const safetyOf = (productId: string) => safetyStock[productId] ?? 50;
   const warnings = inv.lowStockRows(safetyOf);
-  /** 演示：临期预警（按库存规则设置的预警天数） */
-  const expiryDays = Number(localStorage.getItem('tea_inventory_expiry_days') ?? 90) || 90;
+  /** 临期预警（按库存规则设置的预警天数） */
   const expiring = inv.expiringBatches(expiryDays);
-
-  const createApplication = (r: { productId: string; productName: string; suggest: number }) => {
-    const wh = inv.defaultInboundWarehouse();
-    usePurchaseStore.getState().createApplication({
-      source: 'warning',
-      items: [{ productId: r.productId, productName: r.productName, qty: r.suggest, destination: 'own_warehouse', warehouseId: wh?.id, warehouseName: wh?.name }],
-      applicant: '仓管',
-      remark: `库存预警：可用 ${inv.platformAvailableOf(r.productId)}，安全库存 ${safetyOf(r.productId)}`,
-    });
-    navigate('/purchase/purchase-demand');
-  };
 
   const card = (label: string, value: string, sub?: string, color?: string) => (
     <div style={{ flex: 1, minWidth: 170, padding: 'var(--space-4)', background: '#fff', border: '1px solid var(--color-neutral-100)', borderRadius: 'var(--radius-lg)' }}>
@@ -113,16 +96,18 @@ export default function InventoryOverview() {
 
         <Card title={`库存预警（${warnings.length}）`} style={{ marginBottom: 'var(--space-4)' }}>
           <Table
-            headers={['商品', '平台可用', '安全库存', '建议补货量', '操作']}
+            headers={['商品', '平台可用', '安全库存', '建议补货量']}
             rows={warnings.map((r) => [
               <span key="p" className="cell-emph">{r.productName}</span>,
               <span key="a" className="mono" style={{ color: '#C13A54' }}>{r.available}</span>,
               <span key="s" className="mono">{r.safety}</span>,
               <span key="g" className="mono" style={{ color: '#B26A00', fontWeight: 600 }}>{r.suggest}</span>,
-              <Button key="act" size="sm" variant="ghost" onClick={() => createApplication(r)}>转采购申请</Button>,
             ])}
           />
           {warnings.length === 0 && <div style={{ padding: 'var(--space-4)', textAlign: 'center', fontSize: 'var(--text-sm)', color: 'var(--color-neutral-400)' }}>暂无库存预警</div>}
+          <div style={{ padding: 'var(--space-2) var(--space-3)', fontSize: 'var(--text-xs)', color: 'var(--color-neutral-400)' }}>
+            预警商品由「仓储 → 库存管理 → 库存预警」自动生成采购申请，本页不再单独转申请。
+          </div>
         </Card>
 
         <Card title={`临期预警（90 天内 · ${expiring.length}）`}>
@@ -149,15 +134,3 @@ export default function InventoryOverview() {
     </>
   );
 }
-
-/** 供其他页面复用：按商品取默认安全库存 */
-export const defaultSafetyOf = (productId: string): number => {
-  try {
-    const raw = localStorage.getItem('tea_inventory_safety');
-    if (raw) {
-      const map = JSON.parse(raw) as Record<string, number>;
-      if (typeof map[productId] === 'number') return map[productId];
-    }
-  } catch { /* ignore */ }
-  return 50;
-};

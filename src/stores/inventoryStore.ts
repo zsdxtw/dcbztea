@@ -14,15 +14,35 @@ import type {
 import { independentWarehouses, getStoreWarehouses } from '../data/warehouses';
 import { supplierItems } from '../data/suppliers';
 import { teaProducts } from '../data/teaProducts';
+import { nextShipmentCode } from '../utils/orderCodes';
 
 const nowMin = () => new Date().toISOString().slice(0, 16).replace('T', ' ');
 const today = () => new Date().toISOString().slice(0, 10);
 const pad2 = (n: number) => String(n).padStart(2, '0');
 
-/** 单据编号：前缀-年月日6位-4位顺序号（按日从 0001 起，删除不回收） */
+/** 库存规则持久化键：安全库存（按商品）、临期预警天数 */
+const SAFETY_KEY = 'tea_inventory_safety';
+const EXPIRY_KEY = 'tea_inventory_expiry_days';
+/** 受限环境（沙箱 iframe / 内部预览器）访问 localStorage 会抛 SecurityError，统一兜底 */
+const readStorage = (key: string): string | null => {
+  try { return localStorage.getItem(key); } catch { return null; }
+};
+const writeStorage = (key: string, value: string): void => {
+  try { localStorage.setItem(key, value); } catch { /* 忽略不可写环境 */ }
+};
+const loadSafetyStock = (): Record<string, number> => {
+  try { const raw = readStorage(SAFETY_KEY); if (raw) return JSON.parse(raw) as Record<string, number>; } catch { /* ignore */ }
+  return {};
+};
+const loadExpiryDays = (): number => {
+  const n = Number(readStorage(EXPIRY_KEY));
+  return Number.isFinite(n) && n > 0 ? n : 90;
+};
+
+/** 单据编号：前缀-年月日6位+4位顺序号（年月日与顺序号之间不加横线；按日从 0001 起，删除不回收） */
 export function genDailyCode(prefix: string, existing: string[]): string {
   const d = new Date();
-  const p = `${prefix}-${String(d.getFullYear()).slice(2)}${pad2(d.getMonth() + 1)}${pad2(d.getDate())}-`;
+  const p = `${prefix}-${String(d.getFullYear()).slice(2)}${pad2(d.getMonth() + 1)}${pad2(d.getDate())}`;
   const max = existing.reduce((m, code) => {
     if (!code.startsWith(p)) return m;
     const n = Number(code.slice(p.length));
@@ -112,7 +132,7 @@ function seedReservations(batches: StockBatch[]): ReservationRecord[] {
   const qty = 6;
   rows[0].reserved += qty;
   return [{
-    id: 'rsv_seed_1', orderId: 'eo9', orderCode: 'SO-2610240001', customerName: '浦发银行',
+    id: 'rsv_seed_1', orderId: 'eo9', orderCode: 'XS-2610240001', customerName: '浦发银行',
     warehouseId: wh, warehouseName: '杭州总仓', productId: '1', productName: productOf('1')?.name ?? '西湖龙井',
     qty, status: 'active', createTime: '2026-11-28 10:20',
   }];
@@ -129,6 +149,13 @@ interface InventoryState {
   stocktakes: StocktakeDoc[];
   otherIos: OtherIoDoc[];
   salesShipments: SalesShipmentRecord[];
+  /** 库存规则：安全库存（按商品 ID） */
+  safetyStock: Record<string, number>;
+  /** 库存规则：临期预警天数 */
+  expiryDays: number;
+
+  /* ── 库存规则 ── */
+  saveInventoryRules: (input: { safetyStock: Record<string, number>; expiryDays: number }) => void;
 
   /* ── 仓库档案 ── */
   addWarehouse: (input: Omit<Warehouse, 'id'>) => void;
@@ -245,9 +272,16 @@ export const useInventoryStore = create<InventoryState>((set, get) => {
     stocktakes: [],
     otherIos: [],
     salesShipments: [],
+    safetyStock: loadSafetyStock(),
+    expiryDays: loadExpiryDays(),
 
     addWarehouse: (input) => set((s) => ({ warehouses: [...s.warehouses, { ...input, id: `wh_${Date.now()}` }] })),
     updateWarehouse: (id, patch) => set((s) => ({ warehouses: s.warehouses.map((w) => (w.id === id ? { ...w, ...patch } : w)) })),
+    saveInventoryRules: ({ safetyStock, expiryDays }) => {
+      writeStorage(SAFETY_KEY, JSON.stringify(safetyStock));
+      writeStorage(EXPIRY_KEY, String(expiryDays));
+      set({ safetyStock, expiryDays });
+    },
     defaultInboundWarehouse: () => get().warehouses.find((w) => w.category !== 'partner' && w.defaultInbound && w.enabled),
     defaultOutboundWarehouse: () => get().warehouses.find((w) => w.category !== 'partner' && w.defaultOutbound && w.enabled),
     ownWarehouses: () => get().warehouses.filter((w) => w.category !== 'partner'),
@@ -531,7 +565,7 @@ export const useInventoryStore = create<InventoryState>((set, get) => {
       }));
       recalcOutboundReservation(doc.orderId ?? '', id);
       get().addSalesShipment({
-        code: `${doc.orderCode ?? doc.code}FH${String(get().salesShipments.filter((x) => x.orderCode === doc.orderCode).length + 1).padStart(2, '0')}`,
+        code: nextShipmentCode(doc.orderCode ?? doc.code, get().salesShipments.map((x) => x.code)),
         orderCode: doc.orderCode ?? '', outboundCode: doc.code,
         logisticsCompany: logisticsCompany.trim(), trackingNo: trackingNo.trim(),
         items: doc.items.map((it) => ({ productId: it.productId, productName: it.productName, qty: it.qty })),
@@ -556,7 +590,7 @@ export const useInventoryStore = create<InventoryState>((set, get) => {
         if (avail < it.qty) return { ok: false, msg: `${productOf(it.productId)?.name ?? it.productId} 在调出仓可用不足（${avail}）` };
       }
       const doc: TransferDoc = {
-        id: `tr_${Date.now()}`, code: genDailyCode('DB', get().transfers.map((x) => x.code)),
+        id: `tr_${Date.now()}`, code: genDailyCode('CCDB', get().transfers.map((x) => x.code)),
         fromWarehouseId, fromWarehouseName: from.name, toWarehouseId, toWarehouseName: to.name,
         items: items.map((it) => ({ productId: it.productId, productName: productOf(it.productId)?.name ?? it.productId, qty: it.qty })),
         status: 'pending', createTime: nowMin(),
@@ -624,7 +658,7 @@ export const useInventoryStore = create<InventoryState>((set, get) => {
       const w = get().warehouses.find((x) => x.id === warehouseId);
       const rows = get().batches.filter((b) => b.warehouseId === warehouseId && b.qty > 0 && (!productIds || productIds.includes(b.productId)));
       const doc: StocktakeDoc = {
-        id: `st_${Date.now()}`, code: genDailyCode('PD', get().stocktakes.map((x) => x.code)),
+        id: `st_${Date.now()}`, code: genDailyCode('CCPD', get().stocktakes.map((x) => x.code)),
         warehouseId, warehouseName: w?.name ?? warehouseId,
         items: rows.map((b) => ({ productId: b.productId, productName: b.productName, batchNo: b.batchNo, bookQty: b.qty, actualQty: b.qty })),
         status: 'counting', createTime: nowMin(), operator,
@@ -659,7 +693,7 @@ export const useInventoryStore = create<InventoryState>((set, get) => {
     createOtherIo: ({ direction, type, warehouseId, reason, operator = '仓管', items }) => {
       const w = get().warehouses.find((x) => x.id === warehouseId);
       const doc: OtherIoDoc = {
-        id: `oi_${Date.now()}`, code: genDailyCode('QT', get().otherIos.map((x) => x.code)),
+        id: `oi_${Date.now()}`, code: genDailyCode('CCQT', get().otherIos.map((x) => x.code)),
         direction, type, warehouseId, warehouseName: w?.name ?? warehouseId,
         items: items.map((it) => ({ ...it, productName: productOf(it.productId)?.name ?? it.productId })),
         reason, status: 'pending', createTime: nowMin(), operator,

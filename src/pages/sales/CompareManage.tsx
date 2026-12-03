@@ -1,4 +1,5 @@
 import { useEffect, useMemo, useState } from 'react';
+import { specOfProduct } from '../../utils/productSpec';
 import ContentHeader from '../../components/layout/ContentHeader';
 import Card from '../../components/common/Card';
 import Table from '../../components/common/Table';
@@ -16,8 +17,8 @@ const pill = (bg: string, color: string, text: string) => (
   <span style={{ padding: '2px 8px', borderRadius: 'var(--radius-full)', fontSize: 'var(--text-xs)', fontWeight: 'var(--font-medium)', background: bg, color, whiteSpace: 'nowrap' }}>{text}</span>
 );
 
-/** 销售履约单号：子履约单取自身编号；未拆分的销售单本身即履约单，按规则展示为 LY01 */
-const fulfillmentCodeOf = (o: ExternalOrder): string => (o.parentCode ? o.code : `${o.code}LY01`);
+/** 销售履约单号：子履约单取自身编号；未拆分的销售单本身即履约单，按规则展示为 -LY01 */
+const fulfillmentCodeOf = (o: ExternalOrder): string => (o.parentCode ? o.code : `${o.code}-LY01`);
 /** 销售单编号：子履约单指向母销售单；未拆分时为自身 */
 const salesOrderCodeOf = (o: ExternalOrder): string => o.parentCode ?? o.code;
 
@@ -359,7 +360,7 @@ export default function CompareManage({ embedded = false }: { embedded?: boolean
                   {current.items.map((it, i) => (
                     <tr key={i}>
                       <td style={{ fontWeight: 'var(--font-medium)' }}>{it.productName}</td>
-                      <td>{it.spec}</td>
+                      <td>{specOfProduct(it.productId, it.spec)}</td>
                       <td className="mono">{it.quantity}</td>
                       <td className="mono">{money(it.price)}</td>
                     </tr>

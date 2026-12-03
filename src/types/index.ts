@@ -2159,7 +2159,7 @@ export type PurchasePaymentStage = 'prepaid' | 'after_receipt';
 /** 采购结算单（应付结算一级单据，明细行 = 采购单；按合作商 + 账期汇总） */
 export interface PurchaseStatement {
   id: string;
-  /** 结算单号 JSCG-YYMMDDXXXX（如 JSCG-2611250001） */
+  /** 结算单号 CGJS-YYMMDDXXXX（如 CGJS-2611250001） */
   code: string;
   supplierId: string;
   supplierName: string;
@@ -2275,7 +2275,7 @@ export interface MarketingClaim {
 }
 
 /* ═══════════════════════════════════════════════════════════
- * 采购订单实体（三单分离：SO 子单 → PO → 包裹）
+ * 采购订单实体（三单分离：XS 子单 → PO → 包裹）
  * 转派子单 1:1 自动生成直送 PO（Drop-Shipping，合作商直发客户）；
  * 自营子单经供应方案生成 0..N 张入库制 PO。
  * 包裹为物流信息唯一挂载点，三键关联 PO + 子单 + 母单。
@@ -2330,6 +2330,8 @@ export interface PurchaseDocItem {
   signedQty?: number;
   /** 累计已退数量 */
   returnedQty?: number;
+  /** 申请采购数量（以销定采：实际采购数量可能因整箱进货大于该值） */
+  requestedQty?: number;
   /** 计划去向（下单时按行设置，发货登记可沿用） */
   destination?: PurchaseShipmentDestination;
   /** 计划收货仓（入自有仓 / 寄存合作仓） */
@@ -2409,6 +2411,13 @@ export interface PurchaseDoc {
   applicationId?: string;
   /** 付款节点：先款后货 / 入库或签收后付款 */
   paymentStage?: 'prepay' | 'after_receipt';
+  /** 以销定采：多余数量去向（自有仓 / 寄存合作仓） */
+  surplusDestination?: 'own_warehouse' | 'consign';
+  /** 以销定采：多余数量收货仓 */
+  surplusWarehouseId?: string;
+  surplusWarehouseName?: string;
+  /** 以销定采：申请数量合计（实际采购量超出部分即多余数量） */
+  requestedAmount?: number;
   /** 已确认应付金额（扣除退货冲减） */
   payableAmount?: number;
   /** 处理记录 */
@@ -2528,6 +2537,11 @@ export interface PurchaseApplication {
   id: string;
   code: string;
   source: PurchaseApplicationSource;
+  /** 采购类型：备货采购（手工 / 库存预警 / 自营补货）/ 以销定采（自营订单缺口） */
+  kind: 'stock' | 'sales';
+  /** 以销定采关联的销售履约单 */
+  orderId?: string;
+  orderCode?: string;
   items: PurchaseApplicationItem[];
   expectedDate?: string;
   applicant: string;

@@ -52,7 +52,7 @@ export default function PurchaseReturn() {
       <ContentHeader title="采购退货" breadcrumbs={['采购', '采购管理', '采购退货']} actions={<Button onClick={openCreate}>新建退货单</Button>} />
       <div className="content-body">
         <div style={{ marginBottom: 'var(--space-4)', fontSize: 'var(--text-sm)', color: 'var(--color-neutral-500)', padding: 'var(--space-3) var(--space-4)', background: 'var(--color-module-current-lightest)', borderRadius: 'var(--radius-md)', lineHeight: 1.7 }}>
-          采购退货单 <span className="mono">CT-</span> 冲减应付：没进结算单的直接减应付；在未办结结算单里的自动冲减；已办结的标记退款待处理。
+          采购退货单 <span className="mono">CGTH-</span> 冲减应付：没进结算单的直接减应付；在未办结结算单里的自动冲减；已办结的标记退款待处理。
           <strong>自有仓</strong>的货走「采购退货出库」；<strong>寄售库存</strong>不用出库，合作商确认收回即减。
         </div>
         <div style={{ display: 'flex', gap: 'var(--space-2)', marginBottom: 'var(--space-3)', flexWrap: 'wrap' }}>

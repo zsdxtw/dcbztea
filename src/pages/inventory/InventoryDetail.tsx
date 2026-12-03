@@ -7,6 +7,7 @@ import ContentHeader from '../../components/layout/ContentHeader';
 import Card from '../../components/common/Card';
 import Table from '../../components/common/Table';
 import { useInventoryStore } from '../../stores/inventoryStore';
+import { specOfProduct } from '../../utils/productSpec';
 
 const money = (n: number) => `¥${Math.round(n).toLocaleString()}`;
 
@@ -46,7 +47,7 @@ export default function InventoryDetail() {
           <Table
             headers={['商品', '仓库', '批次号', '生产日期', '入库时间', '实物', '预留', '不可用', '在途', '可用', '批次成本', '库位']}
             rows={rows.map((b) => [
-              <span key="p" className="cell-emph">{b.productName}<span style={{ display: 'block', fontSize: 'var(--text-xs)', color: 'var(--color-neutral-400)' }}>{b.spec}</span></span>,
+              <span key="p" className="cell-emph">{b.productName}<span style={{ display: 'block', fontSize: 'var(--text-xs)', color: 'var(--color-neutral-400)' }}>{specOfProduct(b.productId, b.spec)}</span></span>,
               <span key="w" style={{ fontSize: 'var(--text-sm)' }}>{b.warehouseName}</span>,
               <span key="b" className="mono" style={{ fontSize: 'var(--text-xs)' }}>{b.batchNo}</span>,
               <span key="pd" className="mono" style={{ fontSize: 'var(--text-sm)' }}>{b.productionDate ?? '—'}</span>,

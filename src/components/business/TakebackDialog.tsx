@@ -1,4 +1,5 @@
 import { useEffect, useState } from 'react';
+import { specOfProduct } from '../../utils/productSpec';
 import Button from '../common/Button';
 import { useOrderFlowStore } from '../../stores/orderFlowStore';
 import type { ExternalOrder } from '../../types';
@@ -56,7 +57,7 @@ export default function TakebackDialog({ order, onClose, onDone }: {
             {order.items.map((it) => (
               <tr key={it.productName}>
                 <td style={{ fontWeight: 'var(--font-medium)' }}>{it.productName}</td>
-                <td>{it.spec}</td>
+                <td>{specOfProduct(it.productId, it.spec)}</td>
                 <td className="mono">{it.quantity}</td>
                 <td>
                   <input

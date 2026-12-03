@@ -1,6 +1,7 @@
-import { useEffect, useState } from 'react';
+import { useEffect, useMemo, useState } from 'react';
 import { useLocation, useNavigate } from 'react-router-dom';
 import { useAppStore } from '../../stores/appStore';
+import { useInventoryStore } from '../../stores/inventoryStore';
 import { MODULE_CONFIGS, moduleMenuPath, resolveMenuByPath } from '../../data/modules';
 import clsx from 'clsx';
 import type { MenuItem } from '../../types';
@@ -32,6 +33,14 @@ export default function Sidebar() {
 
   const config = MODULE_CONFIGS[currentModule];
   const menus = config?.menus ?? [];
+
+  /* 库存预警数量：低于安全库存的商品数，显示在「库存管理 → 库存预警」菜单后 */
+  const batches = useInventoryStore((s) => s.batches);
+  const safetyStock = useInventoryStore((s) => s.safetyStock);
+  const alertCount = useMemo(
+    () => useInventoryStore.getState().lowStockRows((pid) => safetyStock[pid] ?? 50).length,
+    [batches, safetyStock],
+  );
 
   // 展开的菜单组
   const [expandedKeys, setExpandedKeys] = useState<Set<string>>(new Set());
@@ -96,6 +105,17 @@ export default function Sidebar() {
                     >
                       <span className="sidebar-nav-child-dot" />
                       <span className="sidebar-nav-child-text">{child.label}</span>
+                      {child.key === 'inventory-alert' && alertCount > 0 && (
+                        <span
+                          title={`库存预警 ${alertCount} 个商品`}
+                          style={{
+                            marginLeft: 'auto', minWidth: 18, height: 18, padding: '0 5px', borderRadius: 999,
+                            display: 'inline-flex', alignItems: 'center', justifyContent: 'center', flexShrink: 0,
+                            fontSize: 11, fontWeight: 600, lineHeight: 1,
+                            background: 'var(--color-semantic-error)', color: '#fff',
+                          }}
+                        >{alertCount}</span>
+                      )}
                     </div>
                   ))}
                 </div>

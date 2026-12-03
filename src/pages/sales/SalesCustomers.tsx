@@ -672,6 +672,7 @@ export default function SalesCustomers() {
                 headers={[
                   ...(deleteMode ? ['选择'] : ['序号']),
                   '客户',
+                  '等级',
                   ...(activeTab === 'direct' ? ['销售路径'] : []),
                   '所在地区',
                   '联系人 / 电话',
@@ -692,11 +693,9 @@ export default function SalesCustomers() {
                     deleteMode ? <input key="chk" type="checkbox" checked={selectedForDelete.has(c.id)} onChange={() => toggleSelect(c.id)} /> : <span key="idx" className="mono">{(page - 1) * pageSize + idx + 1}</span>,
                     <span key="cu" style={{ display: 'block' }}>
                       <span className="cell-emph" style={{ display: 'block' }}>{c.shortName || c.name}</span>
-                      <span style={{ display: 'inline-flex', alignItems: 'center', gap: 6, marginTop: 2 }}>
-                        <span className="mono" style={{ fontSize: 'var(--text-xs)', color: 'var(--color-neutral-400)' }}>{c.customerCode || '—'}</span>
-                        {levelTag(c.level)}
-                      </span>
+                      <span className="mono" style={{ display: 'block', marginTop: 2, fontSize: 'var(--text-xs)', color: 'var(--color-neutral-400)' }}>{c.customerCode || '—'}</span>
                     </span>,
+                    <span key="lv">{levelTag(c.level)}</span>,
                   ];
                   if (activeTab === 'direct') {
                     cells.push(<span key="via">{viaPlatformTag(c.viaPlatform ?? false)}</span>);

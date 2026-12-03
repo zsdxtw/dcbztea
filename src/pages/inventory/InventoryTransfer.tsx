@@ -52,7 +52,7 @@ export default function InventoryTransfer() {
       <ContentHeader title="库存调拨" breadcrumbs={['仓储', '库内作业', '库存调拨']} />
       <div className="content-body">
         <div style={{ marginBottom: 'var(--space-4)', fontSize: 'var(--text-sm)', color: 'var(--color-neutral-500)', padding: 'var(--space-3) var(--space-4)', background: 'var(--color-module-current-lightest)', borderRadius: 'var(--radius-md)', lineHeight: 1.7 }}>
-          调拨单 <span className="mono">DB-</span>：待调出 → 在途 → 收货确认。从合作仓调出时只能调该仓的<strong>寄售可用量</strong>；调出仓确认后记在途，调入仓收货后增加库存。
+          调拨单 <span className="mono">CCDB-</span>：待调出 → 在途 → 收货确认。从合作仓调出时只能调该仓的<strong>寄售可用量</strong>；调出仓确认后记在途，调入仓收货后增加库存。
         </div>
         <div style={{ display: 'flex', gap: 'var(--space-2)', marginBottom: 'var(--space-3)', flexWrap: 'wrap' }}>
           {([['pending', '待调出'], ['in_transit', '在途'], ['done', '已完成']] as const).map(([k, label]) => (

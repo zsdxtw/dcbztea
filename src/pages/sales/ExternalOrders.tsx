@@ -32,8 +32,8 @@ const pill = (bg: string, color: string, text: string) => (
 /** 状态键（分发状态直接使用，无归并） */
 const mergedStatus = (s: string) => s;
 
-/** 销售履约单号：子履约单取自身编号；未拆分的销售单本身即履约单，按规则展示为 LY01 */
-const fulfillmentCodeOf = (o: ExternalOrder): string => (o.parentCode ? o.code : `${o.code}LY01`);
+/** 销售履约单号：子履约单取自身编号；未拆分的销售单本身即履约单，按规则展示为 -LY01 */
+const fulfillmentCodeOf = (o: ExternalOrder): string => (o.parentCode ? o.code : `${o.code}-LY01`);
 /** 销售单订单号（履约单上层订单编号）：子履约单指向母销售单；未拆分时为自身 */
 const salesOrderCodeOf = (o: ExternalOrder): string => o.parentCode ?? o.code;
 
@@ -477,7 +477,7 @@ export default function ExternalOrders() {
       <DetailDrawer
         open={!!current}
         onClose={() => setSelectedId(null)}
-        badge="SO"
+        badge="XS"
         title={current ? (current.parentCode ?? current.code) : ''}
         statusTag={(() => {
           if (!current) return null;

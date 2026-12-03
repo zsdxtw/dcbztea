@@ -10,26 +10,20 @@ import Button from '../../components/common/Button';
 import { useInventoryStore } from '../../stores/inventoryStore';
 import { teaProducts } from '../../data/teaProducts';
 
-const KEY = 'tea_inventory_safety';
-const EXP_KEY = 'tea_inventory_expiry_days';
-
-const load = (): Record<string, number> => {
-  try { const raw = localStorage.getItem(KEY); if (raw) return JSON.parse(raw); } catch { /* ignore */ }
-  return {};
-};
-
 export default function InventoryAlertSettings() {
   const batches = useInventoryStore((s) => s.batches);
-  const [safety, setSafety] = useState<Record<string, number>>(load);
-  const [expiryDays, setExpiryDays] = useState<number>(() => Number(localStorage.getItem(EXP_KEY) ?? 90));
+  const savedSafety = useInventoryStore((s) => s.safetyStock);
+  const savedExpiryDays = useInventoryStore((s) => s.expiryDays);
+  const saveRules = useInventoryStore((s) => s.saveInventoryRules);
+  const [safety, setSafety] = useState<Record<string, number>>(savedSafety);
+  const [expiryDays, setExpiryDays] = useState<number>(savedExpiryDays);
   const [notice, setNotice] = useState('');
 
   const products = useMemo(() => teaProducts.map((p) => ({ id: p.id, name: p.name, available: useInventoryStore.getState().platformAvailableOf(p.id) })), [batches]);
 
   const save = () => {
-    localStorage.setItem(KEY, JSON.stringify(safety));
-    localStorage.setItem(EXP_KEY, String(expiryDays));
-    setNotice('库存规则已保存，库存总览的预警和建议补货量已按新规则计算');
+    saveRules({ safetyStock: safety, expiryDays });
+    setNotice('库存规则已保存，库存预警的预警数量与建议补货量已按新规则计算');
     setTimeout(() => setNotice(''), 3000);
   };
 

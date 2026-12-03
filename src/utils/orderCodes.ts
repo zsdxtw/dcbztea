@@ -1,13 +1,13 @@
 /**
  * 销售单编号体系（全局统一，见项目规则「销售单编号规则」）
  *
- * 销售单（母单）：SO- + 年月日 YYMMDD（6 位）+ 4 位序号（0001 起，同日递增）
- *   例：SO-2611150001
- * 销售履约单：销售单编号 + LY + 2 位序号（01 起，一个销售单下依次递增）
- *   例：SO-2611150001LY01
- * 销售发货单：销售单编号 + FH + 2 位序号（01 起，该销售单下所有履约单的全部发货单
+ * 销售单（母单）：XS- + 年月日 YYMMDD（6 位）+ 4 位序号（0001 起，同日递增）
+ *   例：XS-2611150001
+ * 销售履约单：销售单编号 + -LY + 2 位序号（01 起，一个销售单下依次递增）
+ *   例：XS-2611150001-LY01
+ * 销售发货单：销售单编号 + -FH + 2 位序号（01 起，该销售单下所有履约单的全部发货单
  *   按生成时间先后顺序依次编号）
- *   例：SO-2611150001FH01
+ *   例：XS-2611150001-FH01
  */
 
 const pad = (n: number, len: number) => String(n).padStart(len, '0');
@@ -16,8 +16,8 @@ const pad = (n: number, len: number) => String(n).padStart(len, '0');
 export const soDateKey = (d = new Date()): string =>
   `${String(d.getUTCFullYear()).slice(2)}${pad(d.getUTCMonth() + 1, 2)}${pad(d.getUTCDate(), 2)}`;
 
-/** 由任意订单/发货单编号取母销售单编号（SO-2611150001LY01 / …FH02 → SO-2611150001） */
-export const soRootOf = (code: string): string => code.replace(/(?:LY|FH)\d{2,}$/, '');
+/** 由任意订单/发货单编号取母销售单编号（XS-2611150001-LY01 / …-FH02 → XS-2611150001；兼容旧版无横线） */
+export const soRootOf = (code: string): string => code.replace(/-?(?:LY|FH)\d{2,}$/, '');
 
 /** 从编号中解析出 4 位序号（非母销售单格式返回 0） */
 const seqOf = (code: string, prefix: string): number => {
@@ -26,29 +26,29 @@ const seqOf = (code: string, prefix: string): number => {
   return Number.isFinite(n) ? n : 0;
 };
 
-/** 生成销售单编号：SO- + YYMMDD + 4 位序号（同日已有编号最大值 + 1） */
+/** 生成销售单编号：XS- + YYMMDD + 4 位序号（同日已有编号最大值 + 1） */
 export const genSalesOrderCode = (existingMotherCodes: string[], date = new Date()): string => {
   const dateKey = soDateKey(date);
-  const prefix = `SO-${dateKey}`;
+  const prefix = `XS-${dateKey}`;
   const max = existingMotherCodes.reduce((m, c) => Math.max(m, seqOf(c, prefix)), 0);
   return `${prefix}${pad(max + 1, 4)}`;
 };
 
-/** 生成销售履约单编号：销售单编号 + LY + 2 位序号（该销售单下已有履约单最大值 + 1） */
+/** 生成销售履约单编号：销售单编号 + -LY + 2 位序号（该销售单下已有履约单最大值 + 1） */
 export const genFulfillmentCode = (soCode: string, existingChildCodes: string[]): string => {
-  const prefix = `${soCode}LY`;
+  const prefix = `${soCode}-LY`;
   const max = existingChildCodes.reduce((m, c) => Math.max(m, seqOf(c, prefix)), 0);
   return `${prefix}${pad(max + 1, 2)}`;
 };
 
 /**
- * 生成销售发货单编号：销售单编号 + FH + 2 位序号
+ * 生成销售发货单编号：销售单编号 + -FH + 2 位序号
  * @param soCode 母销售单编号
  * @param existingShipmentNos 该销售单下所有履约单的全部发货单编号（跨履约单）
  */
 export const genShipmentCode = (soCode: string, existingShipmentNos: string[]): string => {
   const root = soRootOf(soCode);
-  const prefix = `${root}FH`;
+  const prefix = `${root}-FH`;
   const max = existingShipmentNos.reduce((m, c) => Math.max(m, seqOf(c, prefix)), 0);
   return `${prefix}${pad(max + 1, 2)}`;
 };
@@ -60,7 +60,7 @@ export const genShipmentCode = (soCode: string, existingShipmentNos: string[]): 
 const shipmentSeq = new Map<string, number>();
 
 const fhSeqOf = (no: string, root: string): number => {
-  const prefix = `${root}FH`;
+  const prefix = `${root}-FH`;
   return no.startsWith(prefix) ? Number(no.slice(prefix.length)) || 0 : 0;
 };
 
@@ -77,7 +77,7 @@ export const nextShipmentCode = (soCode: string, knownNos: string[] = []): strin
   for (const no of knownNos) max = Math.max(max, fhSeqOf(no, root));
   const next = max + 1;
   shipmentSeq.set(root, next);
-  return `${root}FH${pad(next, 2)}`;
+  return `${root}-FH${pad(next, 2)}`;
 };
 
 /**

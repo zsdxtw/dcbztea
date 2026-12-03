@@ -1,5 +1,6 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { useCustomerStore } from '../../stores/customerStore';
+import { specWithBox } from '../../utils/productSpec';
 import ContentHeader from '../../components/layout/ContentHeader';
 import Card from '../../components/common/Card';
 import Button from '../../components/common/Button';
@@ -503,7 +504,7 @@ function QuoteConfigurator({ customers, allowPlatformQuotes, selectedId, onSelec
                       </td>
                       <td>
                         <div className="cell-emph" style={{ maxWidth: 180, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>{p.name}</div>
-                        <div style={{ fontSize: 'var(--text-xs)', color: 'var(--color-neutral-400)' }}>{p.spec}</div>
+                        <div style={{ fontSize: 'var(--text-xs)', color: 'var(--color-neutral-400)' }}>{specWithBox(p)}</div>
                       </td>
                       <td style={{ fontSize: 'var(--text-sm)' }}>{p.brand}</td>
                       <td style={{ fontSize: 'var(--text-xs)', color: 'var(--color-neutral-600)', whiteSpace: 'nowrap' }}>{productStatusText(p)}</td>

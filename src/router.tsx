@@ -32,7 +32,6 @@ import OrderEntry from './pages/sales/OrderEntry';
 import SalesOrderProcessing from './pages/sales/SalesOrderProcessing';
 import SalesFulfillment from './pages/sales/SalesFulfillment';
 import SalesSettlement from './pages/sales/SalesSettlement';
-import CompareManage from './pages/sales/CompareManage';
 import SalesPricing from './pages/sales/SalesPricing';
 import SalesReconciliation from './pages/sales/SalesReconciliation';
 import PurchaseOrderSettlement from './pages/purchase/PurchaseOrderSettlement';
@@ -51,6 +50,7 @@ import InventoryTransfer from './pages/inventory/InventoryTransfer';
 import InventoryCheck from './pages/inventory/InventoryCheck';
 import InventoryIORecord from './pages/inventory/InventoryIORecord';
 import InventoryDetail from './pages/inventory/InventoryDetail';
+import InventoryAlert from './pages/inventory/InventoryAlert';
 import InventoryReservation from './pages/inventory/InventoryReservation';
 import InventoryAlertSettings from './pages/inventory/InventoryAlertSettings';
 import InventorySettings from './pages/inventory/InventorySettings';
@@ -190,7 +190,7 @@ export const router = createBrowserRouter([
       { path: 'sales/sales-order-processing', element: <SalesOrderProcessing /> },
       { path: 'sales/order-processing', element: <SalesOrderProcessing /> },
       { path: 'sales/order-distribute', element: <ExternalOrders /> },
-      { path: 'sales/compare-manage', element: <CompareManage /> },
+      { path: 'sales/compare-manage', element: <Navigate to="/sales/order-distribute" replace /> },
       { path: 'sales/order-shipping', element: <Navigate to="/selfop/orders" replace /> },
       { path: 'sales/sales-fulfillment', element: <SalesFulfillment /> },
       { path: 'sales/sales-settlement', element: <SalesSettlement /> },
@@ -210,6 +210,7 @@ export const router = createBrowserRouter([
       { path: 'inventory', element: <InventoryOverview /> },
       { path: 'inventory/inventory-overview', element: <InventoryOverview /> },
       { path: 'inventory/inventory-detail', element: <InventoryDetail /> },
+      { path: 'inventory/inventory-alert', element: <InventoryAlert /> },
       { path: 'inventory/inventory-reservation', element: <InventoryReservation /> },
       { path: 'inventory/inventory-purchase-receipt', element: <InventoryPurchaseInbound /> },
       { path: 'inventory/inventory-purchase-inbound', element: <Navigate to="/inventory/inventory-purchase-receipt" replace /> },

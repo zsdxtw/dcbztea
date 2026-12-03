@@ -1,4 +1,5 @@
 import { useEffect, useMemo, useState } from 'react';
+import { specOfProduct } from '../../utils/productSpec';
 import ContentHeader from '../../components/layout/ContentHeader';
 import Card from '../../components/common/Card';
 import Table from '../../components/common/Table';
@@ -301,7 +302,7 @@ export default function SalesOrderProcessing() {
       <DetailDrawer
         open={!!detailOrder}
         onClose={() => { setDetailId(null); setEditForm(null); setEditError(''); }}
-        badge="SO"
+        badge="XS"
         title={detailOrder?.code ?? ''}
         subtitle={detailOrder ? `${platformLabelOf(detailOrder)} · ${detailOrder.customerName}（${detailOrder.customerType}） · ${detailOrder.receiver}` : ''}
         footer={detailOrder && (editForm ? (
@@ -412,7 +413,7 @@ export default function SalesOrderProcessing() {
                   {editForm.items.map((it, i) => (
                     <tr key={`${it.productId}-${i}`}>
                       <td style={{ fontWeight: 'var(--font-medium)' }}>{it.productName}</td>
-                      <td>{it.spec}</td>
+                      <td>{specOfProduct(it.productId, it.spec)}</td>
                       <td><input className="filter-input mono" type="number" min={1} style={{ width: 72 }} value={it.quantity}
                         onChange={(e) => setEditForm((f) => (f ? { ...f, items: f.items.map((x, j) => (j === i ? { ...x, quantity: Number(e.target.value) || 0 } : x)) } : f))} /></td>
                       <td><input className="filter-input mono" type="number" min={0} style={{ width: 92 }} value={it.price}

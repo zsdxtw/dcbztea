@@ -4,6 +4,7 @@
  * 支持部分商品 / 部分数量退货（校验剩余可退数量），提交后按履约主体自动推送至合作商工作台或自营工作台。
  */
 import { useEffect, useMemo, useState } from 'react';
+import { specOfProduct } from '../../utils/productSpec';
 import Button from '../common/Button';
 import { useOrderFlowStore } from '../../stores/orderFlowStore';
 import { useReturnStore } from '../../stores/returnStore';
@@ -277,7 +278,7 @@ export default function SalesReturnCreateDialog({ open, onClose, onCreated, init
                     return (
                       <tr key={idx}>
                         <td style={{ fontWeight: 'var(--font-medium)' }}>{it.productName}</td>
-                        <td>{it.spec}</td>
+                        <td>{specOfProduct(it.productId, it.spec)}</td>
                         <td className="mono" style={{ textAlign: 'right' }}>{money(it.price)}</td>
                         <td className="mono" style={{ textAlign: 'right' }}>{it.quantity}</td>
                         <td className="mono" style={{ textAlign: 'right', color: returned > 0 ? '#E65100' : 'var(--color-neutral-400)' }}>{returned}</td>

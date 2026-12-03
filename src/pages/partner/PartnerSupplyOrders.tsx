@@ -56,12 +56,17 @@ export default function PartnerSupplyOrders() {
     setShipping(d);
     const first = d.items[0];
     setDestination((first?.destination as PurchaseShipmentDestination) ?? 'own_warehouse');
-    setWarehouseId(first?.warehouseId ?? warehouses.find((w) => w.supplierId === supplierId)?.id ?? '');
+    /* 采购单未指定寄存仓时留空，由合作商在发货时选择自己名下的合作仓 */
+    setWarehouseId(first?.warehouseId ?? '');
     setQtys(Object.fromEntries(d.items.map((it) => [it.productId, String(Math.max(0, it.quantity - it.shippedQty))])));
     setCompany('顺丰速运'); setTracking(''); setNotice('');
   };
   const submitShip = () => {
     if (!shipping) return;
+    if (destination !== 'customer' && !warehouseId) {
+      setNotice(destination === 'consign' ? '请选择寄存的本合作商仓库' : '请选择收货仓');
+      return;
+    }
     const r = usePurchaseStore.getState().registerShipmentByDoc(shipping.id, {
       destination,
       warehouseId: destination === 'customer' ? undefined : warehouseId,
@@ -164,6 +169,18 @@ export default function PartnerSupplyOrders() {
         <div className="category-dialog-overlay" onClick={() => setShipping(null)}>
           <div className="category-dialog" onClick={(e) => e.stopPropagation()} style={{ width: 720 }}>
             <div style={{ fontSize: 18, fontWeight: 600, marginBottom: 12 }}>登记发货 · {shipping.code}</div>
+            {shipping.type === 'sales' && (() => {
+              const requested = shipping.requestedAmount ?? shipping.items.reduce((s, i) => s + (i.requestedQty ?? i.quantity), 0);
+              const actual = shipping.items.reduce((s, i) => s + i.quantity, 0);
+              const surplus = Math.max(0, actual - requested);
+              return (
+                <div style={{ fontSize: 12, color: '#8A6A12', background: '#FBF3E2', padding: '8px 12px', borderRadius: 8, marginBottom: 12, lineHeight: 1.7 }}>
+                  以销定采：发货方式为 <strong>{shipping.deliveryMode === 'direct' ? '直发客户' : '先入仓再发货'}</strong>。
+                  申请数量 <strong>{requested}</strong>，采购数量 <strong>{actual}</strong>
+                  {surplus > 0 && <>，多余 <strong>{surplus}</strong> 件请单独发往 <strong>{shipping.surplusWarehouseName ?? '（未指定）'}</strong></>}。
+                </div>
+              );
+            })()}
             <div style={{ display: 'flex', gap: 12, marginBottom: 12, flexWrap: 'wrap' }}>
               <div>
                 <label className="drawer-label">去向</label>
@@ -177,7 +194,7 @@ export default function PartnerSupplyOrders() {
                 <div>
                   <label className="drawer-label">收货仓</label>
                   <select className="filter-select" style={{ minWidth: 200 }} value={warehouseId} onChange={(e) => setWarehouseId(e.target.value)}>
-                    <option value="">请选择</option>
+                    <option value="">{destination === 'consign' ? '请选择本合作商仓库' : '请选择收货仓'}</option>
                     {warehouses.filter((w) => destination === 'own_warehouse' ? w.category !== 'partner' : w.supplierId === supplierId && w.category === 'partner').map((w) => <option key={w.id} value={w.id}>{w.name}</option>)}
                   </select>
                 </div>

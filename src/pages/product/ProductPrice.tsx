@@ -6,6 +6,7 @@ import Button from '../../components/common/Button';
 import Tag from '../../components/common/Tag';
 import DetailDrawer, { DrawerSection, InfoGrid, InfoItem, EditRow, EditField } from '../../components/common/DetailDrawer';
 import { TeaCategory } from '../../types';
+import { specWithBox } from '../../utils/productSpec';
 import type { TeaProduct } from '../../types';
 import { usePriceStore, getPurchaseRange, getSalesQuotationRange } from '../../stores/priceStore';
 
@@ -183,7 +184,7 @@ export default function ProductPrice() {
                 >{p.name}</span>,
                 <span>{p.brand}</span>,
                 teaCat ? <Tag category={teaCat} /> : <span>{p.category.split('-')[0]}</span>,
-                <span style={{ fontSize: 'var(--text-xs)', color: 'var(--color-neutral-500)' }}>{p.spec}</span>,
+                <span style={{ fontSize: 'var(--text-xs)', color: 'var(--color-neutral-500)' }}>{specWithBox(p)}</span>,
                 <span className="mono" style={{ fontWeight: 'var(--font-semibold)', color: 'var(--color-module-current-base)' }}>¥{p.marketPrice}</span>,
                 <span className="mono" style={{ color: 'var(--color-neutral-600)' }}>{p.tmallPrice ? `¥${p.tmallPrice}` : '—'}</span>,
                 <span className="mono" style={{ color: 'var(--color-neutral-600)' }}>{p.jdPrice ? `¥${p.jdPrice}` : '—'}</span>,
@@ -203,7 +204,7 @@ export default function ProductPrice() {
           onClose={closeDetail}
           badge="PR"
           title={selected.name}
-          subtitle={`${selected.brand} · ${selected.spec} · 编号 ${selected.code}`}
+          subtitle={`${selected.brand} · ${specWithBox(selected)} · 编号 ${selected.code}`}
           statusTag={(() => {
             const cat = nameToTeaCategory(selected.category.split('-')[0]);
             return cat ? <Tag category={cat} /> : <span style={{ fontSize: 'var(--text-xs)', color: 'var(--color-neutral-500)' }}>{selected.category.split('-')[0]}</span>;
@@ -220,7 +221,7 @@ export default function ProductPrice() {
               <InfoItem label="品牌">{selected.brand}</InfoItem>
               <InfoItem label="系列">{selected.series || '—'}</InfoItem>
               <InfoItem label="分类">{selected.category}</InfoItem>
-              <InfoItem label="规格">{selected.spec}</InfoItem>
+              <InfoItem label="规格">{specWithBox(selected)}</InfoItem>
               <InfoItem label="包装单位">{selected.packageUnit}</InfoItem>
             </InfoGrid>
           </DrawerSection>

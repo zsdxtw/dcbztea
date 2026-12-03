@@ -11,6 +11,7 @@ import {
   type CustomerCatalogProduct,
 } from '../../data/customer';
 import '../partner/partner.css';
+import { specWithBox } from '../../utils/productSpec';
 import './customer.css';
 
 /** 数量步进器 */
@@ -146,7 +147,7 @@ export default function CustomerProducts() {
               <div className="ck-prod-meta">
                 <span className="ck-prod-meta-item">{p.teaCategory}</span>
                 <span className="ck-prod-meta-item">{p.brand}</span>
-                <span className="ck-prod-meta-item">{p.spec}</span>
+                <span className="ck-prod-meta-item">{specWithBox(p)}</span>
               </div>
               <div className="ck-prod-price-row">
                 <span className="ck-prod-price"><small>¥</small>{priceOf(p).toLocaleString()}</span>
@@ -182,7 +183,7 @@ export default function CustomerProducts() {
         onClose={() => setDetail(null)}
         badge="CP"
         title={detail?.name ?? ''}
-        subtitle={detail ? `${detail.brand} · ${detail.teaCategory} · ${detail.spec}` : ''}
+        subtitle={detail ? `${detail.brand} · ${detail.teaCategory} · ${specWithBox(detail)}` : ''}
         hideFooter
         footer={
           detail && (
@@ -206,7 +207,7 @@ export default function CustomerProducts() {
                 <InfoItem label="品牌">{detail.brand}</InfoItem>
                 <InfoItem label="茶类">{detail.teaCategory}</InfoItem>
                 <InfoItem label="品类">{detail.category}</InfoItem>
-                <InfoItem label="规格">{detail.spec}</InfoItem>
+                <InfoItem label="规格">{specWithBox(detail)}</InfoItem>
                 <InfoItem label="保质期">{detail.shelfLife} 个月</InfoItem>
                 <InfoItem label="产地">{detail.origin}</InfoItem>
                 <InfoItem label="等级">{detail.grade}</InfoItem>

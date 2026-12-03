@@ -48,7 +48,7 @@ export default function InventoryCheck() {
       <ContentHeader title="库存盘点" breadcrumbs={['仓储', '库内作业', '库存盘点']} />
       <div className="content-body">
         <div style={{ marginBottom: 'var(--space-4)', fontSize: 'var(--text-sm)', color: 'var(--color-neutral-500)', padding: 'var(--space-3) var(--space-4)', background: 'var(--color-module-current-lightest)', borderRadius: 'var(--radius-md)', lineHeight: 1.7 }}>
-          盘点单 <span className="mono">PD-</span>：新建时记下账面数量 → 录入实盘 → 提交差异 → 审核通过。审核后生成盘盈 / 盘亏调整流水，库存变为实盘数量。只盘<strong>自有仓</strong>。
+          盘点单 <span className="mono">CCPD-</span>：新建时记下账面数量 → 录入实盘 → 提交差异 → 审核通过。审核后生成盘盈 / 盘亏调整流水，库存变为实盘数量。只盘<strong>自有仓</strong>。
         </div>
         <div style={{ display: 'flex', gap: 'var(--space-2)', marginBottom: 'var(--space-3)', flexWrap: 'wrap' }}>
           {([['counting', '盘点中'], ['pending_review', '待审核'], ['done', '已完成']] as const).map(([k, label]) => (

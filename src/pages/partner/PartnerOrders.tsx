@@ -1,4 +1,5 @@
 import { useState, useMemo, useEffect, type ReactNode } from 'react';
+import { specOfProductName } from '../../utils/productSpec';
 import Button from '../../components/common/Button';
 import DetailDrawer, { DrawerSection, InfoGrid, InfoItem } from '../../components/common/DetailDrawer';
 import {
@@ -173,7 +174,7 @@ function SignUpDialog({ state, tick, myId, myName, onClose, onDone }: {
                 <tr key={it.productName}>
                   <td><input type="checkbox" checked={sel.includes(it.productName)} onChange={() => setSel((f) => (f.includes(it.productName) ? f.filter((x) => x !== it.productName) : [...f, it.productName]))} /></td>
                   <td style={{ fontWeight: 'var(--font-medium)' }}>{it.productName}</td>
-                  <td>{it.spec}</td>
+                  <td>{specOfProductName(it.productName, it.spec)}</td>
                   <td className="mono">{it.quantity}</td>
                   <td className="mono">{money(it.price)}</td>
                   <td className="mono">{money(it.price * it.quantity)}</td>
@@ -783,7 +784,7 @@ export default function PartnerOrders() {
                   {selected.items.map((it, i) => (
                     <tr key={i}>
                       <td style={{ fontWeight: 'var(--font-medium)' }}>{it.productName}</td>
-                      <td>{it.spec}</td>
+                      <td>{specOfProductName(it.productName, it.spec)}</td>
                       <td className="mono">{it.quantity}</td>
                       <td className="mono">{money(it.price)}</td>
                       <td className="mono" style={{ fontWeight: 'var(--font-medium)' }}>{money(it.quantity * it.price)}</td>
@@ -862,7 +863,7 @@ export default function PartnerOrders() {
                 {acceptOf.items.map((it, i) => (
                   <tr key={`${it.productName}-${i}`}>
                     <td style={{ fontWeight: 'var(--font-medium)' }}>{it.productName}</td>
-                    <td>{it.spec}</td>
+                    <td>{specOfProductName(it.productName, it.spec)}</td>
                     <td className="mono">{it.quantity}</td>
                     <td className="mono">{money(it.price)}</td>
                     <td className="mono" style={{ fontWeight: 600 }}>{money(it.price * it.quantity)}</td>

@@ -274,6 +274,7 @@ export const MODULE_CONFIGS: Record<ModuleKey, ModuleConfig> = {
       ] },
       { key: 'warehouse-stock', label: '库存管理', icon: <StockIcon />, children: [
         { key: 'inventory-detail', label: '库存明细', icon: <StockIcon /> },
+        { key: 'inventory-alert', label: '库存预警', icon: <NotificationIcon /> },
         { key: 'inventory-reservation', label: '库存预留', icon: <CheckIcon /> },
         { key: 'inventory-io-record', label: '库存流水', icon: <InboundRecordIcon /> },
       ] },
@@ -307,7 +308,6 @@ export const MODULE_CONFIGS: Record<ModuleKey, ModuleConfig> = {
         { key: 'sales-order-processing', label: '销售单处理', icon: <TodoIcon /> },
         { key: 'sales-orders', label: '销售单列表', icon: <OrdersIcon /> },
         { key: 'order-distribute', label: '履约单分发', icon: <OrdersIcon /> },
-        { key: 'compare-manage', label: '比单管理', icon: <ReportMgmtIcon /> },
         { key: 'sales-fulfillment', label: '履约单履约', icon: <InboundIcon /> },
         { key: 'sales-settlement', label: '履约单结算', icon: <ReconciliationIcon /> },
       ] },

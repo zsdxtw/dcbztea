@@ -135,6 +135,17 @@ export default function TopNav() {
     setMoreOpen(false);
   };
 
+  /** 工作台入口：点击后在新标签页打开对应终端；被浏览器 / 预览器拦截时回退为当前页跳转 */
+  const openTerminal = (path: string) => {
+    setTerminalOpen(false);
+    const win = window.open(path, '_blank');
+    if (win) {
+      win.opener = null;
+      return;
+    }
+    navigate(path);
+  };
+
   const visibleTabs = TOPNAV_TABS.slice(0, visibleCount);
   const hiddenTabs = TOPNAV_TABS.slice(visibleCount);
   const activeHidden = hiddenTabs.some((t) => t.key === currentModule);
@@ -234,7 +245,7 @@ export default function TopNav() {
                 <button
                   key={t.key}
                   className="topnav-terminal-item"
-                  onClick={() => { setTerminalOpen(false); navigate(t.loginPath); }}
+                  onClick={() => openTerminal(t.loginPath)}
                   title={t.name}
                 >
                   {TERMINAL_ICONS[t.key]}

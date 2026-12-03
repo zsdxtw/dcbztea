@@ -9,6 +9,7 @@ import { useOrderFlowStore } from '../../stores/orderFlowStore';
 import { usePriceStore, effectiveCustomerQuote } from '../../stores/priceStore';
 import { calcPlatformNetPrice } from '../../data/prices';
 import { productCategoryLabels } from '../../data/productCategories';
+import { specOfProduct, specWithBox } from '../../utils/productSpec';
 import { getSalesDefaultPrice, getPersonalMinPrice } from '../../data/prices';
 import { PROVINCE_NAMES, getCityNames, getDistricts } from '../../data/regions';
 import type { ExternalOrder, ExternalOrderItem } from '../../types';
@@ -510,7 +511,7 @@ const l1OfProduct = (p: { category: string; categories?: string[] }): string =>
                     )}
                     <span style={{ flex: 1, minWidth: 0 }}>
                       <span style={{ display: 'block', fontSize: 'var(--text-sm)', fontWeight: 'var(--font-medium)', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>{p.name}</span>
-                      <span style={{ display: 'block', fontSize: 'var(--text-xs)', color: 'var(--color-neutral-400)', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>{p.brand} · {p.spec}</span>
+                      <span style={{ display: 'block', fontSize: 'var(--text-xs)', color: 'var(--color-neutral-400)', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>{p.brand} · {specWithBox(p)}</span>
                       <span className="mono" style={{ display: 'block', fontSize: 'var(--text-xs)', color: 'var(--color-module-current-base)' }}>{money(defaultPriceOf(p.id))}{added ? ' · 已添加' : ''}</span>
                     </span>
                   </button>
@@ -558,7 +559,7 @@ const l1OfProduct = (p: { category: string; categories?: string[] }): string =>
                         {warn && <div style={{ fontSize: 'var(--text-xs)', color: '#CB405D' }}>⚠ {warn}</div>}
                       </td>
                       <td style={{ overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }} title={p?.brand ?? ''}>{p?.brand ?? '—'}</td>
-                      <td style={{ fontSize: 'var(--text-sm)', color: 'var(--color-neutral-500)', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }} title={it.spec}>{it.spec}</td>
+                      <td style={{ fontSize: 'var(--text-sm)', color: 'var(--color-neutral-500)', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }} title={specOfProduct(it.productId, it.spec)}>{specOfProduct(it.productId, it.spec)}</td>
                       <td>
                         <div className="mono" style={{ fontSize: 'var(--text-sm)' }}>{p ? money(p.marketPrice) : '—'}</div>
                         <div style={{ fontSize: 'var(--text-xs)', color: 'var(--color-neutral-400)', whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis' }} title={`京东价：${p?.jdPrice ?? '—'} / 天猫价：${p?.tmallPrice ?? '—'}`}>京东 {p?.jdPrice ?? '—'} / 天猫 {p?.tmallPrice ?? '—'}</div>
@@ -571,8 +572,8 @@ const l1OfProduct = (p: { category: string; categories?: string[] }): string =>
                             : <span style={{ fontSize: 'var(--text-xs)', color: 'var(--color-neutral-400)' }}>—（未配置报价）</span>;
                         })()}
                       </td>
-                      <td><input className="filter-input mono" type="number" min={1} value={it.quantity} onChange={(e) => setItems((prev) => prev.map((x, i) => (i === idx ? { ...x, quantity: Number(e.target.value) } : x)))} style={{ width: '100%', boxSizing: 'border-box' }} /></td>
-                      <td><input className="filter-input mono" type="number" min={0} value={it.price} onChange={(e) => setItems((prev) => prev.map((x, i) => (i === idx ? { ...x, price: Number(e.target.value) } : x)))} style={{ width: '100%', boxSizing: 'border-box', borderColor: warn ? '#CB405D' : undefined }} /></td>
+                      <td><input className="filter-input mono" type="number" min={1} value={it.quantity} onChange={(e) => setItems((prev) => prev.map((x, i) => (i === idx ? { ...x, quantity: Number(e.target.value) } : x)))} style={{ width: '100%', minWidth: 0, boxSizing: 'border-box' }} /></td>
+                      <td><input className="filter-input mono" type="number" min={0} value={it.price} onChange={(e) => setItems((prev) => prev.map((x, i) => (i === idx ? { ...x, price: Number(e.target.value) } : x)))} style={{ width: '100%', minWidth: 0, boxSizing: 'border-box', borderColor: warn ? '#CB405D' : undefined }} /></td>
                       {isVia && (() => {
                         const pn = platformNetOf(it.price);
                         return (

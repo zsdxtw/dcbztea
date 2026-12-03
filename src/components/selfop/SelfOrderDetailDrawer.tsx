@@ -1,18 +1,17 @@
 import { useEffect, useMemo, useState } from 'react';
+import { specOfProduct } from '../../utils/productSpec';
 import Button from '../common/Button';
 import DetailDrawer, { DrawerSection, InfoGrid, InfoItem } from '../common/DetailDrawer';
 import { useOrderFlowStore } from '../../stores/orderFlowStore';
 import { usePurchaseStore } from '../../stores/purchaseStore';
 import { useInventoryStore } from '../../stores/inventoryStore';
-import { useSupplierStore } from '../../stores/supplierStore';
 import { EXTERNAL_CHANNEL_LABELS, platformLabelOf } from '../../data/externalOrders';
-import { resolveSupplierQuote } from '../../utils/purchasePricing';
 import { selfStageOf, STAGE_META } from './selfStage';
 import {
   FULFILLMENT_STAGE_LABELS, FULFILLMENT_STAGE_COLORS, stageOfOrder, fulfillmentTimes,
 } from '../../utils/fulfillment';
 import { PURCHASE_CONFIRM_LABELS, PURCHASE_EXEC_LABELS, PURCHASE_DOC_TYPE_LABELS } from '../../types';
-import type { PurchaseShipmentDestination, SelfShipment } from '../../types';
+import type { SelfShipment } from '../../types';
 
 const money = (n: number) => `¥${Math.round(n).toLocaleString()}`;
 const LOGISTICS = ['顺丰速运', '京东物流', '德邦物流', '中通快递', '圆通速递'];
@@ -27,9 +26,6 @@ interface PlanRow {
   ownUse: string;
   consignUse: string;
   purchaseQty: string;
-  supplierId: string;
-  destination: PurchaseShipmentDestination;
-  warehouseId: string;
   consignWarehouseId: string;
 }
 
@@ -37,7 +33,6 @@ export default function SelfOrderDetailDrawer({ orderId, onClose }: { orderId: s
   const store = useOrderFlowStore;
   const orders = useOrderFlowStore((s) => s.orders);
   const purchaseDocs = usePurchaseStore((s) => s.docs);
-  const suppliers = useSupplierStore((s) => s.suppliers);
   const invBatches = useInventoryStore((s) => s.batches);
   const current = orders.find((o) => o.id === orderId) ?? null;
   const currentPos = useMemo(() => (current ? purchaseDocs.filter((d) => d.childOrderId === current.id || d.orderId === current.id) : []), [purchaseDocs, current]);
@@ -64,20 +59,16 @@ export default function SelfOrderDetailDrawer({ orderId, onClose }: { orderId: s
   void invBatches;
   const ownWarehouses = inv.warehouses.filter((w) => w.category !== 'partner' && w.enabled);
   const consignWarehouses = inv.warehouses.filter((w) => w.category === 'partner' && w.enabled && (w.acceptsConsignment ?? true));
-  const buySuppliers = suppliers.filter((s) => s.status === 'active' && (s.types.includes('brand') || s.types.includes('supplier')));
 
   const orderOutbounds = inv.outbounds.filter((o) => o.orderId === current.id && o.status !== 'void');
 
   const openPlan = () => {
-    const ownDefault = inv.defaultOutboundWarehouse() ?? ownWarehouses[0];
     setPlanRows(current.items.map((it) => {
       const ownAvailable = inv.ownAvailableOf(it.productId);
       const ownUse = Math.min(it.quantity, ownAvailable);
       return {
         productId: it.productId, productName: it.productName, orderQty: it.quantity,
         ownUse: String(ownUse), consignUse: '0', purchaseQty: String(Math.max(0, it.quantity - ownUse)),
-        supplierId: buySuppliers[0]?.id ?? '',
-        destination: 'customer', warehouseId: ownDefault?.id ?? '',
         consignWarehouseId: consignWarehouses[0]?.id ?? '',
       };
     }));
@@ -85,22 +76,20 @@ export default function SelfOrderDetailDrawer({ orderId, onClose }: { orderId: s
   };
 
   const submitPlan = () => {
+    const ownWh = inv.defaultOutboundWarehouse() ?? ownWarehouses[0];
     for (const r of planRows) {
       const own = Number(r.ownUse) || 0;
       const consign = Number(r.consignUse) || 0;
       const purchase = Number(r.purchaseQty) || 0;
-      if (own + consign + purchase < r.orderQty) { setPlanError(`「${r.productName}」库存直发 + 采购数量不足订单数量`); return; }
-      if (own > 0 && own > inv.availableOf(r.productId, r.warehouseId)) { setPlanError(`「${r.productName}」自有仓可用不足`); return; }
+      if (own + consign + purchase < r.orderQty) { setPlanError(`「${r.productName}」库存发货 + 采购数量不足订单数量`); return; }
+      if (own > 0 && (!ownWh || own > inv.availableOf(r.productId, ownWh.id))) { setPlanError(`「${r.productName}」自有仓可用不足`); return; }
       if (consign > 0 && (!r.consignWarehouseId || consign > inv.availableOf(r.productId, r.consignWarehouseId))) { setPlanError(`「${r.productName}」合作仓寄售可用不足或未选合作仓`); return; }
-      if (purchase > 0 && !r.supplierId) { setPlanError(`请为「${r.productName}」的采购部分选择供货方`); return; }
-      if (purchase > 0 && r.destination !== 'customer' && !r.warehouseId) { setPlanError(`请为「${r.productName}」选择收货仓`); return; }
     }
     const ownLines = planRows.filter((r) => Number(r.ownUse) > 0);
-    if (ownLines.length > 0) {
-      const whId = ownLines[0].warehouseId;
+    if (ownLines.length > 0 && ownWh) {
       const r = inv.createSalesOutbound({
         orderId: current.id, orderCode: current.code, customerName: current.customerName,
-        warehouseId: whId, items: ownLines.map((x) => ({ productId: x.productId, qty: Number(x.ownUse) })),
+        warehouseId: ownWh.id, items: ownLines.map((x) => ({ productId: x.productId, qty: Number(x.ownUse) })),
         operator: '自营运营', reserve: true,
       });
       if (!r.ok) { setPlanError(r.msg); return; }
@@ -117,25 +106,20 @@ export default function SelfOrderDetailDrawer({ orderId, onClose }: { orderId: s
       });
       if (!r.ok) { setPlanError(r.msg); return; }
     }
-    // 采购部分：按供货方分组生成采购单（不同商品可选不同供货方 / 去向）
-    const groups = new Map<string, PlanRow[]>();
-    for (const r of planRows.filter((x) => Number(x.purchaseQty) > 0)) {
-      groups.set(r.supplierId, [...(groups.get(r.supplierId) ?? []), r]);
-    }
-    for (const [supplierId, rows] of groups) {
-      const supplier = suppliers.find((s) => s.id === supplierId);
-      if (!supplier) { setPlanError('供货方不存在'); return; }
-      const result = usePurchaseStore.getState().createDoc({
-        type: 'sales', supplierId, supplierName: supplier.name, order: current, paymentStage: 'after_receipt',
-        items: rows.map((r) => ({
-          productId: r.productId, quantity: Number(r.purchaseQty),
-          price: resolveSupplierQuote(supplierId, r.productId, r.productName).price,
-          destination: r.destination,
-          warehouseId: r.destination === 'customer' ? undefined : r.warehouseId,
-          warehouseName: inv.warehouses.find((w) => w.id === r.warehouseId)?.name,
+    /* 以销定采部分：只登记申请采购数量，进入采购申请待下单；实际采购数量、发货方式与多余数量去向由管理后台确认 */
+    const purchaseRows = planRows.filter((x) => Number(x.purchaseQty) > 0);
+    if (purchaseRows.length > 0) {
+      usePurchaseStore.getState().createApplication({
+        source: 'shortage', kind: 'sales',
+        orderId: current.id, orderCode: current.code,
+        applicant: '自营运营',
+        items: purchaseRows.map((r) => ({
+          productId: r.productId, productName: r.productName,
+          spec: current.items.find((i) => i.productId === r.productId)?.spec,
+          qty: Number(r.purchaseQty), destination: 'own_warehouse' as const,
         })),
+        remark: `以销定采 · 自营供应方案 · ${current.code}`,
       });
-      if (!result.ok) { setPlanError(result.msg); return; }
     }
     setPlanOpen(false);
   };
@@ -233,7 +217,7 @@ export default function SelfOrderDetailDrawer({ orderId, onClose }: { orderId: s
               return (
                 <tr key={it.productId}>
                   <td style={{ fontWeight: 500 }}>{it.productName}</td>
-                  <td>{it.spec}</td>
+                  <td>{specOfProduct(it.productId, it.spec)}</td>
                   <td className="mono">{it.quantity}</td>
                   <td className="mono" style={{ color: inv.ownAvailableOf(it.productId) > 0 ? '#01795D' : '#C13A54' }}>{inv.ownAvailableOf(it.productId)}</td>
                   <td className="mono" style={{ color: inv.consignAvailableOf(it.productId) > 0 ? '#0DAFC6' : undefined }}>{inv.consignAvailableOf(it.productId)}</td>
@@ -289,10 +273,10 @@ export default function SelfOrderDetailDrawer({ orderId, onClose }: { orderId: s
             <div style={{ padding: 'var(--space-3)', border: '1px solid var(--color-neutral-100)', borderRadius: 'var(--radius-md)' }}>
               <div style={{ fontSize: 'var(--text-sm)', fontWeight: 600, marginBottom: 4 }}>供应方案 · {current.code}</div>
               <div style={{ fontSize: 'var(--text-xs)', color: 'var(--color-neutral-400)', marginBottom: 'var(--space-2)' }}>
-                每个商品行填库存直发（自有仓 / 合作仓寄售）和采购数量；采购部分选供货方（品牌商 / 供应商）和去向。库存直发提交后生成预留和待出库单。
+                库存发货可选自有仓、合作仓寄售，也可与以销定采组合。以销定采只填<strong>需采购数量</strong>，提交后进入采购申请；实际采购数量、先入仓再发货 / 直发客户、多余数量去向由管理后台生成采购单时确定。
               </div>
               <table className="detail-inline-table" style={{ marginBottom: 'var(--space-2)' }}>
-                <thead><tr><th>商品</th><th>订单</th><th>自有仓可用</th><th>自有直发</th><th>寄售可用</th><th>寄售直发</th><th>采购数量</th><th>供货方</th><th>采购去向</th><th>收货仓</th></tr></thead>
+                <thead><tr><th>商品</th><th>订单数量</th><th>自有仓可用</th><th>自有仓发货</th><th>寄售可用</th><th>寄售发货</th><th>需采购数量</th></tr></thead>
                 <tbody>
                   {planRows.map((r, i) => {
                     const upd = (patch: Partial<PlanRow>) => setPlanRows((rs) => rs.map((x, j) => (j === i ? { ...x, ...patch } : x)));
@@ -301,38 +285,17 @@ export default function SelfOrderDetailDrawer({ orderId, onClose }: { orderId: s
                         <td style={{ fontWeight: 500 }}>{r.productName}</td>
                         <td className="mono">{r.orderQty}</td>
                         <td className="mono">{inv.ownAvailableOf(r.productId)}</td>
-                        <td><input className="filter-input mono" style={{ width: 70 }} type="number" min={0} value={r.ownUse} onChange={(e) => upd({ ownUse: e.target.value })} /></td>
+                        <td><input className="filter-input mono" style={{ width: 70, minWidth: 0 }} type="number" min={0} value={r.ownUse} onChange={(e) => upd({ ownUse: e.target.value })} /></td>
                         <td className="mono">{inv.consignAvailableOf(r.productId)}</td>
                         <td>
-                          <input className="filter-input mono" style={{ width: 70 }} type="number" min={0} value={r.consignUse} onChange={(e) => upd({ consignUse: e.target.value })} />
+                          <input className="filter-input mono" style={{ width: 70, minWidth: 0 }} type="number" min={0} value={r.consignUse} onChange={(e) => upd({ consignUse: e.target.value })} />
                           {Number(r.consignUse) > 0 && (
                             <select className="filter-select" style={{ width: 120, marginTop: 4 }} value={r.consignWarehouseId} onChange={(e) => upd({ consignWarehouseId: e.target.value })}>
                               {consignWarehouses.filter((w) => inv.availableOf(r.productId, w.id) > 0).map((w) => <option key={w.id} value={w.id}>{w.name}</option>)}
                             </select>
                           )}
                         </td>
-                        <td><input className="filter-input mono" style={{ width: 70 }} type="number" min={0} value={r.purchaseQty} onChange={(e) => upd({ purchaseQty: e.target.value })} /></td>
-                        <td>
-                          <select className="filter-select" style={{ width: 170 }} value={r.supplierId} onChange={(e) => upd({ supplierId: e.target.value })}>
-                            <option value="">选择供货方</option>
-                            {buySuppliers.map((s) => <option key={s.id} value={s.id}>{s.name}</option>)}
-                          </select>
-                        </td>
-                        <td>
-                          <select className="filter-select" style={{ width: 120 }} value={r.destination} onChange={(e) => upd({ destination: e.target.value as PurchaseShipmentDestination })}>
-                            <option value="customer">直发客户</option>
-                            <option value="own_warehouse">入自有仓</option>
-                            <option value="consign">寄存合作仓</option>
-                          </select>
-                        </td>
-                        <td>
-                          {r.destination === 'customer' ? <span style={{ fontSize: 'var(--text-xs)', color: 'var(--color-neutral-400)' }}>客户收货信息</span> : (
-                            <select className="filter-select" style={{ width: 130 }} value={r.warehouseId} onChange={(e) => upd({ warehouseId: e.target.value })}>
-                              <option value="">选择仓</option>
-                              {inv.warehouses.filter((w) => r.destination === 'own_warehouse' ? w.category !== 'partner' : w.category === 'partner').map((w) => <option key={w.id} value={w.id}>{w.name}</option>)}
-                            </select>
-                          )}
-                        </td>
+                        <td><input className="filter-input mono" style={{ width: 80, minWidth: 0 }} type="number" min={0} value={r.purchaseQty} onChange={(e) => upd({ purchaseQty: e.target.value })} /></td>
                       </tr>
                     );
                   })}

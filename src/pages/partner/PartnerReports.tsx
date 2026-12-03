@@ -4,6 +4,7 @@ import Button from '../../components/common/Button';
 import DetailDrawer, { DrawerSection, InfoGrid, InfoItem } from '../../components/common/DetailDrawer';
 import { PageHead, Pill, REPORT_STATUS_TONE, REPORT_TYPE_TONE } from './PartnerUI';
 import { getPartnerAuth } from './PartnerLayout';
+import { specWithBox } from '../../utils/productSpec';
 import { useReportStore, reportActive } from '../../stores/reportStore';
 import { useSupplierStore } from '../../stores/supplierStore';
 import { useCustomerStore } from '../../stores/customerStore';
@@ -100,7 +101,7 @@ function ProductPicker({ products, selected, onToggle }: {
                   )}
                   <span style={{ flex: 1, minWidth: 0 }}>
                     <span style={{ display: 'block', fontSize: 13, fontWeight: 'var(--font-medium)', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>{p.name}</span>
-                    <span style={{ display: 'block', fontSize: 11, color: 'var(--color-neutral-400)', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>{p.brand} · {p.spec}</span>
+                    <span style={{ display: 'block', fontSize: 11, color: 'var(--color-neutral-400)', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>{p.brand} · {specWithBox(p)}</span>
                     <span className="mono" style={{ display: 'block', fontSize: 11, color: on ? '#01795D' : 'var(--color-neutral-400)' }}>{money(p.marketPrice)}{on ? ' · 已选' : ''}</span>
                   </span>
                 </button>

@@ -1,7 +1,7 @@
 /**
  * 采购 · 采购管理 · 采购订单（设计文档 6.1 / 8.2）
  * 三类采购单统一台账：备货采购 / 以销定采 / 转派履约。
- * 采购单独立编号 CG-YYMMDD-0001；确认 / 执行 / 结算三块状态分开显示。
+ * 采购单独立编号 CG-YYMMDD0001；确认 / 执行 / 结算三块状态分开显示。
  */
 import { useMemo, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
@@ -15,6 +15,7 @@ import { useSupplierStore } from '../../stores/supplierStore';
 import { useInventoryStore } from '../../stores/inventoryStore';
 import { teaProducts } from '../../data/teaProducts';
 import { resolveSupplierQuote } from '../../utils/purchasePricing';
+import { specOfProduct, specWithBox } from '../../utils/productSpec';
 import {
   PURCHASE_CONFIRM_LABELS, PURCHASE_DESTINATION_LABELS, PURCHASE_EXEC_LABELS, PURCHASE_SETTLE_LABELS,
   PURCHASE_SHIPMENT_STATUS_LABELS, PURCHASE_DOC_TYPE_LABELS,
@@ -240,7 +241,7 @@ export default function PurchaseOrders() {
                   <input className="filter-input" placeholder="搜索商品..." value={productKw} onChange={(e) => setProductKw(e.target.value)} style={{ width: 220 }} />
                   <select className="filter-select" value="" onChange={(e) => { if (e.target.value) addLine(e.target.value); }}>
                     <option value="">+ 添加商品</option>
-                    {supplyProducts.filter((p) => !lines.some((l) => l.productId === p.id)).map((p) => <option key={p.id} value={p.id}>{p.name} · {p.spec}</option>)}
+                    {supplyProducts.filter((p) => !lines.some((l) => l.productId === p.id)).map((p) => <option key={p.id} value={p.id}>{p.name} · {specWithBox(p)}</option>)}
                   </select>
                 </div>
                 <table className="detail-inline-table" style={{ marginBottom: 'var(--space-3)' }}>
@@ -251,10 +252,10 @@ export default function PurchaseOrders() {
                       const quote = resolveSupplierQuote(supplierId, l.productId, p?.name).price;
                       return (
                         <tr key={l.productId}>
-                          <td style={{ fontWeight: 500 }}>{p?.name}<span style={{ display: 'block', fontSize: 'var(--text-xs)', color: 'var(--color-neutral-400)' }}>{p?.spec}</span></td>
+                          <td style={{ fontWeight: 500 }}>{p?.name}<span style={{ display: 'block', fontSize: 'var(--text-xs)', color: 'var(--color-neutral-400)' }}>{specWithBox(p)}</span></td>
                           <td className="mono">{money(quote)}</td>
-                          <td><input className="filter-input mono" style={{ width: 100 }} type="number" min={1} value={l.price} onChange={(e) => setLines((ls) => ls.map((x, j) => (j === i ? { ...x, price: e.target.value } : x)))} /></td>
-                          <td><input className="filter-input mono" style={{ width: 80 }} type="number" min={1} value={l.quantity} onChange={(e) => setLines((ls) => ls.map((x, j) => (j === i ? { ...x, quantity: e.target.value } : x)))} /></td>
+                          <td><input className="filter-input mono" style={{ width: 100, minWidth: 0 }} type="number" min={1} value={l.price} onChange={(e) => setLines((ls) => ls.map((x, j) => (j === i ? { ...x, price: e.target.value } : x)))} /></td>
+                          <td><input className="filter-input mono" style={{ width: 80, minWidth: 0 }} type="number" min={1} value={l.quantity} onChange={(e) => setLines((ls) => ls.map((x, j) => (j === i ? { ...x, quantity: e.target.value } : x)))} /></td>
                           <td>
                             <select className="filter-select" value={l.destination} onChange={(e) => setLines((ls) => ls.map((x, j) => (j === i ? { ...x, destination: e.target.value as PurchaseShipmentDestination, warehouseId: '' } : x)))}>
                               <option value="own_warehouse">入自有仓</option>
@@ -263,7 +264,7 @@ export default function PurchaseOrders() {
                           </td>
                           <td>
                             <select className="filter-select" value={l.warehouseId} onChange={(e) => setLines((ls) => ls.map((x, j) => (j === i ? { ...x, warehouseId: e.target.value } : x)))}>
-                              <option value="">请选择</option>
+                              <option value="">{l.destination === 'consign' ? '由合作商选择' : '请选择'}</option>
                               {warehouses.filter((w) => l.destination === 'own_warehouse' ? w.category !== 'partner' : w.category === 'partner' && (w.acceptsConsignment ?? true)).map((w) => (
                                 <option key={w.id} value={w.id}>{w.name}</option>
                               ))}
@@ -306,7 +307,9 @@ export default function PurchaseOrders() {
                   <label className="drawer-label">收货仓</label>
                   <select className="filter-select" value={shipWarehouse} onChange={(e) => setShipWarehouse(e.target.value)}>
                     <option value="">请选择</option>
-                    {warehouses.filter((w) => shipDestination === 'own_warehouse' ? w.category !== 'partner' : w.category === 'partner' && (w.acceptsConsignment ?? true)).map((w) => <option key={w.id} value={w.id}>{w.name}</option>)}
+                    {warehouses.filter((w) => shipDestination === 'own_warehouse'
+                      ? w.category !== 'partner'
+                      : w.category === 'partner' && w.supplierId === shipping.supplierId && (w.acceptsConsignment ?? true)).map((w) => <option key={w.id} value={w.id}>{w.name}</option>)}
                   </select>
                 </div>
               )}
@@ -325,7 +328,7 @@ export default function PurchaseOrders() {
                     <td style={{ fontWeight: 500 }}>{it.productName}</td>
                     <td className="mono">{it.quantity}</td>
                     <td className="mono">{it.shippedQty}</td>
-                    <td><input className="filter-input mono" style={{ width: 100 }} type="number" min={0} value={shipQty[it.productId] ?? ''} onChange={(e) => setShipQty((m) => ({ ...m, [it.productId]: e.target.value }))} /></td>
+                    <td><input className="filter-input mono" style={{ width: 100, minWidth: 0 }} type="number" min={0} value={shipQty[it.productId] ?? ''} onChange={(e) => setShipQty((m) => ({ ...m, [it.productId]: e.target.value }))} /></td>
                   </tr>
                 ))}
               </tbody>
@@ -389,6 +392,8 @@ export default function PurchaseOrders() {
                 <InfoItem label="执行状态">{PURCHASE_EXEC_LABELS[detail.execStatus ?? 'pending_ship']}</InfoItem>
                 <InfoItem label="结算状态">{PURCHASE_SETTLE_LABELS[detail.settleStatus ?? 'none']}</InfoItem>
                 <InfoItem label="付款节点">{detail.paymentStage === 'prepay' ? '先款后货' : '入库或签收后付款'}</InfoItem>
+                {detail.type === 'sales' && <InfoItem label="发货方式">{detail.deliveryMode === 'direct' ? '直发客户' : '先入仓再发货'}</InfoItem>}
+                {detail.type === 'sales' && <InfoItem label="多余数量去向">{detail.surplusWarehouseName ?? '—'}</InfoItem>}
                 <InfoItem label="采购金额" mono emph>{money(detail.amount)}</InfoItem>
                 <InfoItem label="已确认应付" mono>{money(detail.payableAmount ?? 0)}</InfoItem>
                 <InfoItem label="下单时间">{detail.createTime}</InfoItem>
@@ -400,8 +405,8 @@ export default function PurchaseOrders() {
                 <tbody>
                   {detail.items.map((it) => (
                     <tr key={it.productId}>
-                      <td style={{ fontWeight: 500 }}>{it.productName}<span style={{ display: 'block', fontSize: 'var(--text-xs)', color: 'var(--color-neutral-400)' }}>{it.spec}</span></td>
-                      <td className="mono">{it.quantity}</td>
+                      <td style={{ fontWeight: 500 }}>{it.productName}<span style={{ display: 'block', fontSize: 'var(--text-xs)', color: 'var(--color-neutral-400)' }}>{specOfProduct(it.productId, it.spec)}</span></td>
+                      <td className="mono">{it.quantity}{it.requestedQty !== undefined && it.requestedQty !== it.quantity && <span style={{ display: 'block', fontSize: 'var(--text-xs)', color: '#B26A00' }}>申请 {it.requestedQty}</span>}</td>
                       <td className="mono">{money(it.quotePrice ?? it.price)}</td>
                       <td className="mono">{money(it.price)}</td>
                       <td style={{ fontSize: 'var(--text-sm)' }}>{PRICE_MODE_LABELS[it.priceMode ?? 'quote']}{it.dachaRate !== undefined ? ` · 扣点 ${it.dachaRate}%` : ''}</td>

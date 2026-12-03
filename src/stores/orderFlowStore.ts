@@ -37,7 +37,7 @@ const nowSec = () => new Date().toISOString().slice(0, 19).replace('T', ' ');
 const nowTs = () => Date.now();
 const nowMin = () => new Date().toISOString().slice(0, 16).replace('T', ' ');
 
-/** 生成母销售单编号：SO- + 年月日(YYMMDD) + 4 位序号（0001 起，同日递增） */
+/** 生成母销售单编号：XS- + 年月日(YYMMDD) + 4 位序号（0001 起，同日递增） */
 const genOrderCode = (orders: ExternalOrder[]): string =>
   genSalesOrderCode(orders.filter((o) => !o.parentCode).map((o) => o.code));
 
@@ -323,7 +323,7 @@ export const useOrderFlowStore = create<OrderFlowState>((set, get) => {
   ): ExternalOrder => ({
     ...mother,
     id: `eo_${nowTs()}_${seq}_${Math.floor(Math.random() * 1000)}`,
-    code: `${rootCode}LY${String(seq).padStart(2, '0')}`,
+    code: `${rootCode}-LY${String(seq).padStart(2, '0')}`,
     parentCode: rootCode,
     items,
     totalAmount: items.reduce((s, it) => s + it.price * it.quantity, 0),
@@ -386,7 +386,7 @@ export const useOrderFlowStore = create<OrderFlowState>((set, get) => {
       }
       patchOrder(id, { dispatchState: 'dispatched', processStatus: 'pending' }, {
         action: '送去分发',
-        detail: `未拆单，整单作为一张履约单（${order.code}LY01）进入履约单分发（待分发）`,
+        detail: `未拆单，整单作为一张履约单（${order.code}-LY01）进入履约单分发（待分发）`,
       });
       return { ok: true, msg: `销售单 ${order.code} 已整单送去分发（该销售单即一张履约单）` };
     },

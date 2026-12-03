@@ -8,7 +8,7 @@
  *   生成（淡茶发起 / 登记客户发起对账）→ 确认对账（业务，销售菜单）→
  *   开票登记、收款登记（财务，发票 / 收款管理）→ 办结。确认后金额锁定。
  * - 客户预存余额（客户维度预付账户）：预收款登记入余额，收款可选余额支付。
- * - 采购结算单（JSCG-…，明细行 = 采购单，应付）：
+ * - 采购结算单（CGJS-…，明细行 = 采购单，应付）：
  *   生成（签收后付款 / 先款后货预付）→ 确认对账（合作商终端在线确认，或后台代确认——
  *   覆盖未开终端的品牌商等合作商与线下已确认场景）→ 收票、付款（财务，发票 / 付款管理）→ 办结。
  *   办结时才将明细采购单置为已结算（发货前预付到位只置预付状态）。
@@ -93,7 +93,7 @@ export function purchaseStatementOfPo(statements: PurchaseStatement[], poId: str
   return statements.find((s) => s.lines.some((l) => l.poId === poId));
 }
 
-/* ── 单号（前缀-6位创建日期YYMMDD-4位顺序号，同日从 0001 开始、按现有最大序号 + 1 生成，删除不回收） ── */
+/* ── 单号（前缀-6位创建日期YYMMDD+4位顺序号，日期与顺序号之间无横线；同日从 0001 开始、按现有最大序号 + 1 生成，删除不回收） ── */
 const dateKey = () => {
   const d = new Date();
   const p = (n: number) => String(n).padStart(2, '0');
@@ -102,8 +102,8 @@ const dateKey = () => {
 const nextCode = (prefix: string, existing: string[]): string => {
   const dayPrefix = `${prefix}-${dateKey()}`;
   const max = existing.reduce((m, c) => {
-    if (!c.startsWith(`${dayPrefix}-`)) return m;
-    const n = Number(c.slice(dayPrefix.length + 1));
+    if (!c.startsWith(dayPrefix)) return m;
+    const n = Number(c.slice(dayPrefix.length));
     return Number.isFinite(n) ? Math.max(m, n) : m;
   }, 0);
   return `${dayPrefix}${String(max + 1).padStart(4, '0')}`;
@@ -208,7 +208,7 @@ function seedPurchaseStatements(): PurchaseStatement[] {
   const amount = lines.reduce((s, l) => s + l.amount, 0);
   const out: PurchaseStatement[] = [{
     id: 'pstmt_seed_1',
-    code: 'JSCG-2611200001',
+    code: 'CGJS-2611200001',
     supplierId: first.supplierId,
     supplierName: first.supplierName,
     hasTerminal: true,
@@ -237,7 +237,7 @@ function seedPurchaseStatements(): PurchaseStatement[] {
   if (bDoc) {
     out.push({
       id: 'pstmt_seed_2',
-      code: 'JSCG-2611250001',
+      code: 'CGJS-2611250001',
       supplierId: bDoc.supplierId,
       supplierName: bDoc.supplierName,
       hasTerminal: false,
@@ -574,7 +574,7 @@ export const useSettlementStore = create<SettlementState>((set, get) => {
       const lines: PurchaseStatementLine[] = picked.map((d) => ({ poId: d.id, poCode: d.code, orderCode: d.childOrderCode, amount: d.payableAmount ?? d.amount }));
       const amount = lines.reduce((s, l) => s + l.amount, 0);
       const prepaidAmount = paymentStage === 'prepaid' ? Math.round(amount * prepaidRatio / 100) : undefined;
-      const code = nextCode('JSCG', get().purchaseStatements.map((s) => s.code));
+      const code = nextCode('CGJS', get().purchaseStatements.map((s) => s.code));
       const stageLabel = paymentStage === 'prepaid' ? `先款后货（发货前应付 ¥${(prepaidAmount ?? 0).toLocaleString()}）` : '签收后付款';
       const stmt: PurchaseStatement = {
         id: `pstmt_${Date.now()}`,

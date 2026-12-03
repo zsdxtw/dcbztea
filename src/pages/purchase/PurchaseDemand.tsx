@@ -3,7 +3,7 @@
  * 需求池改为申请单（暂不审批）：待下单 → 生成采购单 / 取消。
  * 参考区：「待处理缺口」列出已接单但未提交供应方案的自营订单缺口。
  */
-import { useMemo, useState } from 'react';
+import { useEffect, useMemo, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
 import ContentHeader from '../../components/layout/ContentHeader';
 import Card from '../../components/common/Card';
@@ -14,10 +14,26 @@ import { useSupplierStore } from '../../stores/supplierStore';
 import { useOrderFlowStore } from '../../stores/orderFlowStore';
 import { useInventoryStore } from '../../stores/inventoryStore';
 import { teaProducts } from '../../data/teaProducts';
+import { productCategoryLabels } from '../../data/productCategories';
+import { specOfProduct, specWithBox } from '../../utils/productSpec';
 import { resolveSupplierQuote } from '../../utils/purchasePricing';
 import type { PurchaseApplication, PurchaseShipmentDestination } from '../../types';
 
 const SOURCE_LABELS: Record<string, string> = { manual: '手工', warning: '库存预警', shortage: '销售缺口', selfop: '自营补货' };
+
+const money = (n: number) => `¥${n.toLocaleString()}`;
+
+/** 商品所属一级分类（兼容两类数据：茶叶一段式、非茶三段式，与新建销售单同口径） */
+const L1_OF_L2: Record<string, string> = {
+  '绿茶': '茶叶', '红茶': '茶叶', '青茶': '茶叶', '白茶': '茶叶', '黄茶': '茶叶', '黑茶': '茶叶', '花草茶': '茶叶',
+  '茶壶': '茶具', '茶杯': '茶具', '茶盘茶台': '茶具', '茶道配件': '茶具',
+  '茶食品': '茶周边', '礼盒套装': '茶周边', '茶叶罐/包装': '茶周边',
+  '泡茶水': '其他', '茶书茶画': '其他', '茶香/香道': '其他',
+};
+const l1OfProduct = (p: { category: string; categories?: string[] }): string =>
+  L1_OF_L2[p.category.split('-')[0]] ?? p.categories?.[0] ?? '';
+
+const PICKER_PAGE_SIZE = 12;
 
 export default function PurchaseDemand() {
   const navigate = useNavigate();
@@ -35,28 +51,69 @@ export default function PurchaseDemand() {
   const [lines, setLines] = useState<{ productId: string; qty: string; destination: PurchaseShipmentDestination; warehouseId: string }[]>([]);
   const [expectedDate, setExpectedDate] = useState('');
   const [remark, setRemark] = useState('');
+  /* 商品选择：分类 + 品牌 + 名称搜索（与新建销售单商品明细同口径） */
+  const [itemCategory, setItemCategory] = useState('');
+  const [itemBrand, setItemBrand] = useState('');
+  const [itemSearch, setItemSearch] = useState('');
+  const [pickerPage, setPickerPage] = useState(1);
 
   /* 生成采购单 */
   const [supplierId, setSupplierId] = useState('');
   const [prices, setPrices] = useState<Record<string, string>>({});
   const [paymentStage, setPaymentStage] = useState<'prepay' | 'after_receipt'>('after_receipt');
+  /* 以销定采：实际采购数量、发货方式、多余数量去向 */
+  const [actualQty, setActualQty] = useState<Record<string, string>>({});
+  const [deliveryMode, setDeliveryMode] = useState<'warehouse' | 'direct'>('warehouse');
+  const [deliveryWarehouseId, setDeliveryWarehouseId] = useState('');
+  const [surplusDestination, setSurplusDestination] = useState<'own_warehouse' | 'consign'>('own_warehouse');
+  const [surplusWarehouseId, setSurplusWarehouseId] = useState('');
 
   const shown = applications.filter((a) => (tab === 'all' ? true : a.status === tab));
   const supplier = suppliers.find((s) => s.id === supplierId);
 
-  /** 参考区：自营已接单未提交供应方案的缺口 */
+  /** 参考区：自营已接单未提交供应方案的缺口（已生成以销定采待下单申请的除外） */
   const selfGaps = useMemo(() => {
+    const pendingSalesOrderIds = new Set(applications.filter((a) => a.kind === 'sales' && a.status === 'pending' && a.orderId).map((a) => a.orderId));
     const rows: { code: string; customer: string; items: { productName: string; netQty: number }[] }[] = [];
-    for (const o of orders.filter((x) => x.path === 'self' && ['self_pending', 'self_accepted'].includes(x.processStatus) && !x.selfPo)) {
+    for (const o of orders.filter((x) => x.path === 'self' && ['self_pending', 'self_accepted'].includes(x.processStatus) && !x.selfPo && !pendingSalesOrderIds.has(x.id))) {
       const gap = buildSupplyPlan(o).filter((l) => l.netQty > 0);
       if (gap.length > 0) rows.push({ code: o.code, customer: o.customerName, items: gap.map((g) => ({ productName: g.productName, netQty: g.netQty })) });
     }
     return rows;
-  }, [orders]);
+  }, [orders, applications]);
+
+  /** 商品选择列表：仅上架商品，按一级分类 + 品牌 + 名称过滤（与新建销售单一致） */
+  const pickerProducts = useMemo(() => {
+    const kw = itemSearch.trim();
+    return teaProducts.filter((p) => p.shelfStatus === 'on' && (!itemCategory || l1OfProduct(p) === itemCategory) && (!itemBrand || p.brand === itemBrand) && (!kw || p.name.includes(kw)));
+  }, [itemCategory, itemBrand, itemSearch]);
+  const pickerTotalPages = Math.max(1, Math.ceil(pickerProducts.length / PICKER_PAGE_SIZE));
+  const pagedPickerProducts = pickerProducts.slice((pickerPage - 1) * PICKER_PAGE_SIZE, pickerPage * PICKER_PAGE_SIZE);
+  useEffect(() => { setPickerPage(1); }, [itemCategory, itemBrand, itemSearch]);
+  /** 品牌下拉选项：联动所选分类 */
+  const pickerBrands = useMemo(
+    () => [...new Set(teaProducts.filter((p) => p.shelfStatus === 'on' && (!itemCategory || l1OfProduct(p) === itemCategory)).map((p) => p.brand))],
+    [itemCategory],
+  );
+
+  /** 去向对应的默认收货仓 */
+  const warehouseOf = (destination: PurchaseShipmentDestination) =>
+    destination === 'own_warehouse'
+      ? warehouses.find((w) => w.category !== 'partner' && w.defaultInbound) ?? warehouses.find((w) => w.category !== 'partner')
+      : warehouses.find((w) => w.category === 'partner' && (w.acceptsConsignment ?? true));
+
+  /** 点击商品卡片：未添加→加入明细；已添加→从明细删除 */
+  const toggleProduct = (productId: string) => {
+    setLines((ls) => {
+      if (ls.some((l) => l.productId === productId)) return ls.filter((l) => l.productId !== productId);
+      const wh = warehouseOf('own_warehouse');
+      return [...ls, { productId, qty: '1', destination: 'own_warehouse', warehouseId: wh?.id ?? '' }];
+    });
+  };
 
   const openCreate = () => {
-    const own = warehouses.find((w) => w.category !== 'partner' && w.defaultInbound) ?? warehouses.find((w) => w.category !== 'partner');
-    setLines([{ productId: teaProducts[0].id, qty: '1', destination: 'own_warehouse', warehouseId: own?.id ?? '' }]);
+    setLines([]);
+    setItemCategory(''); setItemBrand(''); setItemSearch(''); setPickerPage(1);
     setExpectedDate(''); setRemark(''); setNotice(''); setCreating(true);
   };
   const submitCreate = () => {
@@ -76,13 +133,32 @@ export default function PurchaseDemand() {
     setOrdering(a);
     setSupplierId(''); setPaymentStage('after_receipt');
     setPrices(Object.fromEntries(a.items.map((it) => [it.productId, String(teaProducts.find((p) => p.id === it.productId)?.marketPrice ?? '')])));
+    setActualQty(Object.fromEntries(a.items.map((it) => [it.productId, String(it.qty)])));
+    const own = warehouses.find((w) => w.category !== 'partner' && w.defaultInbound) ?? warehouses.find((w) => w.category !== 'partner');
+    setDeliveryMode('warehouse');
+    setDeliveryWarehouseId(own?.id ?? '');
+    setSurplusDestination('own_warehouse');
+    setSurplusWarehouseId(own?.id ?? '');
     setNotice('');
   };
   const submitOrder = () => {
     if (!ordering || !supplier) { setNotice('请选择供货方'); return; }
+    const isSales = ordering.kind === 'sales';
+    const actualOf = (productId: string, qty: number) => Number(actualQty[productId] ?? qty) || qty;
+    const hasSurplus = isSales && ordering.items.some((it) => actualOf(it.productId, it.qty) > it.qty);
     const r = usePurchaseStore.getState().createDocFromApplication(ordering.id, {
       supplierId: supplier.id, supplierName: supplier.name, paymentStage,
-      items: ordering.items.map((it) => ({ productId: it.productId, price: Number(prices[it.productId] ?? 0) })),
+      items: ordering.items.map((it) => ({
+        productId: it.productId, price: Number(prices[it.productId] ?? 0),
+        quantity: isSales ? actualOf(it.productId, it.qty) : undefined,
+      })),
+      deliveryMode: isSales ? deliveryMode : undefined,
+      warehouseId: isSales && deliveryMode === 'warehouse' ? deliveryWarehouseId : undefined,
+      warehouseDestination: isSales && deliveryMode === 'warehouse'
+        ? (warehouses.find((w) => w.id === deliveryWarehouseId)?.category === 'partner' ? 'consign' : 'own_warehouse')
+        : undefined,
+      surplusDestination: isSales ? surplusDestination : undefined,
+      surplusWarehouseId: isSales && hasSurplus ? surplusWarehouseId : undefined,
     });
     if (!r.ok) { setNotice(r.msg); return; }
     setOrdering(null);
@@ -90,10 +166,11 @@ export default function PurchaseDemand() {
 
   return (
     <>
-      <ContentHeader title="采购申请" breadcrumbs={['采购', '采购管理', '采购申请']} actions={<Button onClick={openCreate}>新建采购申请</Button>} />
+      <ContentHeader title="采购申请" breadcrumbs={['采购', '采购管理', '采购申请']} actions={<Button onClick={openCreate}>新建备货采购申请</Button>} />
       <div className="content-body">
         <div style={{ marginBottom: 'var(--space-4)', fontSize: 'var(--text-sm)', color: 'var(--color-neutral-500)', padding: 'var(--space-3) var(--space-4)', background: 'var(--color-module-current-lightest)', borderRadius: 'var(--radius-md)', lineHeight: 1.7 }}>
-          采购申请是<strong>需求来源</strong>，暂不审批：待下单 → 生成采购单（选供货方、带出采购报价、可改采购实价）。
+          采购申请分两类：<strong>备货采购</strong>（手工新建 / 库存预警 / 自营发起备货）与 <strong>以销定采</strong>（自营订单缺口）。
+          待下单 → 生成采购单：以销定采需填写实际采购数量，并选择先入仓再发货 / 直发客户及多余数量去向。
           直接新建采购单时系统会自动补一条已转采购单的申请，保证每张采购单都能查到需求来源。
         </div>
         <div style={{ display: 'flex', gap: 'var(--space-2)', marginBottom: 'var(--space-3)', flexWrap: 'wrap' }}>
@@ -105,13 +182,19 @@ export default function PurchaseDemand() {
         </div>
         <Card style={{ padding: 0, marginBottom: 'var(--space-4)' }}>
           <Table
-            headers={['申请单号', '来源', '申请商品', '数量合计', '去向', '期望到货日', '申请人', '申请时间', '状态', '操作']}
+            headers={['申请单号', '类型', '来源', '关联履约单', '申请商品', '数量合计', '去向', '期望到货日', '申请人', '申请时间', '状态', '操作']}
             rows={shown.map((a) => [
               <span key="c" className="cell-mono-emph">{a.code}</span>,
+              <span key="k" style={{ padding: '2px 8px', borderRadius: 'var(--radius-full)', fontSize: 'var(--text-xs)', fontWeight: 500, background: a.kind === 'sales' ? '#E8F0FA' : '#F0F6E4', color: a.kind === 'sales' ? '#0F64B5' : '#5C7A2A', whiteSpace: 'nowrap' }}>
+                {a.kind === 'sales' ? '以销定采' : '备货采购'}
+              </span>,
               <span key="s" style={{ fontSize: 'var(--text-sm)' }}>{SOURCE_LABELS[a.source]}</span>,
+              <span key="o" className="mono" style={{ fontSize: 'var(--text-xs)' }}>{a.orderCode ?? '—'}</span>,
               <span key="i" style={{ fontSize: 'var(--text-sm)' }}>{a.items.map((it) => `${it.productName}×${it.qty}`).join('、')}</span>,
               <span key="q" className="mono">{a.items.reduce((s, it) => s + it.qty, 0)}</span>,
-              <span key="d" style={{ fontSize: 'var(--text-sm)' }}>{[...new Set(a.items.map((it) => it.destination === 'customer' ? '直发客户' : it.destination === 'consign' ? '寄存合作仓' : '入自有仓'))].join(' / ')}</span>,
+              <span key="d" style={{ fontSize: 'var(--text-sm)' }}>{a.kind === 'sales'
+                ? '生成采购单时确定'
+                : [...new Set(a.items.map((it) => it.destination === 'customer' ? '直发客户' : it.destination === 'consign' ? '寄存合作仓' : '入自有仓'))].join(' / ')}</span>,
               <span key="e" className="mono" style={{ fontSize: 'var(--text-sm)' }}>{a.expectedDate ?? '—'}</span>,
               <span key="p" style={{ fontSize: 'var(--text-sm)' }}>{a.applicant}</span>,
               <span key="t" className="mono" style={{ fontSize: 'var(--text-xs)' }}>{a.createTime}</span>,
@@ -163,32 +246,129 @@ export default function PurchaseDemand() {
       {/* 新建申请 */}
       {creating && (
         <div className="category-dialog-overlay" onClick={() => setCreating(false)}>
-          <div className="category-dialog" onClick={(e) => e.stopPropagation()} style={{ width: 820, maxWidth: '94vw' }}>
-            <div style={{ fontSize: 'var(--text-lg)', fontWeight: 'var(--font-semibold)', marginBottom: 'var(--space-3)' }}>新建采购申请</div>
-            <div style={{ display: 'flex', gap: 'var(--space-3)', marginBottom: 'var(--space-2)' }}>
-              {lines.map((l, i) => (
-                <div key={i} style={{ flex: 1, border: '1px solid var(--color-neutral-100)', borderRadius: 'var(--radius-md)', padding: 'var(--space-2)' }}>
-                  <select className="filter-select" style={{ width: '100%', marginBottom: 6 }} value={l.productId} onChange={(e) => setLines((ls) => ls.map((x, j) => (j === i ? { ...x, productId: e.target.value } : x)))}>
-                    {teaProducts.map((p) => <option key={p.id} value={p.id}>{p.name}</option>)}
-                  </select>
-                  <div style={{ display: 'flex', gap: 'var(--space-2)', marginBottom: 6 }}>
-                    <input className="filter-input mono" style={{ width: 80 }} type="number" min={1} value={l.qty} onChange={(e) => setLines((ls) => ls.map((x, j) => (j === i ? { ...x, qty: e.target.value } : x)))} />
-                    <select className="filter-select" style={{ flex: 1 }} value={l.destination} onChange={(e) => setLines((ls) => ls.map((x, j) => (j === i ? { ...x, destination: e.target.value as PurchaseShipmentDestination } : x)))}>
-                      <option value="own_warehouse">入自有仓</option>
-                      <option value="consign">寄存合作仓</option>
-                    </select>
-                  </div>
-                  <div style={{ display: 'flex', gap: 'var(--space-2)' }}>
-                    <select className="filter-select" style={{ flex: 1 }} value={l.warehouseId} onChange={(e) => setLines((ls) => ls.map((x, j) => (j === i ? { ...x, warehouseId: e.target.value } : x)))}>
-                      <option value="">请选择仓</option>
-                      {warehouses.filter((w) => l.destination === 'own_warehouse' ? w.category !== 'partner' : w.category === 'partner' && (w.acceptsConsignment ?? true)).map((w) => <option key={w.id} value={w.id}>{w.name}</option>)}
-                    </select>
-                    <Button size="sm" variant="ghost" onClick={() => setLines((ls) => ls.filter((_, j) => j !== i))}>移除</Button>
-                  </div>
-                </div>
-              ))}
-              <Button variant="ghost" onClick={() => setLines((ls) => [...ls, { productId: teaProducts[0].id, qty: '1', destination: 'own_warehouse', warehouseId: '' }])}>+ 加一行</Button>
+          <div className="category-dialog" onClick={(e) => e.stopPropagation()} style={{ width: 1000, maxWidth: '96vw', maxHeight: '92vh', overflowY: 'auto' }}>
+            <div style={{ fontSize: 'var(--text-lg)', fontWeight: 'var(--font-semibold)', marginBottom: 4 }}>新建备货采购申请</div>
+            <div style={{ fontSize: 'var(--text-sm)', color: 'var(--color-neutral-500)', marginBottom: 'var(--space-3)' }}>
+              选择商品并填写申请数量、去向与收货仓；提交后生成备货采购申请，由采购员在采购申请列表生成采购单。
             </div>
+
+            {/* 添加商品：分类 + 品牌筛选 + 名称搜索 → 商品卡片（首图），点击即添加（与新建销售单一致） */}
+            <div style={{ display: 'flex', gap: 'var(--space-2)', marginBottom: 'var(--space-3)', flexWrap: 'wrap', alignItems: 'center' }}>
+              <span style={{ fontSize: 'var(--text-xs)', color: 'var(--color-neutral-400)' }}>添加商品：</span>
+              <select className="filter-select" value={itemCategory} onChange={(e) => setItemCategory(e.target.value)} style={{ width: 130 }} title="按一级分类筛选">
+                <option value="">全部分类</option>
+                {Object.values(productCategoryLabels).map((c) => <option key={c} value={c}>{c}</option>)}
+              </select>
+              <select className="filter-select" value={itemBrand} onChange={(e) => setItemBrand(e.target.value)} style={{ width: 160 }}>
+                <option value="">全部品牌</option>
+                {pickerBrands.map((b) => <option key={b} value={b}>{b}</option>)}
+              </select>
+              <input className="filter-input" placeholder="搜索商品名称..." value={itemSearch} onChange={(e) => setItemSearch(e.target.value)} style={{ width: 200 }} />
+              <span style={{ fontSize: 'var(--text-xs)', color: 'var(--color-neutral-400)' }}>共 {pickerProducts.length} 款</span>
+            </div>
+            {pickerProducts.length > 0 && (
+              <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fill, minmax(220px, 1fr))', gap: 'var(--space-2)', marginBottom: 'var(--space-3)', padding: 2 }}>
+                {pagedPickerProducts.map((p) => {
+                  const added = lines.some((l) => l.productId === p.id);
+                  const img = p.mainImages?.[0];
+                  return (
+                    <button
+                      key={p.id}
+                      type="button"
+                      onClick={() => toggleProduct(p.id)}
+                      title={added ? '已添加，点击从明细中删除' : '点击添加到申请'}
+                      style={{
+                        display: 'flex', gap: 10, alignItems: 'center', textAlign: 'left', cursor: 'pointer',
+                        padding: 8, borderRadius: 'var(--radius-md)', border: `1px solid ${added ? 'var(--color-module-current-base)' : 'var(--color-neutral-200)'}`,
+                        background: added ? 'var(--color-module-current-lightest)' : 'var(--color-neutral-0)',
+                      }}
+                    >
+                      {img ? (
+                        <img src={img} alt={p.name} style={{ width: 44, height: 44, objectFit: 'cover', borderRadius: 'var(--radius-sm)', flexShrink: 0, border: '1px solid var(--color-neutral-100)' }} />
+                      ) : (
+                        <span style={{ width: 44, height: 44, borderRadius: 'var(--radius-sm)', background: 'var(--color-neutral-100)', flexShrink: 0, display: 'flex', alignItems: 'center', justifyContent: 'center', fontSize: 10, color: 'var(--color-neutral-400)' }}>无图</span>
+                      )}
+                      <span style={{ flex: 1, minWidth: 0 }}>
+                        <span style={{ display: 'block', fontSize: 'var(--text-sm)', fontWeight: 'var(--font-medium)', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>{p.name}</span>
+                        <span style={{ display: 'block', fontSize: 'var(--text-xs)', color: 'var(--color-neutral-400)', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>{p.brand} · {specWithBox(p)}</span>
+                        <span className="mono" style={{ display: 'block', fontSize: 'var(--text-xs)', color: 'var(--color-module-current-base)' }}>市场价 {money(p.marketPrice)}{added ? ' · 已添加' : ''}</span>
+                      </span>
+                    </button>
+                  );
+                })}
+              </div>
+            )}
+
+            {pickerTotalPages > 1 && (
+              <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'center', gap: 6, marginBottom: 'var(--space-3)' }}>
+                <button type="button" disabled={pickerPage <= 1} onClick={() => setPickerPage(pickerPage - 1)}
+                  style={{ minWidth: 26, height: 26, borderRadius: 6, cursor: pickerPage <= 1 ? 'not-allowed' : 'pointer', border: '1px solid var(--color-neutral-200)', background: 'var(--color-neutral-0)', color: 'var(--color-neutral-600)', fontSize: 12, padding: '0 8px', opacity: pickerPage <= 1 ? 0.5 : 1 }}>上一页</button>
+                {Array.from({ length: pickerTotalPages }, (_, i) => i + 1).map((n) => (
+                  <button key={n} type="button" onClick={() => setPickerPage(n)}
+                    style={{
+                      minWidth: 26, height: 26, padding: '0 6px', borderRadius: 6, cursor: 'pointer',
+                      border: `1px solid ${pickerPage === n ? 'var(--color-module-current-base)' : 'var(--color-neutral-200)'}`,
+                      background: pickerPage === n ? 'var(--color-module-current-base)' : 'var(--color-neutral-0)',
+                      color: pickerPage === n ? '#fff' : 'var(--color-neutral-600)',
+                      fontSize: 12, fontWeight: 500, fontFamily: 'var(--font-family-mono)',
+                    }}>{n}</button>
+                ))}
+                <button type="button" disabled={pickerPage >= pickerTotalPages} onClick={() => setPickerPage(pickerPage + 1)}
+                  style={{ minWidth: 26, height: 26, borderRadius: 6, cursor: pickerPage >= pickerTotalPages ? 'not-allowed' : 'pointer', border: '1px solid var(--color-neutral-200)', background: 'var(--color-neutral-0)', color: 'var(--color-neutral-600)', fontSize: 12, padding: '0 8px', opacity: pickerPage >= pickerTotalPages ? 0.5 : 1 }}>下一页</button>
+                <span style={{ fontSize: 'var(--text-xs)', color: 'var(--color-neutral-400)', marginLeft: 8 }}>共 {pickerProducts.length} 款 · 第 {pickerPage} / {pickerTotalPages} 页</span>
+              </div>
+            )}
+
+            {/* 已选商品明细（与新建销售单商品明细同结构，列换成采购申请需要的去向与收货仓） */}
+            <table className="detail-inline-table order-entry-items" style={{ tableLayout: 'fixed' }}>
+              <thead><tr><th style={{ width: 46 }}>序号</th><th style={{ width: 50 }}>图片</th><th>商品名称</th><th style={{ width: 72 }}>品牌</th><th style={{ width: 84 }}>规格</th><th style={{ width: 104 }}>市场价</th><th style={{ width: 70 }}>数量</th><th style={{ width: 118 }}>去向</th><th style={{ width: 150 }}>收货仓</th><th style={{ width: 52 }} /></tr></thead>
+              <tbody>
+                {lines.length === 0 && (
+                  <tr><td colSpan={10} style={{ textAlign: 'center', color: 'var(--color-neutral-400)', padding: 'var(--space-3)' }}>尚未添加商品，点击上方商品卡片即可添加（可按分类、品牌筛选或搜索）</td></tr>
+                )}
+                {lines.map((l, i) => {
+                  const p = teaProducts.find((x) => x.id === l.productId);
+                  const img = p?.mainImages?.[0];
+                  return (
+                    <tr key={l.productId}>
+                      <td className="mono" style={{ color: 'var(--color-neutral-400)' }}>{i + 1}</td>
+                      <td>{img ? <img src={img} alt={p?.name ?? ''} style={{ width: 44, height: 44, objectFit: 'cover', borderRadius: 'var(--radius-sm)', border: '1px solid var(--color-neutral-100)' }} /> : <span style={{ display: 'inline-flex', width: 44, height: 44, borderRadius: 'var(--radius-sm)', background: 'var(--color-neutral-100)', alignItems: 'center', justifyContent: 'center', fontSize: 10, color: 'var(--color-neutral-400)' }}>无图</span>}</td>
+                      <td>
+                        <div style={{ fontWeight: 'var(--font-medium)' }}>{p?.name ?? l.productId}</div>
+                      </td>
+                      <td style={{ overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }} title={p?.brand ?? ''}>{p?.brand ?? '—'}</td>
+                      <td style={{ fontSize: 'var(--text-sm)', color: 'var(--color-neutral-500)', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }} title={specWithBox(p)}>{p ? specWithBox(p) : '—'}</td>
+                      <td>
+                        <div className="mono" style={{ fontSize: 'var(--text-sm)' }}>{p ? money(p.marketPrice) : '—'}</div>
+                        <div style={{ fontSize: 'var(--text-xs)', color: 'var(--color-neutral-400)', whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis' }} title={`京东价：${p?.jdPrice ?? '—'} / 天猫价：${p?.tmallPrice ?? '—'}`}>京东 {p?.jdPrice ?? '—'} / 天猫 {p?.tmallPrice ?? '—'}</div>
+                      </td>
+                      <td><input className="filter-input mono" type="number" min={1} value={l.qty} onChange={(e) => setLines((ls) => ls.map((x, j) => (j === i ? { ...x, qty: e.target.value } : x)))} style={{ width: '100%', minWidth: 0, boxSizing: 'border-box' }} /></td>
+                      <td>
+                        <select className="filter-select" style={{ width: '100%', minWidth: 0 }} value={l.destination} onChange={(e) => {
+                          const destination = e.target.value as PurchaseShipmentDestination;
+                          const wh = destination === 'own_warehouse' ? warehouseOf(destination) : undefined;
+                          setLines((ls) => ls.map((x, j) => (j === i ? { ...x, destination, warehouseId: wh?.id ?? '' } : x)));
+                        }}>
+                          <option value="own_warehouse">入自有仓</option>
+                          <option value="consign">寄存合作仓</option>
+                        </select>
+                      </td>
+                      <td>
+                        <select className="filter-select" style={{ width: '100%', minWidth: 0 }} value={l.warehouseId} onChange={(e) => setLines((ls) => ls.map((x, j) => (j === i ? { ...x, warehouseId: e.target.value } : x)))}>
+                          <option value="">{l.destination === 'consign' ? '由合作商选择' : '请选择仓'}</option>
+                          {warehouses.filter((w) => l.destination === 'own_warehouse' ? w.category !== 'partner' : w.category === 'partner' && (w.acceptsConsignment ?? true)).map((w) => <option key={w.id} value={w.id}>{w.name}</option>)}
+                        </select>
+                      </td>
+                      <td><Button size="sm" variant="ghost" onClick={() => toggleProduct(l.productId)}>删除</Button></td>
+                    </tr>
+                  );
+                })}
+              </tbody>
+            </table>
+            <div style={{ fontSize: 'var(--text-sm)', textAlign: 'right', borderTop: '1px solid var(--color-neutral-100)', paddingTop: 'var(--space-3)', marginBottom: 'var(--space-3)' }}>
+              已选 <strong className="mono">{lines.length}</strong> 种 · 合计数量 <strong className="mono" style={{ color: 'var(--color-module-current-base)', fontSize: 'var(--text-md)' }}>{lines.reduce((s, l) => s + (Number(l.qty) || 0), 0)}</strong> 件
+            </div>
+
             <div style={{ display: 'flex', gap: 'var(--space-3)', marginBottom: 'var(--space-3)' }}>
               <div style={{ flex: 1 }}><label className="drawer-label">期望到货日</label><input className="filter-input" type="date" style={{ width: '100%' }} value={expectedDate} onChange={(e) => setExpectedDate(e.target.value)} /></div>
               <div style={{ flex: 2 }}><label className="drawer-label">申请说明</label><input className="filter-input" style={{ width: '100%' }} value={remark} onChange={(e) => setRemark(e.target.value)} placeholder="如：安全库存预警 / 季节备货" /></div>
@@ -205,9 +385,13 @@ export default function PurchaseDemand() {
       {/* 生成采购单 */}
       {ordering && (
         <div className="category-dialog-overlay" onClick={() => setOrdering(null)}>
-          <div className="category-dialog" onClick={(e) => e.stopPropagation()} style={{ width: 760 }}>
+          <div className="category-dialog" onClick={(e) => e.stopPropagation()} style={{ width: ordering.kind === 'sales' ? 900 : 760, maxWidth: '96vw' }}>
             <div style={{ fontSize: 'var(--text-lg)', fontWeight: 'var(--font-semibold)', marginBottom: 4 }}>生成采购单 · {ordering.code}</div>
-            <div style={{ fontSize: 'var(--text-sm)', color: 'var(--color-neutral-500)', marginBottom: 'var(--space-3)' }}>选供货方（品牌商 / 供应商），按采购报价带出，可改成采购实价。</div>
+            <div style={{ fontSize: 'var(--text-sm)', color: 'var(--color-neutral-500)', marginBottom: 'var(--space-3)' }}>
+              {ordering.kind === 'sales'
+                ? '以销定采：填写实际采购数量（可大于申请数量，如整箱进货），选择先入仓再发货或直发客户，并指定多余数量的去向。'
+                : '选供货方（品牌商 / 供应商），按采购报价带出，可改成采购实价。'}
+            </div>
             <div style={{ display: 'flex', gap: 'var(--space-3)', marginBottom: 'var(--space-3)' }}>
               <div style={{ flex: 2 }}>
                 <label className="drawer-label">供货方 *</label>
@@ -227,16 +411,79 @@ export default function PurchaseDemand() {
                 </select>
               </div>
             </div>
+            {ordering.kind === 'sales' && (
+              <div style={{ display: 'flex', gap: 'var(--space-3)', marginBottom: 'var(--space-3)', flexWrap: 'wrap' }}>
+                <div>
+                  <label className="drawer-label">发货方式 *</label>
+                  <select className="filter-select" value={deliveryMode} onChange={(e) => setDeliveryMode(e.target.value as typeof deliveryMode)}>
+                    <option value="warehouse">先入仓再发货</option>
+                    <option value="direct">直发客户</option>
+                  </select>
+                </div>
+                {deliveryMode === 'warehouse' && (
+                  <div>
+                    <label className="drawer-label">入仓仓 *</label>
+                    <select className="filter-select" value={deliveryWarehouseId} onChange={(e) => setDeliveryWarehouseId(e.target.value)}>
+                      <option value="">请选择入仓仓</option>
+                      {warehouses.filter((w) => w.category !== 'partner' || (w.acceptsConsignment ?? true)).map((w) => (
+                        <option key={w.id} value={w.id}>{w.name}{w.category === 'partner' ? '（合作仓寄存）' : ''}</option>
+                      ))}
+                    </select>
+                  </div>
+                )}
+                {ordering.items.some((it) => Number(actualQty[it.productId] ?? it.qty) > it.qty) && (
+                  <>
+                    <div>
+                      <label className="drawer-label">多余数量去向 *</label>
+                      <select className="filter-select" value={surplusDestination} onChange={(e) => {
+                        const v = e.target.value as typeof surplusDestination;
+                        setSurplusDestination(v);
+                        const wh = warehouses.find((w) => v === 'consign' ? w.category === 'partner' && (w.acceptsConsignment ?? true) : w.category !== 'partner');
+                        setSurplusWarehouseId(wh?.id ?? '');
+                      }}>
+                        <option value="own_warehouse">入自有仓</option>
+                        <option value="consign">寄存合作仓</option>
+                      </select>
+                    </div>
+                    <div>
+                      <label className="drawer-label">多余数量收货仓 *</label>
+                      <select className="filter-select" value={surplusWarehouseId} onChange={(e) => setSurplusWarehouseId(e.target.value)}>
+                        <option value="">请选择</option>
+                        {warehouses.filter((w) => surplusDestination === 'consign' ? w.category === 'partner' && (w.acceptsConsignment ?? true) : w.category !== 'partner').map((w) => (
+                          <option key={w.id} value={w.id}>{w.name}</option>
+                        ))}
+                      </select>
+                    </div>
+                  </>
+                )}
+              </div>
+            )}
             <table className="detail-inline-table" style={{ marginBottom: 'var(--space-3)' }}>
-              <thead><tr><th>商品</th><th>数量</th><th>采购实价</th></tr></thead>
+              <thead>
+                <tr>
+                  <th>商品</th><th>申请数量</th>
+                  {ordering.kind === 'sales' && <th>实际采购数量</th>}
+                  {ordering.kind === 'sales' && <th>多余数量</th>}
+                  <th>采购实价</th>
+                </tr>
+              </thead>
               <tbody>
-                {ordering.items.map((it) => (
-                  <tr key={it.productId}>
-                    <td style={{ fontWeight: 500 }}>{it.productName}<span style={{ display: 'block', fontSize: 'var(--text-xs)', color: 'var(--color-neutral-400)' }}>{it.spec}</span></td>
-                    <td className="mono">{it.qty}</td>
-                    <td><input className="filter-input mono" style={{ width: 110 }} type="number" min={1} value={prices[it.productId] ?? ''} onChange={(e) => setPrices((m) => ({ ...m, [it.productId]: e.target.value }))} /></td>
-                  </tr>
-                ))}
+                {ordering.items.map((it) => {
+                  const actual = Number(actualQty[it.productId] ?? it.qty) || it.qty;
+                  return (
+                    <tr key={it.productId}>
+                      <td style={{ fontWeight: 500 }}>{it.productName}<span style={{ display: 'block', fontSize: 'var(--text-xs)', color: 'var(--color-neutral-400)' }}>{specOfProduct(it.productId, it.spec)}</span></td>
+                      <td className="mono">{it.qty}</td>
+                      {ordering.kind === 'sales' && (
+                        <td><input className="filter-input mono" style={{ width: 100, minWidth: 0 }} type="number" min={it.qty} value={actualQty[it.productId] ?? String(it.qty)} onChange={(e) => setActualQty((m) => ({ ...m, [it.productId]: e.target.value }))} /></td>
+                      )}
+                      {ordering.kind === 'sales' && (
+                        <td className="mono" style={{ color: actual > it.qty ? '#B26A00' : 'var(--color-neutral-400)' }}>{Math.max(0, actual - it.qty)}</td>
+                      )}
+                      <td><input className="filter-input mono" style={{ width: 110, minWidth: 0 }} type="number" min={1} value={prices[it.productId] ?? ''} onChange={(e) => setPrices((m) => ({ ...m, [it.productId]: e.target.value }))} /></td>
+                    </tr>
+                  );
+                })}
               </tbody>
             </table>
             {notice && <div style={{ padding: '8px 12px', background: '#FDECEA', color: '#C13A54', borderRadius: 'var(--radius-md)', fontSize: 'var(--text-sm)', marginBottom: 'var(--space-2)' }}>{notice}</div>}
@@ -254,17 +501,20 @@ export default function PurchaseDemand() {
           <div className="category-dialog" onClick={(e) => e.stopPropagation()} style={{ width: 600 }}>
             <div style={{ fontSize: 'var(--text-lg)', fontWeight: 'var(--font-semibold)', marginBottom: 'var(--space-2)' }}>采购申请 · {detail.code}</div>
             <div style={{ fontSize: 'var(--text-sm)', color: 'var(--color-neutral-500)', marginBottom: 'var(--space-3)' }}>
-              来源 {SOURCE_LABELS[detail.source]} · 申请人 {detail.applicant} · {detail.createTime}{detail.docCode ? ` · 已转 ${detail.docCode}` : ''}
+              {detail.kind === 'sales' ? '以销定采' : '备货采购'} · 来源 {SOURCE_LABELS[detail.source]} · 申请人 {detail.applicant} · {detail.createTime}{detail.docCode ? ` · 已转 ${detail.docCode}` : ''}
+              {detail.orderCode ? ` · 关联履约单 ${detail.orderCode}` : ''}
             </div>
             <table className="detail-inline-table" style={{ marginBottom: 'var(--space-3)' }}>
-              <thead><tr><th>商品</th><th>数量</th><th>去向</th><th>收货仓</th></tr></thead>
+              <thead><tr><th>商品</th><th>申请数量</th><th>去向</th><th>收货仓</th></tr></thead>
               <tbody>
                 {detail.items.map((it) => (
                   <tr key={it.productId}>
                     <td style={{ fontWeight: 500 }}>{it.productName}</td>
                     <td className="mono">{it.qty}</td>
-                    <td style={{ fontSize: 'var(--text-sm)' }}>{it.destination === 'customer' ? '直发客户' : it.destination === 'consign' ? '寄存合作仓' : '入自有仓'}</td>
-                    <td style={{ fontSize: 'var(--text-sm)' }}>{it.warehouseName ?? '—'}</td>
+                    <td style={{ fontSize: 'var(--text-sm)' }}>{detail.kind === 'sales'
+                      ? '生成采购单时确定'
+                      : it.destination === 'customer' ? '直发客户' : it.destination === 'consign' ? '寄存合作仓' : '入自有仓'}</td>
+                    <td style={{ fontSize: 'var(--text-sm)' }}>{detail.kind === 'sales' ? '—' : it.warehouseName ?? '—'}</td>
                   </tr>
                 ))}
               </tbody>
