@@ -48,15 +48,14 @@ export default function PurchaseOrderSettlement() {
   const [tab, setTab] = useState<Tab>('pending');
   const [keyword, setKeyword] = useState('');
 
-  /** 全部采购单（三种来源）的结算进度归类 */
+  /** 全部采购单（三种类型）的结算进度归类 */
   const rows = useMemo(() => poDocs.map((d) => {
     const st = purchaseStatementOfPo(purchaseStatements, d.id);
     const paid = purchasePaidOfPo(purchaseStatements, d.id);
     let stage: '待预付' | '待结算' | '结算中' | '已结算';
-    if (st?.status === 'closed') stage = '已结算';
-    else if (st && st.paymentStage === 'prepaid' && (st.prepaidAmount ?? 0) > 0 && st.payments.reduce((s, p) => s + p.amount, 0) >= (st.prepaidAmount ?? 0) - 0.001 && d.status !== 'delivered') stage = '待预付';
+    if (st?.status === 'closed' || d.settleStatus === 'settled') stage = '已结算';
     else if (st) stage = '结算中';
-    else if (d.status === 'confirmed' && d.deliveryMode === 'direct') stage = '待预付';
+    else if (d.settleStatus === 'pending_prepay') stage = '待预付';
     else stage = '待结算';
     /** 关联的销售履约单及其结算情况（按履约单 ID 找订单 → 所属销售结算单 → 收款/开票状态） */
     const order = orders.find((o) => o.id === d.childOrderId);
@@ -144,8 +143,8 @@ export default function PurchaseOrderSettlement() {
                       </>
                     ) : '—'}
                   </td>
-                  <td style={{ padding: '7pt 10pt', fontSize: 'var(--text-sm)' }}>{r.po.source === 'distribute' ? '合作商直发' : r.po.deliveryMode === 'direct' ? '以销定采·直发' : '以销定采·入库'}</td>
-                  <td className="mono" style={{ padding: '7pt 10pt' }}>{money(r.po.amount)}</td>
+                  <td style={{ padding: '7pt 10pt', fontSize: 'var(--text-sm)' }}>{r.po.type === 'transfer' ? '转派履约' : r.po.type === 'sales' ? '以销定采' : '备货采购'}</td>
+                  <td className="mono" style={{ padding: '7pt 10pt' }}>{money(r.po.payableAmount ?? r.po.amount)}</td>
                   <td className="mono" style={{ padding: '7pt 10pt', color: r.paid > 0 ? '#01795D' : 'var(--color-neutral-400)' }}>{money(r.paid)}</td>
                   <td className="mono" style={{ padding: '7pt 10pt', fontSize: 'var(--text-xs)' }}>{r.stmt ? `${r.stmt.code}${r.stmt.status !== 'closed' ? '（在途）' : ''}` : '—'}</td>
                   <td style={{ padding: '7pt 10pt' }}>

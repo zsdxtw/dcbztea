@@ -231,7 +231,7 @@ export default function SalesOverview() {
             <Table
               headers={['销售履约单号', '客户', '分发方式', '金额', '分发状态']}
               rows={recentFlow.map((o) => [
-                <span key="c" className="mono" style={{ fontWeight: 'var(--font-medium)' }}>{o.parentCode ? o.code : `${o.code}LY01`}</span>,
+                <span key="c" className="mono" style={{ fontWeight: 'var(--font-medium)' }}>{o.parentCode ? o.code : `${o.code}-LY01`}</span>,
                 <span key="cu" style={{ fontWeight: 'var(--font-medium)' }}>{o.customerName}</span>,
                 <span key="p">{pathLabel(o)}</span>,
                 <span key="a" className="mono">{money(o.totalAmount)}</span>,

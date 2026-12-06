@@ -50,6 +50,7 @@ const SELFOP_MENUS: { key: string; label: string; path: string; icon: ReactNode;
     icon: <svg viewBox="0 0 20 20" fill="none"><rect x="4" y="2" width="12" height="16" rx="2" stroke="currentColor" strokeWidth="1.3"/><path d="M7 6h6M7 9h6M7 12h4" stroke="currentColor" strokeWidth="1.2" strokeLinecap="round"/></svg>,
     children: [
       { label: '订单管理', path: '/selfop/orders' },
+      { label: '退货管理', path: '/selfop/returns' },
       { label: '物流跟踪', path: '/selfop/logistics' },
     ],
   },

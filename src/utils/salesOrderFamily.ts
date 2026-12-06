@@ -52,7 +52,7 @@ export interface FulfillmentUnit {
   underlying: ExternalOrder;
   /** 序号（1 起） */
   seq: number;
-  /** 履约单号：未拆分 = 母销售单号 + LY01；拆分后 = 子履约单号 */
+  /** 履约单号：未拆分 = 母销售单号 + -LY01；拆分后 = 子履约单号 */
   code: string;
   /** 是否默认履约单（未拆分，虚拟挂在母销售单上） */
   virtual: boolean;
@@ -78,7 +78,7 @@ export function fulfillmentUnitsOf(family: OrderFamily): FulfillmentUnit[] {
   return [{
     underlying: family.mother,
     seq: 1,
-    code: family.mother.code + 'LY01',
+    code: family.mother.code + '-LY01',
     virtual: true,
     createdAt: family.mother.entryTime,
     amount: family.mother.totalAmount,

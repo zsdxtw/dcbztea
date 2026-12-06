@@ -12,7 +12,7 @@ export type DrawerMode = 'view' | 'edit';
 interface DetailDrawerProps {
   open: boolean;
   onClose: () => void;
-  /** 头部徽标文字（如 "PD"、"SO"），留空不显示徽标 */
+  /** 头部徽标文字（如 "PD"、"XS"），留空不显示徽标 */
   badge?: string;
   /** 主标题（编号 / 名称） */
   title: ReactNode;

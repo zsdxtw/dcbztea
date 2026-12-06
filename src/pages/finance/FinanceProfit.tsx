@@ -4,7 +4,7 @@ import Card from '../../components/common/Card';
 import Table from '../../components/common/Table';
 import { useOrderFlowStore } from '../../stores/orderFlowStore';
 import { usePurchaseStore } from '../../stores/purchaseStore';
-import { usePriceStore } from '../../stores/priceStore';
+import { useInventoryStore } from '../../stores/inventoryStore';
 import { useSettlementStore, statementOfOrder, receivedOf } from '../../stores/settlementStore';
 import { receiveStateOf } from '../../utils/salesOrderFamily';
 import type {} from '../../types';
@@ -14,12 +14,12 @@ const money = (n: number) => `¥${n.toLocaleString()}`;
 /**
  * 财务 · 经营利润（订单 / 客户 / 商品 / 合作商 多维）
  * 口径：收入按<strong>实际回款</strong>计——对账单内按收款核销比例分摊（部分收款按已收金额计），未入对账单按订单级收款标记全额计；
- * 成本 = 关联采购单金额（直发）+ 平台仓出库成本（采购价估算）。
+ * 成本 = 关联采购单金额（直发）+ 销售出库单实际出库成本（先进先出批次成本）。
  */
 export default function FinanceProfit() {
   const orders = useOrderFlowStore((s) => s.orders);
   const purchaseDocs = usePurchaseStore((s) => s.docs);
-  const products = usePriceStore((s) => s.products);
+  const inventoryOutbounds = useInventoryStore((s) => s.outbounds);
   const statements = useSettlementStore((s) => s.salesStatements);
   const [dim, setDim] = useState<'order' | 'customer' | 'product' | 'partner'>('order');
 
@@ -35,11 +35,10 @@ export default function FinanceProfit() {
       .map((o) => {
         const pos = purchaseDocs.filter((d) => d.childOrderId === o.id);
         const purchaseCost = pos.reduce((s, d) => s + d.amount, 0);
-        // 平台仓出库成本：自营分仓包裹数量 × 采购价估算（市场价 55%）
-        const stockCost = (o.selfShipments ?? []).reduce((s, p) => s + p.items.reduce((x, i) => {
-          const m = products.find((pp) => pp.id === i.productId)?.marketPrice ?? 0;
-          return x + Math.round(m * 0.55) * i.qty;
-        }, 0), 0);
+        // 平台仓出库成本：销售出库单实际出库成本（按先进先出批次）
+        const stockCost = inventoryOutbounds
+          .filter((doc) => doc.status === 'done' && doc.orderId === o.id)
+          .reduce((s, doc) => s + doc.items.reduce((x, i) => x + Math.round((i.cost ?? 0) * i.qty), 0), 0);
         /* 营收按实际回款计（业务确认 E）：对账单内按收款核销 FIFO 分摊；未入对账单按订单级收款标记全额计 */
         const stmt = statementOfOrder(statements, o.id);
         let revenue = 0;
@@ -64,7 +63,7 @@ export default function FinanceProfit() {
           revenue, purchaseCost, stockCost, gross, net: gross,
         };
       });
-  }, [orders, purchaseDocs, products, statements]);
+  }, [orders, purchaseDocs, inventoryOutbounds, statements]);
 
   const totals = orderRows.reduce((acc, r) => ({
     revenue: acc.revenue + r.revenue, cost: acc.cost + r.purchaseCost + r.stockCost, gross: acc.gross + r.gross,

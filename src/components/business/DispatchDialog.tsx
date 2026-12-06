@@ -1,20 +1,22 @@
 import { useEffect, useMemo, useState } from 'react';
+import { specOfProduct } from '../../utils/productSpec';
 import Button from '../common/Button';
 import SplitDraftBuilder, { type DraftFulfillment, REMAINDER_DRAFT_ID } from './SplitDraftBuilder';
 import { ReportMatchPicker } from './ReportMatchDialog';
 import { useOrderFlowStore } from '../../stores/orderFlowStore';
 import { usePriceStore } from '../../stores/priceStore';
 import { useSupplierStore } from '../../stores/supplierStore';
+import { useCustomerStore, customerRateOf, orderPlatformRate } from '../../stores/customerStore';
 import { useScoreStore, getScoreSummary } from '../../stores/scoreStore';
 import { PROVINCE_NAMES, getCities, getDistricts, regionTextOf } from '../../data/regions';
-import { getStock, getWarehouseStock } from '../../data/stock';
+import { useInventoryStore } from '../../stores/inventoryStore';
+import { commissionPriceOf, dachaRateOf, profitOfCommission } from '../../utils/purchasePricing';
 import type { ExternalOrder, ExternalOrderItem, RegionScope, SupplierItem } from '../../types';
 
 const money = (n: number) => `¥${n.toLocaleString()}`;
 const PAGE_SIZE = 10;
 
 type Direction = 'self' | 'report' | 'compare' | 'assign';
-type CompareTypeScope = 'both' | 'service' | 'supplier';
 type CoopMode = 'supplier' | 'service';
 
 /** 单个履约单 TAB 的分发配置（确认后暂存，全部 TAB 配置完统一落库） */
@@ -22,13 +24,13 @@ interface TabConfig {
   direction: Direction;
   supplierId?: string;
   supplierMode?: CoopMode;
-  compareTypeScope?: CompareTypeScope;
-  compareMode?: CoopMode;
   floorType?: 'discount' | 'price';
   floorValue?: string;
   scope?: { province?: string; city?: string; district?: string };
   /** 报备匹配：人工勾选的报备编号（可多选，转给首家勾选报备的合作商） */
   reportCodes?: string[];
+  /** 指定转派·服务商差价模式：手工输入采购价（商品 ID → 单价） */
+  purchasePrices?: Record<string, string>;
 }
 
 interface Props {
@@ -43,11 +45,7 @@ interface Props {
   onGoSplit?: () => void;
 }
 
-const partnerTypeLabel = (s: SupplierItem) =>
-  (['brand', 'service', 'supplier'] as const)
-    .filter((t) => s.types.includes(t))
-    .map((t) => (t === 'brand' ? '品牌商' : t === 'service' ? '服务商' : '供应商'))
-    .join(' / ');
+const partnerTypeLabel = (s: SupplierItem) => (s.types.includes('service') ? '服务商' : s.types.includes('brand') ? '品牌商' : '供应商');
 
 /**
  * 共用分发弹窗，下方四方向「自营（淡茶半盏）/ 转派-报备 / 转派-比单 / 转派-指定」：
@@ -57,10 +55,11 @@ const partnerTypeLabel = (s: SupplierItem) =>
  */
 export default function DispatchDialog({ order, mode, onClose, onDone, onGoSplit }: Props) {
   const products = usePriceStore((s) => s.products);
-  const purchaseRules = usePriceStore((s) => s.purchaseRules);
   const suppliers = useSupplierStore((s) => s.suppliers);
+  const customers = useCustomerStore((s) => s.customers);
   const scoreEntries = useScoreStore((s) => s.entries);
   const settings = useOrderFlowStore((s) => s.settings);
+  const invBatches = useInventoryStore((s) => s.batches);
   const store = useOrderFlowStore;
 
   const [drafts, setDrafts] = useState<DraftFulfillment[]>([]);
@@ -76,13 +75,13 @@ export default function DispatchDialog({ order, mode, onClose, onDone, onGoSplit
   const [direction, setDirection] = useState<Direction>('self');
   const [supplierId, setSupplierId] = useState('');
   const [supplierMode, setSupplierMode] = useState<'' | CoopMode>('');
-  const [compareTypeScope, setCompareTypeScope] = useState<CompareTypeScope>('both');
-  const [compareMode, setCompareMode] = useState<'' | CoopMode>('');
   const [floorType, setFloorType] = useState<'discount' | 'price'>('discount');
   const [floorValue, setFloorValue] = useState('88');
   const [scopeProv, setScopeProv] = useState('');
   const [scopeCity, setScopeCity] = useState('');
   const [scopeDist, setScopeDist] = useState('');
+  /** 指定转派：手工采购价（商品 ID → 输入值，仅服务商差价模式） */
+  const [manualPrices, setManualPrices] = useState<Record<string, string>>({});
 
   /** 指定：列表筛选项（不属于单张 TAB 配置） */
   const [supplierProv, setSupplierProv] = useState('');
@@ -90,20 +89,18 @@ export default function DispatchDialog({ order, mode, onClose, onDone, onGoSplit
   const [supplierDist, setSupplierDist] = useState('');
   const [supplierKw, setSupplierKw] = useState('');
   const [supplierBrand, setSupplierBrand] = useState('');
-  const [supplierType, setSupplierType] = useState<'' | 'brand' | 'service' | 'supplier'>('');
   const [supplierPage, setSupplierPage] = useState(1);
 
   const loadCfg = (c?: TabConfig) => {
     setDirection(c?.direction ?? 'self');
     setSupplierId(c?.supplierId ?? '');
     setSupplierMode(c?.supplierMode ?? '');
-    setCompareTypeScope(c?.compareTypeScope ?? 'both');
-    setCompareMode(c?.compareMode ?? '');
     setFloorType(c?.floorType ?? 'discount');
     setFloorValue(c?.floorValue ?? '88');
     setScopeProv(c?.scope?.province ?? '');
     setScopeCity(c?.scope?.city ?? '');
     setScopeDist(c?.scope?.district ?? '');
+    setManualPrices(c?.purchasePrices ?? {});
   };
 
   /** 重置：清空拆单草稿与全部分发配置，恢复为未拆分的整单状态 */
@@ -116,7 +113,7 @@ export default function DispatchDialog({ order, mode, onClose, onDone, onGoSplit
     setNotice('已重置，拆单与分发配置已清空');
     loadCfg(undefined);
     setSupplierProv(''); setSupplierCity(''); setSupplierDist(''); setSupplierKw('');
-    setSupplierBrand(''); setSupplierType(''); setSupplierPage(1);
+    setSupplierBrand(''); setSupplierPage(1);
   };
 
   /* 每次打开新的分发对象时重置 */
@@ -129,7 +126,7 @@ export default function DispatchDialog({ order, mode, onClose, onDone, onGoSplit
     setNoticeOk(false);
     loadCfg(undefined);
     setSupplierProv(''); setSupplierCity(''); setSupplierDist(''); setSupplierKw('');
-    setSupplierBrand(''); setSupplierType(''); setSupplierPage(1);
+    setSupplierBrand(''); setSupplierPage(1);
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [order?.id]);
 
@@ -179,18 +176,17 @@ export default function DispatchDialog({ order, mode, onClose, onDone, onGoSplit
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [order, tabs, selected]);
 
-  /* 转去自营：库存 / 采购缺口 / 采购价区间 */
-  const selfPlan = useMemo(() => unitItems.map((it) => {
-    const stock = getStock(it.productId);
-    const wh = getWarehouseStock(it.productId);
-    const need = Math.max(0, it.quantity - stock);
-    const rules = purchaseRules.filter((r) => r.productId === it.productId && r.status === 'active');
-    const prices = rules.map((r) => r.purchasePrice);
-    const p = products.find((x) => x.id === it.productId) ?? products.find((x) => x.name === it.productName);
-    const low = prices.length ? Math.min(...prices) : Math.round((p?.marketPrice ?? it.price) * 0.5);
-    const high = prices.length ? Math.max(...prices) : Math.round((p?.marketPrice ?? it.price) * 0.6);
-    return { it, stock, wh, need, low, high };
-  }), [unitItems, purchaseRules, products]);
+  /* 转去自营：库存 / 采购缺口（平台可用 = 自有仓 + 寄售；采购取价统一走合作商报价） */
+  const selfPlan = useMemo(() => {
+    const inv = useInventoryStore.getState();
+    return unitItems.map((it) => {
+      const stock = inv.platformAvailableOf(it.productId);
+      const wh = inv.warehouseStock(it.productId);
+      const need = Math.max(0, it.quantity - stock);
+      const p = products.find((x) => x.id === it.productId) ?? products.find((x) => x.name === it.productName);
+      return { it, stock, wh, need, marketPrice: p?.marketPrice ?? it.price };
+    });
+  }, [unitItems, products, invBatches]);
 
   /* ── 指定：合作商筛选（列表筛选，不属于单张 TAB 配置） ── */
   const brandOptions = useMemo(
@@ -199,17 +195,18 @@ export default function DispatchDialog({ order, mode, onClose, onDone, onGoSplit
   );
   const filteredSuppliers = useMemo(() => suppliers.filter((s) => {
     if (s.status !== 'active') return false;
+    // 转派-指定仅服务商；品牌商 / 供应商只用于自营采购入库、采购直发
+    if (!s.types.includes('service')) return false;
     if (supplierProv && s.registeredProvince !== supplierProv && s.contactProvince !== supplierProv) return false;
     if (supplierCity && s.registeredCity !== supplierCity && s.contactCity !== supplierCity) return false;
     if (supplierDist && s.registeredDistrict !== supplierDist && s.contactDistrict !== supplierDist) return false;
     if (supplierKw && !s.name.includes(supplierKw)) return false;
     if (supplierBrand && !(s.mainBrands ?? []).includes(supplierBrand)) return false;
-    if (supplierType && !s.types.includes(supplierType)) return false;
     return true;
-  }), [suppliers, supplierProv, supplierCity, supplierDist, supplierKw, supplierBrand, supplierType]);
+  }), [suppliers, supplierProv, supplierCity, supplierDist, supplierKw, supplierBrand]);
   const supplierPages = Math.max(1, Math.ceil(filteredSuppliers.length / PAGE_SIZE));
   const pagedSuppliers = filteredSuppliers.slice((supplierPage - 1) * PAGE_SIZE, supplierPage * PAGE_SIZE);
-  useEffect(() => { setSupplierPage(1); }, [supplierProv, supplierCity, supplierDist, supplierKw, supplierBrand, supplierType]);
+  useEffect(() => { setSupplierPage(1); }, [supplierProv, supplierCity, supplierDist, supplierKw, supplierBrand]);
 
   const supplierCityOpts = supplierProv ? getCities(supplierProv).map((c) => c.name) : [];
   const supplierDistOpts = supplierProv && supplierCity ? getDistricts(supplierProv, supplierCity) : [];
@@ -218,15 +215,42 @@ export default function DispatchDialog({ order, mode, onClose, onDone, onGoSplit
 
   const scoreOf = (s: SupplierItem) => getScoreSummary({ entries: scoreEntries, supplierId: s.id, supplierName: s.name });
 
+  /* ── 指定转派：仅服务商，合作模式由用户选择扣点 / 差价 ── */
+  const selSupplier = suppliers.find((s) => s.id === supplierId);
+  /** 淡茶扣点 = 客户扣点 + 平台扣点 */
+  const dachaRate = order ? dachaRateOf(order) : 0;
+  const custRate = order ? customerRateOf(order.customerCode, order.customerName) : 0;
+  const platRate = order ? orderPlatformRate(order) : 0;
+  const hasCustomerRate = useMemo(() => {
+    if (!order) return true;
+    const c = customers.find((x) => (order.customerCode && x.customerCode === order.customerCode) || x.name === order.customerName);
+    return typeof c?.customerRate === 'number';
+  }, [customers, order]);
+
+  /** 单行采购价 / 淡茶利润：扣点模式按淡茶扣点计算；差价模式手工输入 */
+  const priceRowOf = (it: ExternalOrderItem) => {
+    if (!selSupplier) return { purchase: 0, manualRequired: false, profit: 0 };
+    if (supplierMode === 'service') {
+      const purchase = commissionPriceOf(it.price, dachaRate);
+      return {
+        purchase,
+        manualRequired: false,
+        profit: profitOfCommission(it.price * it.quantity, custRate),
+      };
+    }
+    const manual = Number(manualPrices[it.productId]);
+    const purchase = Number.isFinite(manual) && manual > 0 ? manual : 0;
+    return { purchase, manualRequired: true, profit: (it.price - purchase) * it.quantity };
+  };
+
   const workingCfg = (): TabConfig => ({
     direction,
     supplierId: supplierId || undefined,
     supplierMode: (supplierMode || undefined) as CoopMode | undefined,
-    compareTypeScope,
-    compareMode: (compareMode || undefined) as CoopMode | undefined,
     floorType,
     floorValue,
     scope: { province: scopeProv || undefined, city: scopeCity || undefined, district: scopeDist || undefined },
+    purchasePrices: manualPrices,
   });
 
   /** 切换 TAB：暂存未预确定 TAB 的编辑态，载入目标 TAB 的已选配置 */
@@ -247,18 +271,21 @@ export default function DispatchDialog({ order, mode, onClose, onDone, onGoSplit
   /** 单张 TAB 配置校验 */
   const validate = (): string => {
     if (direction === 'assign') {
-      if (!supplierMode) return '请选择本单合作模式（差价 / 扣点）';
-      if (!supplierId) return '请选择合作商';
+      if (!supplierId) return '请选择服务商（转派-指定仅支持服务商）';
+      if (!supplierMode) return '请选择本单合作模式（扣点 / 差价）';
+      for (const it of unitItems) {
+        const row = priceRowOf(it);
+        if (row.manualRequired && !(row.purchase > 0)) return `请填写「${it.productName}」的采购价`;
+      }
     }
     if (direction === 'compare') {
-      if (!compareMode) return '请选择本单合作模式（差价 / 扣点）';
       if (!(Number(floorValue) > 0)) return '请填写有效底价';
     }
     return '';
   };
 
   /** 执行单张履约单的分发；返回失败提示（成功为空串） */
-  const applyOne = (targetId: string, cfg?: TabConfig): string => {
+  const applyOne = (targetId: string, cfg?: TabConfig, items: ExternalOrderItem[] = unitItems): string => {
     if (!cfg) return '缺少分发配置';
     if (cfg.direction === 'self') {
       store.getState().chooseSelfPath(targetId);
@@ -267,21 +294,30 @@ export default function DispatchDialog({ order, mode, onClose, onDone, onGoSplit
     if (cfg.direction === 'assign') {
       const s = suppliers.find((x) => x.id === cfg.supplierId);
       if (!s) return '合作商不存在或已停用';
-      store.getState().assignPartner(targetId, s.id, s.name, cfg.supplierMode);
-      return '';
+      if (!s.types.includes('service')) return '转派-指定仅支持服务商承接（品牌商 / 供应商只参与自营采购）';
+      const mode: CoopMode = cfg.supplierMode ?? 'service';
+      // 差价模式：手工采购价随单固化
+      const prices: Record<string, number> = {};
+      if (mode === 'supplier') {
+        for (const it of items) {
+          const v = Number(cfg.purchasePrices?.[it.productId]);
+          if (Number.isFinite(v) && v > 0) prices[it.productId] = v;
+        }
+      }
+      const r = store.getState().assignPartner(
+        targetId, s.id, s.name, mode,
+        Object.keys(prices).length > 0 ? prices : undefined,
+      );
+      return r.ok ? '' : r.msg;
     }
     if (cfg.direction === 'compare') {
       const v = Number(cfg.floorValue);
       if (!(v > 0)) return '底价无效';
-      const scope = cfg.compareTypeScope ?? 'both';
-      const partnerTypes = scope === 'both' ? ['service', 'supplier'] as const : [scope] as const;
       const region: RegionScope | undefined = cfg.scope && (cfg.scope.province || cfg.scope.city || cfg.scope.district)
         ? cfg.scope
         : undefined;
-      const r = store.getState().startCompare(targetId, { type: cfg.floorType ?? 'discount', value: v }, region, {
-        partnerTypes: [...partnerTypes],
-        coopMode: cfg.compareMode,
-      });
+      // 比单固定：仅服务商 · 扣点模式
+      const r = store.getState().startCompare(targetId, { type: cfg.floorType ?? 'discount', value: v }, region);
       return r.ok ? '' : r.msg;
     }
     const r = store.getState().matchReportManual(targetId, cfg.reportCodes ?? []);
@@ -363,7 +399,7 @@ export default function DispatchDialog({ order, mode, onClose, onDone, onGoSplit
         if (err) { setNoticeOk(false); setNotice(`「${labelOf(REMAINDER_DRAFT_ID)}」分发失败：${err}`); return; }
         onDone('已整单分发（该销售单即一张履约单）');
       } else {
-        onDone(`已生成 1 张履约单（${o.code}LY01），进入待分发`);
+        onDone(`已生成 1 张履约单（${o.code}-LY01），进入待分发`);
       }
       onClose();
       return;
@@ -379,7 +415,7 @@ export default function DispatchDialog({ order, mode, onClose, onDone, onGoSplit
       const tabId = orderedIds[i];
       const cfg = tabId ? cfgOf(tabId) : undefined;
       if (!cfg) continue;
-      const err = applyOne(res.created[i].id, cfg);
+      const err = applyOne(res.created[i].id, cfg, res.created[i].items);
       if (err) { setNoticeOk(false); setNotice(`「${labelOf(tabId)}」分发失败：${err}`); return; }
       dispatched += 1;
     }
@@ -448,7 +484,7 @@ export default function DispatchDialog({ order, mode, onClose, onDone, onGoSplit
                 />
                 <div style={{ marginTop: 'var(--space-2)', fontSize: 'var(--text-xs)', color: 'var(--color-neutral-400)' }}>
                   {drafts.length === 0
-                    ? `未拆出履约单 TAB：确认后整个销售单作为一张履约单（${order.code}LY01）；未预确定分发方式的进入待分发。`
+                    ? `未拆出履约单 TAB：确认后整个销售单作为一张履约单（${order.code}-LY01）；未预确定分发方式的进入待分发。`
                     : '剩余部分以虚线 TAB 排在末尾，可与其他 TAB 分别预确定分发方式；未预确定的履约单确认后进入待分发。'}
                 </div>
               </>
@@ -478,7 +514,7 @@ export default function DispatchDialog({ order, mode, onClose, onDone, onGoSplit
                   自营仓优先发货，库存不足部分按以销定采生成采购需求。
                 </div>
                 <table className="detail-inline-table">
-                  <thead><tr><th>商品名称</th><th>订单数量</th><th>当前库存</th><th>仓库分布</th><th>需采购</th><th>采购价区间</th></tr></thead>
+                  <thead><tr><th>商品名称</th><th>订单数量</th><th>当前库存</th><th>仓库分布</th><th>需采购</th><th>市场价</th></tr></thead>
                   <tbody>
                     {selfPlan.map((r) => (
                       <tr key={r.it.productId}>
@@ -487,7 +523,7 @@ export default function DispatchDialog({ order, mode, onClose, onDone, onGoSplit
                         <td className="mono" style={{ color: r.stock > 0 ? '#01795D' : '#C62828' }}>{r.stock}</td>
                         <td style={{ fontSize: 'var(--text-sm)' }}>{r.wh.length ? r.wh.map((w) => `${w.warehouseName} ${w.qty}`).join(' / ') : '—'}</td>
                         <td className="mono" style={{ color: r.need > 0 ? '#B26A00' : 'var(--color-neutral-400)' }}>{r.need}</td>
-                        <td className="mono">{money(r.low)} - {money(r.high)}</td>
+                        <td className="mono">{money(r.marketPrice)}</td>
                       </tr>
                     ))}
                   </tbody>
@@ -497,19 +533,10 @@ export default function DispatchDialog({ order, mode, onClose, onDone, onGoSplit
 
             {direction === 'assign' && (
               <div>
-                {/* 第一行：本单合作模式（必选） */}
-                <div style={{ display: 'flex', alignItems: 'center', gap: 'var(--space-2)', marginBottom: 'var(--space-2)' }}>
-                  <span style={{ fontSize: 'var(--text-sm)', fontWeight: 'var(--font-medium)' }}>
-                    本单合作模式 <span style={{ color: '#C62828' }}>*</span>
-                  </span>
-                  <select className="filter-select" value={supplierMode} onChange={(e) => setSupplierMode(e.target.value as typeof supplierMode)} style={{ minWidth: 160 }}>
-                    <option value="">请选择合作模式</option>
-                    <option value="supplier">差价模式</option>
-                    <option value="service">扣点模式</option>
-                  </select>
-                  <span style={{ fontSize: 'var(--text-xs)', color: 'var(--color-neutral-400)' }}>该订单与本单合作商的合作模式（必选）</span>
+                <div style={{ fontSize: 'var(--text-sm)', color: 'var(--color-neutral-500)', marginBottom: 'var(--space-2)', lineHeight: 1.7 }}>
+                  转派-指定<strong>仅支持服务商</strong>承接（扣点 / 差价模式）；品牌商、供应商只用于自营采购入库与采购直发，不参与转派履约。
                 </div>
-                {/* 第二行：列表筛选项 */}
+                {/* 第一行：列表筛选项 */}
                 <div style={{ display: 'flex', gap: 'var(--space-2)', flexWrap: 'wrap', marginBottom: 'var(--space-2)' }}>
                   <select className="filter-select" value={supplierProv} onChange={(e) => { setSupplierProv(e.target.value); setSupplierCity(''); setSupplierDist(''); }}>
                     <option value="">全部省份</option>
@@ -527,26 +554,28 @@ export default function DispatchDialog({ order, mode, onClose, onDone, onGoSplit
                     <option value="">全部主营品牌</option>
                     {brandOptions.map((b) => <option key={b} value={b}>{b}</option>)}
                   </select>
-                  <select className="filter-select" value={supplierType} onChange={(e) => setSupplierType(e.target.value as typeof supplierType)}>
-                    <option value="">全部类型</option>
-                    <option value="brand">品牌商</option>
-                    <option value="service">服务商</option>
-                    <option value="supplier">供应商</option>
-                  </select>
                   <input className="filter-input" placeholder="搜索合作商名称..." value={supplierKw} onChange={(e) => setSupplierKw(e.target.value)} style={{ width: 160 }} />
-                  <span style={{ fontSize: 'var(--text-xs)', color: 'var(--color-neutral-400)', alignSelf: 'center' }}>共 {filteredSuppliers.length} 家</span>
+                  <span style={{ fontSize: 'var(--text-xs)', color: 'var(--color-neutral-400)', alignSelf: 'center' }}>共 {filteredSuppliers.length} 家服务商</span>
                 </div>
                 <table className="detail-inline-table">
-                  <thead><tr><th></th><th>合作商</th><th>类型</th><th>主营品牌</th><th>积分</th><th>履约率</th><th>地区</th></tr></thead>
+                  <thead><tr><th></th><th>服务商</th><th>主营品牌</th><th>积分</th><th>履约率</th><th>地区</th></tr></thead>
                   <tbody>
-                    {pagedSuppliers.length === 0 && <tr><td colSpan={7} style={{ textAlign: 'center', color: 'var(--color-neutral-400)', padding: 'var(--space-3)' }}>当前筛选条件下暂无合作商</td></tr>}
+                    {pagedSuppliers.length === 0 && <tr><td colSpan={6} style={{ textAlign: 'center', color: 'var(--color-neutral-400)', padding: 'var(--space-3)' }}>当前筛选条件下暂无服务商</td></tr>}
                     {pagedSuppliers.map((s) => {
                       const sc = scoreOf(s);
                       return (
                         <tr key={s.id}>
-                          <td><input type="radio" name="dispatch-supplier" checked={supplierId === s.id} onChange={() => setSupplierId(s.id)} /></td>
+                          <td>
+                            <input
+                              type="radio" name="dispatch-supplier" checked={supplierId === s.id}
+                              onChange={() => {
+                                setSupplierId(s.id);
+                                setSupplierMode('');
+                                setManualPrices({});
+                              }}
+                            />
+                          </td>
                           <td style={{ fontWeight: 'var(--font-medium)' }}>{s.name}</td>
-                          <td style={{ fontSize: 'var(--text-sm)' }}>{partnerTypeLabel(s)}</td>
                           <td style={{ fontSize: 'var(--text-sm)' }}>{(s.mainBrands ?? []).join('、') || '—'}</td>
                           <td className="mono">{sc.total}</td>
                           <td className="mono">{sc.ontimeRate}%</td>
@@ -563,28 +592,85 @@ export default function DispatchDialog({ order, mode, onClose, onDone, onGoSplit
                     <Button size="sm" variant="ghost" disabled={supplierPage >= supplierPages} onClick={() => setSupplierPage(supplierPage + 1)}>下一页</Button>
                   </div>
                 )}
+
+                {/* 选中合作商：合作模式 + 采购价明细 */}
+                {selSupplier && (
+                  <div style={{ marginTop: 'var(--space-3)', paddingTop: 'var(--space-3)', borderTop: '1px dashed var(--color-neutral-200)' }}>
+                    <div style={{ display: 'flex', alignItems: 'center', gap: 'var(--space-3)', flexWrap: 'wrap', marginBottom: 'var(--space-2)' }}>
+                      <span style={{ fontSize: 'var(--text-sm)' }}>
+                        已选服务商：<strong>{selSupplier.name}</strong>
+                        <span style={{ color: 'var(--color-neutral-400)', marginLeft: 6 }}>{partnerTypeLabel(selSupplier)}</span>
+                      </span>
+                      <span style={{ display: 'flex', alignItems: 'center', gap: 'var(--space-2)' }}>
+                        <span style={{ fontSize: 'var(--text-sm)', fontWeight: 'var(--font-medium)' }}>合作模式 <span style={{ color: '#C62828' }}>*</span></span>
+                        <select className="filter-select" value={supplierMode} onChange={(e) => setSupplierMode(e.target.value as typeof supplierMode)} style={{ minWidth: 140 }}>
+                          <option value="">请选择</option>
+                          <option value="service">扣点模式</option>
+                          <option value="supplier">差价模式</option>
+                        </select>
+                      </span>
+                    </div>
+
+                    {supplierMode === 'service' && (
+                      <div style={{ fontSize: 'var(--text-xs)', color: 'var(--color-neutral-500)', marginBottom: 'var(--space-2)' }}>
+                        客户扣点 {custRate}% · 平台扣点 {platRate}% · 淡茶扣点 {dachaRate}% · 采购价 = 销售实价 ×（1 − 淡茶扣点）
+                        {!hasCustomerRate && <span style={{ color: '#B26A00' }}>（该客户未设置客户扣点，采购价暂无扣点空间）</span>}
+                      </div>
+                    )}
+                    {supplierMode === 'supplier' && (
+                      <div style={{ fontSize: 'var(--text-xs)', color: 'var(--color-neutral-500)', marginBottom: 'var(--space-2)' }}>
+                        差价模式：请逐行手工输入采购价（必填）。
+                      </div>
+                    )}
+
+                    {supplierMode && (
+                      <table className="detail-inline-table">
+                        <thead>
+                          <tr>
+                            <th>商品</th><th>数量</th><th>销售实价</th>
+                            <th>采购价</th><th>淡茶利润</th>
+                          </tr>
+                        </thead>
+                        <tbody>
+                          {unitItems.map((it) => {
+                            const row = priceRowOf(it);
+                            return (
+                              <tr key={it.productId}>
+                                <td style={{ fontWeight: 'var(--font-medium)' }}>{it.productName}<span style={{ color: 'var(--color-neutral-400)', marginLeft: 4, fontSize: 'var(--text-xs)' }}>{specOfProduct(it.productId, it.spec)}</span></td>
+                                <td className="mono">{it.quantity}</td>
+                                <td className="mono">{money(it.price)}</td>
+                                <td>
+                                  {row.manualRequired ? (
+                                    <input
+                                      className="filter-input mono" type="number" min={0} placeholder="请输入采购价"
+                                      value={manualPrices[it.productId] ?? ''}
+                                      onChange={(e) => setManualPrices((m) => ({ ...m, [it.productId]: e.target.value }))}
+                                      style={{ width: 120 }}
+                                    />
+                                  ) : (
+                                    <span className="mono">{money(row.purchase)}</span>
+                                  )}
+                                </td>
+                                <td className="mono" style={{ color: row.profit >= 0 ? '#01795D' : '#C62828' }}>
+                                  {row.purchase > 0 ? money(row.profit) : '—'}
+                                </td>
+                              </tr>
+                            );
+                          })}
+                        </tbody>
+                      </table>
+                    )}
+                  </div>
+                )}
               </div>
             )}
 
             {direction === 'compare' && (
               <div>
+                <div style={{ padding: 'var(--space-2) var(--space-3)', background: 'var(--color-module-current-lightest)', borderRadius: 'var(--radius-md)', fontSize: 'var(--text-sm)', color: 'var(--color-neutral-600)', marginBottom: 'var(--space-3)' }}>
+                  比单固定：<strong>仅服务商参加 · 扣点模式</strong>。采购价 = 比单报价 ×（1 − 淡茶扣点），淡茶扣点 = 客户扣点 + 平台扣点（直接销售平台扣点为 0）。
+                </div>
                 <div style={{ display: 'flex', gap: 'var(--space-3)', alignItems: 'flex-end', flexWrap: 'wrap', marginBottom: 'var(--space-3)' }}>
-                  <div>
-                    <label className="drawer-label">合作商类型</label>
-                    <select className="filter-select" value={compareTypeScope} onChange={(e) => setCompareTypeScope(e.target.value as CompareTypeScope)}>
-                      <option value="both">服务商 + 供应商</option>
-                      <option value="service">仅服务商</option>
-                      <option value="supplier">仅供应商</option>
-                    </select>
-                  </div>
-                  <div>
-                    <label className="drawer-label">本单合作模式 <span style={{ color: '#C62828' }}>*</span></label>
-                    <select className="filter-select" value={compareMode} onChange={(e) => setCompareMode(e.target.value as typeof compareMode)}>
-                      <option value="">请选择合作模式</option>
-                      <option value="supplier">差价模式</option>
-                      <option value="service">扣点模式</option>
-                    </select>
-                  </div>
                   <div>
                     <label className="drawer-label">底价方式</label>
                     <select className="filter-select" value={floorType} onChange={(e) => setFloorType(e.target.value as 'discount' | 'price')}>
@@ -652,7 +738,7 @@ export default function DispatchDialog({ order, mode, onClose, onDone, onGoSplit
                   {mode === 'sales'
                     ? '勾选报备后点击「预确定」锁定该履约单 TAB；确认拆单时同步转出报备合作商。'
                     : '点击底部「确认分发」后整单直接转出至所选报备合作商。'}
-                  无货源订单报备确认后订单退回待分发，由平台自营或转派供货商。
+                  无货源订单报备确认后订单退回待分发，由平台自营或转派服务商。
                 </div>
                 <ReportMatchPicker
                   order={order}

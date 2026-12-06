@@ -17,8 +17,6 @@ export default function PartnerDashboard() {
   const navigate = useNavigate();
   const auth = getPartnerAuth();
   const reports = useReportStore((s) => s.reports);
-  /** 报备审批通过后自动转入的订单 */
-  const transferred = getTransferredOrders(reports);
 
   /** 订单处理流转中心：我的流转订单 + 商机大厅（比单） */
   const suppliers = useSupplierStore((s) => s.suppliers);
@@ -33,10 +31,17 @@ export default function PartnerDashboard() {
   const [noticeDetail, setNoticeDetail] = useState<PartnerNotice | null>(null);
 
   const myId = auth?.supplierId ?? suppliers.find((s) => s.terminal.enabled && s.terminal.username === auth?.username)?.id;
-  const myName = suppliers.find((s) => s.id === myId)?.name ?? auth?.name ?? '';
+  const mySupplier = suppliers.find((s) => s.id === myId);
+  const myName = mySupplier?.name ?? auth?.name ?? '';
+  /** 服务商看销售订单 / 报备；品牌商、供应商看供货订单 / 供货报价 */
+  const isService = !!mySupplier?.types.includes('service');
+  const isSupply = !!mySupplier?.types.includes('brand') || !!mySupplier?.types.includes('supplier');
+  const orderPath = isService ? '/partner/orders' : '/partner/supply-orders';
+  /** 报备审批通过后自动转入的订单（仅当前服务商名下） */
+  const transferred = getTransferredOrders(isService ? reports.filter((r) => r.partnerName === myName) : []);
   const flowOrders = useMemo(
-    () => (myId ? getPartnerFlowOrders(myId) : []),
-    [flowVersion, myId],
+    () => (isService && myId ? getPartnerFlowOrders(myId) : []),
+    [flowVersion, myId, isService],
   );
   const myScore = getScoreSummary({ entries: scoreEntries, supplierId: myId ?? '', supplierName: myName });
 
@@ -44,11 +49,11 @@ export default function PartnerDashboard() {
   const flowDoing = flowOrders.filter((o) => o.status === 'accepted' || o.status === 'shipping').length;
   const flowDelivered = flowOrders.filter((o) => o.status === 'confirmed');
 
-  const pendingCount = flowPending + transferred.filter(o => o.status === 'pending').length + partnerOrders.filter(o => o.status === 'pending').length;
+  const pendingCount = flowPending + transferred.filter(o => o.status === 'pending').length + (isService ? partnerOrders.filter(o => o.status === 'pending').length : 0);
   const shippingCount = flowDoing
     + transferred.filter(o => o.status === 'accepted' || o.status === 'shipping').length
-    + partnerOrders.filter(o => o.status === 'accepted' || o.status === 'shipping').length;
-  const hallCount = flowVersion.filter((o) => o.processStatus === 'comparing').length;
+    + (isService ? partnerOrders.filter(o => o.status === 'accepted' || o.status === 'shipping').length : 0);
+  const hallCount = isService ? flowVersion.filter((o) => o.processStatus === 'comparing').length : 0;
   const unsettled = partnerSettlements.find(s => s.status === 'unsettled');
   const waitSettleAmount = (unsettled?.settleAmount ?? 0) + flowDelivered.reduce((sum, o) => sum + o.totalAmount, 0);
   const waitSettleCount = (unsettled?.orderCount ?? 0) + flowDelivered.length;
@@ -68,23 +73,33 @@ export default function PartnerDashboard() {
   ];
 
   const todos = [
-    { label: '待接单订单', count: pendingCount, path: '/partner/orders', desc: '请尽快确认接单并安排发货' },
-    { label: '履约中订单', count: shippingCount, path: '/partner/orders', desc: '跟进物流（运输中 / 妥投）' },
-    { label: '审核中报备', count: reportPending, path: '/partner/reports', desc: '报备审核中，请留意审核结果' },
+    { label: isService ? '待接单订单' : '待处理采购单', count: pendingCount, path: orderPath, desc: isService ? '请尽快确认接单并安排发货' : '请尽快确认接单并安排发货' },
+    { label: isService ? '履约中订单' : '执行中采购单', count: shippingCount, path: orderPath, desc: isService ? '跟进物流（运输中 / 妥投）' : '跟进发货与入库进度' },
+    ...(isService ? [{ label: '审核中报备', count: reportPending, path: '/partner/reports', desc: '报备审核中，请留意审核结果' }] : []),
   ];
 
   const shortcuts = [
-    { label: '订单管理', path: '/partner/orders', desc: '处理平台分发的订单' },
-    { label: '新增报备', path: '/partner/reports', desc: '报备订单 / 商品 / 客户' },
+    ...(isService
+      ? [
+          { label: '销售订单', path: '/partner/orders', desc: '处理平台分发的订单' },
+          { label: '新增报备', path: '/partner/reports', desc: '报备订单 / 商品 / 客户' },
+        ]
+      : []),
+    ...(isSupply
+      ? [
+          { label: '供货订单', path: '/partner/supply-orders', desc: '处理备货采购 / 以销定采采购单' },
+          { label: '供货报价', path: '/partner/quotes', desc: '维护商品供货报价与供货状态' },
+        ]
+      : []),
     { label: '合作客户', path: '/partner/customers', desc: '查看客户与可下单商品' },
     { label: '结算中心', path: '/partner/settlement', desc: '发货订单结算进度' },
   ];
 
   /** 最新分发订单：流转订单（实时）在前，平台手动分发订单在后 */
-  const latest = useMemo(() => [
+  const latest = useMemo(() => (isService ? [
     ...[...flowOrders].sort((a, b) => b.orderDate.localeCompare(a.orderDate)),
     ...partnerOrders,
-  ].slice(0, 5), [flowOrders]);
+  ].slice(0, 5) : []), [flowOrders, isService]);
 
   return (
     <div className="pk-page">
@@ -142,7 +157,7 @@ export default function PartnerDashboard() {
         <div className="pk-panel">
           <div className="pk-panel-head">
             <span className="pk-panel-title">待办事项</span>
-            <button className="pk-link" onClick={() => navigate('/partner/orders')}>
+            <button className="pk-link" onClick={() => navigate(orderPath)}>
               查看全部
               <svg viewBox="0 0 16 16" fill="none"><path d="M6 3l5 5-5 5" stroke="currentColor" strokeWidth="1.4" strokeLinecap="round" strokeLinejoin="round"/></svg>
             </button>
@@ -204,7 +219,8 @@ export default function PartnerDashboard() {
         </div>
       )}
 
-      {/* 最新订单 */}
+      {/* 最新订单（仅服务商：转派履约订单） */}
+      {isService && (
       <div className="pk-panel">
         <div className="pk-panel-head">
           <span className="pk-panel-title">最新分发订单</span>
@@ -222,8 +238,12 @@ export default function PartnerDashboard() {
               <Pill tone={ORDER_STATUS_TONE[o.status]}>{PARTNER_ORDER_STATUS_LABELS[o.status]}</Pill>
             </div>
           ))}
+          {latest.length === 0 && (
+            <div style={{ padding: '14px 0', fontSize: 13, color: 'var(--pk-ink3)', textAlign: 'center' }}>暂无分发订单</div>
+          )}
         </div>
       </div>
+      )}
     </div>
   );
 }

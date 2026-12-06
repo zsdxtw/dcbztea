@@ -20,6 +20,7 @@ import {
 } from '../../data/productCategories';
 import { brandItems } from '../../data/brands';
 import { generateProductCode } from '../../utils/productCode';
+import { specWithBox } from '../../utils/productSpec';
 import { weightUnits, dimensionUnits, packageUnits } from '../../data/units';
 
 const PAGE_SIZE = 20;
@@ -1079,9 +1080,9 @@ export default function ProductManage({ categoryType, pageTitle, breadcrumbs }: 
                               textOverflow: 'ellipsis',
                               whiteSpace: 'nowrap',
                             }}
-                            title={product.spec}
+                            title={isTea ? product.spec : specWithBox(product)}
                           >
-                            {product.spec}
+                            {isTea ? product.spec : specWithBox(product)}
                           </span>
                         </>
                       )}

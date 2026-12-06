@@ -3,6 +3,7 @@ import ContentHeader from '../../components/layout/ContentHeader';
 import StatCard from '../../components/common/StatCard';
 import Card from '../../components/common/Card';
 import Table from '../../components/common/Table';
+import { specWithBox } from '../../utils/productSpec';
 import Tag from '../../components/common/Tag';
 import LineChart from '../../components/charts/LineChart';
 import PieChart from '../../components/charts/PieChart';
@@ -200,7 +201,7 @@ export default function ProductOverview() {
               <span style={{ fontWeight: 'var(--font-medium)' }}>{p.name}</span>,
               <span>{p.brand}</span>,
               (() => { const cat = nameToTeaCategory(p.teaL2); return cat ? <Tag category={cat} /> : <span>{p.teaL2}</span>; })(),
-              <span style={{ fontSize: 'var(--text-xs)', color: 'var(--color-neutral-500)' }}>{p.spec}</span>,
+              <span style={{ fontSize: 'var(--text-xs)', color: 'var(--color-neutral-500)' }}>{specWithBox(p)}</span>,
               <span className="mono">¥{p.marketPrice}</span>,
               <span className="mono" style={{ color: p.stock <= p.stockAlert ? 'var(--color-error-500)' : 'inherit' }}>{p.stock}</span>,
               <span className="mono" style={{ fontWeight: 'var(--font-medium)' }}>{p.totalSales?.toLocaleString()}</span>,

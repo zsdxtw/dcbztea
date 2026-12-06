@@ -4,6 +4,7 @@ import { PageHead } from '../partner/PartnerUI';
 import { getSelfopAuth } from './SelfopLayout';
 import { useSelfOrders } from './selfopShared';
 import { usePurchaseStore } from '../../stores/purchaseStore';
+import { useReturnStore } from '../../stores/returnStore';
 import { selfStageOf, STAGE_META, type SelfStage } from '../../components/selfop/selfStage';
 import type { ExternalOrder } from '../../types';
 
@@ -15,6 +16,7 @@ export default function SelfopDashboard() {
   const auth = getSelfopAuth();
   const orders = useSelfOrders();
   const purchaseDocs = usePurchaseStore((s) => s.docs);
+  const returns = useReturnStore((s) => s.returns);
 
   const posOf = (o: ExternalOrder) => purchaseDocs.filter((d) => d.childOrderId === o.id);
   const stageOf = (o: ExternalOrder): SelfStage => selfStageOf(o, posOf(o));
@@ -33,9 +35,11 @@ export default function SelfopDashboard() {
     if (transit.length > 0) list.push({ text: `${transit.length} 单已妥投待客户确认收货`, tag: '妥投', color: '#00695C', to: '/selfop/orders' });
     const inTransit = byStage('shipping');
     if (inTransit.length > 0) list.push({ text: `${inTransit.length} 单运输中（物流跟踪）`, tag: '运输中', color: '#0277BD', to: '/selfop/logistics' });
+    const pendingReturns = returns.filter((r) => r.handlerType === 'self' && r.status === 'pending');
+    if (pendingReturns.length > 0) list.push({ text: `${pendingReturns.length} 张退货单待受理（管理后台推送）`, tag: '退货', color: '#E65100', to: '/selfop/returns' });
     return list;
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [orders, purchaseDocs]);
+  }, [orders, purchaseDocs, returns]);
 
   const monthKey = new Date().toISOString().slice(0, 7);
   const monthAmount = orders.filter((o) => o.entryTime.startsWith(monthKey)).reduce((s, o) => s + o.totalAmount, 0);

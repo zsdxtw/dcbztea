@@ -1,4 +1,5 @@
 import { useState } from 'react';
+import { specOfProduct } from '../../utils/productSpec';
 import { useLocation, useNavigate } from 'react-router-dom';
 import Table from '../../components/common/Table';
 import Button from '../../components/common/Button';
@@ -155,7 +156,7 @@ export default function CustomerOrders() {
                   {current.items.map((it, i) => (
                     <tr key={i}>
                       <td style={{ fontWeight: 'var(--font-medium)' }}>{it.productName}</td>
-                      <td>{it.spec}</td>
+                      <td>{specOfProduct(it.productId, it.spec)}</td>
                       <td className="mono">{it.quantity}</td>
                       <td className="mono">¥{it.price.toLocaleString()}</td>
                       <td className="mono" style={{ fontWeight: 'var(--font-medium)' }}>¥{(it.quantity * it.price).toLocaleString()}</td>

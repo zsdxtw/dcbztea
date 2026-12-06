@@ -8,7 +8,7 @@
  *   生成（淡茶发起 / 登记客户发起对账）→ 确认对账（业务，销售菜单）→
  *   开票登记、收款登记（财务，发票 / 收款管理）→ 办结。确认后金额锁定。
  * - 客户预存余额（客户维度预付账户）：预收款登记入余额，收款可选余额支付。
- * - 采购结算单（JSCG-…，明细行 = 采购单，应付）：
+ * - 采购结算单（CGJS-…，明细行 = 采购单，应付）：
  *   生成（签收后付款 / 先款后货预付）→ 确认对账（合作商终端在线确认，或后台代确认——
  *   覆盖未开终端的品牌商等合作商与线下已确认场景）→ 收票、付款（财务，发票 / 付款管理）→ 办结。
  *   办结时才将明细采购单置为已结算（发货前预付到位只置预付状态）。
@@ -17,7 +17,9 @@
 import { create } from 'zustand';
 import { useCustomerStore, orderPlatformRate } from './customerStore';
 import type {
+  CustomerWallet,
   ExternalOrder,
+  PartnerReturn,
   PurchaseIncomingInvoice,
   PurchasePayment,
   PurchaseStatement,
@@ -91,7 +93,7 @@ export function purchaseStatementOfPo(statements: PurchaseStatement[], poId: str
   return statements.find((s) => s.lines.some((l) => l.poId === poId));
 }
 
-/* ── 单号（前缀-6位创建日期YYMMDD-4位顺序号，同日从 0001 开始、按现有最大序号 + 1 生成，删除不回收） ── */
+/* ── 单号（前缀-6位创建日期YYMMDD+4位顺序号，日期与顺序号之间无横线；同日从 0001 开始、按现有最大序号 + 1 生成，删除不回收） ── */
 const dateKey = () => {
   const d = new Date();
   const p = (n: number) => String(n).padStart(2, '0');
@@ -100,8 +102,8 @@ const dateKey = () => {
 const nextCode = (prefix: string, existing: string[]): string => {
   const dayPrefix = `${prefix}-${dateKey()}`;
   const max = existing.reduce((m, c) => {
-    if (!c.startsWith(`${dayPrefix}-`)) return m;
-    const n = Number(c.slice(dayPrefix.length + 1));
+    if (!c.startsWith(dayPrefix)) return m;
+    const n = Number(c.slice(dayPrefix.length));
     return Number.isFinite(n) ? Math.max(m, n) : m;
   }, 0);
   return `${dayPrefix}${String(max + 1).padStart(4, '0')}`;
@@ -183,15 +185,16 @@ function seedSalesStatements(): SalesStatement[] {
 
 /** 客户预存余额种子：预付客户预存余额 */
 function seedWallets() {
-  const mk = (customerId: string, customerName: string, amount: number, time: string) => ({
+  const mk = (customerId: string, customerCode: string, customerName: string, amount: number, time: string) => ({
     customerId,
+    customerCode,
     customerName,
     balance: amount,
     txns: [{ id: `wt_${customerId}`, time, type: 'recharge' as const, amount, balanceAfter: amount, note: '预付款充值' }],
   });
   return [
-    mk('c3', '品茗轩', 50000, '2026-11-05 09:30'),
-    mk('c5', '云顶茶舍', 20000, '2026-11-12 14:10'),
+    mk('c3', 'KHZY-0003', '品茗轩', 50000, '2026-11-05 09:30'),
+    mk('c5', 'KHZY-0005', '云顶茶舍', 20000, '2026-11-12 14:10'),
   ];
 }
 
@@ -205,7 +208,7 @@ function seedPurchaseStatements(): PurchaseStatement[] {
   const amount = lines.reduce((s, l) => s + l.amount, 0);
   const out: PurchaseStatement[] = [{
     id: 'pstmt_seed_1',
-    code: 'JSCG-2611200001',
+    code: 'CGJS-2611200001',
     supplierId: first.supplierId,
     supplierName: first.supplierName,
     hasTerminal: true,
@@ -234,7 +237,7 @@ function seedPurchaseStatements(): PurchaseStatement[] {
   if (bDoc) {
     out.push({
       id: 'pstmt_seed_2',
-      code: 'JSCG-2611250001',
+      code: 'CGJS-2611250001',
       supplierId: bDoc.supplierId,
       supplierName: bDoc.supplierName,
       hasTerminal: false,
@@ -540,7 +543,7 @@ export const useSettlementStore = create<SettlementState>((set, get) => {
         }
         return {
           wallets: [...s.wallets, {
-            customerId: cust?.id ?? '', customerName, balance: amount,
+            customerId: cust?.id ?? '', customerCode: cust?.customerCode, customerName, balance: amount,
             txns: [{ id: `wt_${Date.now()}`, time: nowStamp(), type: 'recharge' as const, amount, balanceAfter: amount, note: note ?? '预付款充值' }],
           }],
         };
@@ -568,10 +571,10 @@ export const useSettlementStore = create<SettlementState>((set, get) => {
       const used = get().purchaseStatements.flatMap((s) => s.lines.map((l) => l.poId));
       const dup = picked.find((d) => used.includes(d.id));
       if (dup) return { ok: false, msg: `采购单 ${dup.code} 已在采购结算单中，不能重复纳入` };
-      const lines: PurchaseStatementLine[] = picked.map((d) => ({ poId: d.id, poCode: d.code, orderCode: d.childOrderCode, amount: d.amount }));
+      const lines: PurchaseStatementLine[] = picked.map((d) => ({ poId: d.id, poCode: d.code, orderCode: d.childOrderCode, amount: d.payableAmount ?? d.amount }));
       const amount = lines.reduce((s, l) => s + l.amount, 0);
       const prepaidAmount = paymentStage === 'prepaid' ? Math.round(amount * prepaidRatio / 100) : undefined;
-      const code = nextCode('JSCG', get().purchaseStatements.map((s) => s.code));
+      const code = nextCode('CGJS', get().purchaseStatements.map((s) => s.code));
       const stageLabel = paymentStage === 'prepaid' ? `先款后货（发货前应付 ¥${(prepaidAmount ?? 0).toLocaleString()}）` : '签收后付款';
       const stmt: PurchaseStatement = {
         id: `pstmt_${Date.now()}`,
@@ -657,7 +660,7 @@ export const useSettlementStore = create<SettlementState>((set, get) => {
         const before = coverageByLine(fresh.lines, stmt.payments);
         const after = coverageByLine(fresh.lines, fresh.payments);
         fresh.lines.forEach((l, i) => {
-          if (after[i] >= l.amount && before[i] < l.amount) poStore.settleByChild(l.orderCode);
+          if (after[i] >= l.amount && before[i] < l.amount) poStore.settleDoc(l.poId);
         });
       }
       if (stmt.paymentStage === 'prepaid' && paidAll) {
@@ -672,3 +675,72 @@ export const useSettlementStore = create<SettlementState>((set, get) => {
     },
   };
 });
+
+/** 客户 360 资金与经营指标（列表与详情抽屉单一口径派生） */
+export interface CustomerFinanceSummary {
+  wallet?: CustomerWallet;
+  walletBalance: number;
+  walletRecharged: number;
+  statements: SalesStatement[];
+  receivableUnpaid: number;
+  unpaidStmtCount: number;
+  pendingInvoice: number;
+  returns: PartnerReturn[];
+  activeReturnCount: number;
+  activeReturnAmount: number;
+  totalSales: number;
+  yearSales: number;
+  lastOrderDate?: string;
+  /** 经平台销售金额（由平台客户结算，供直营客户详情提示） */
+  viaPlatformSales: number;
+}
+
+/** 按客户编号优先、名称兜底派生客户资金与销售汇总 */
+export function deriveCustomerFinance(
+  target: { customerCode?: string; name: string },
+  wallets: CustomerWallet[],
+  statements: SalesStatement[],
+  orders: ExternalOrder[],
+  returns: PartnerReturn[],
+): CustomerFinanceSummary {
+  const code = target.customerCode;
+  const name = target.name;
+  const matchRef = (cCode?: string, cName?: string) => (code && cCode ? cCode === code : cName === name);
+
+  const wallet = wallets.find((w) => matchRef(w.customerCode, w.customerName));
+  const walletBalance = wallet?.balance ?? 0;
+  const walletRecharged = wallet ? wallet.txns.filter((t) => t.type === 'recharge').reduce((s, t) => s + t.amount, 0) : 0;
+
+  const stmts = statements.filter((s) => matchRef(s.customerCode, s.settleTarget));
+  const openStmts = stmts.filter((s) => s.status !== 'closed');
+  const receivableUnpaid = openStmts.reduce((s, x) => s + Math.max(0, netOf(x) - receivedOf(x)), 0);
+  const unpaidStmtCount = openStmts.filter((x) => netOf(x) - receivedOf(x) > 0.001).length;
+  const pendingInvoice = openStmts.reduce((s, x) => s + Math.max(0, netOf(x) - invoicedOf(x)), 0);
+
+  const custReturns = returns.filter((r) => r.customerName === name);
+  const activeReturns = custReturns.filter((r) => !['completed', 'rejected'].includes(r.status));
+  const activeReturnCount = activeReturns.length;
+  const activeReturnAmount = activeReturns.reduce((s, r) => s + r.refundAmount, 0);
+
+  const thisYear = new Date().getFullYear().toString();
+  // 母销售单（不含拆出的子履约单，避免重复统计）
+  const motherOrders = orders.filter((o) => !o.parentCode && o.processStatus !== 'cancelled' && (
+    matchRef(o.customerCode, o.customerName) || (o.salesPath === 'via_platform' && o.platformCustomerName === name)
+  ));
+  const totalSales = motherOrders.reduce((s, o) => s + o.totalAmount, 0);
+  const yearSales = motherOrders.filter((o) => o.entryTime.startsWith(thisYear)).reduce((s, o) => s + o.totalAmount, 0);
+  const lastOrderDate = motherOrders.length > 0
+    ? motherOrders.reduce((max, o) => (o.entryTime > max ? o.entryTime : max), '').slice(0, 10)
+    : undefined;
+  const viaPlatformSales = motherOrders
+    .filter((o) => o.salesPath === 'via_platform' && matchRef(o.customerCode, o.customerName))
+    .reduce((s, o) => s + o.totalAmount, 0);
+
+  return {
+    wallet, walletBalance, walletRecharged,
+    statements: stmts, receivableUnpaid, unpaidStmtCount, pendingInvoice,
+    returns: custReturns, activeReturnCount, activeReturnAmount,
+    totalSales, yearSales, lastOrderDate, viaPlatformSales,
+  };
+}
+

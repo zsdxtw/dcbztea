@@ -34,8 +34,8 @@ const statePill = (text: string) => {
   return pill(c.bg, c.color, text);
 };
 
-/** 销售履约单号：子履约单取自身编号；未拆分的销售单本身即履约单，按规则展示为 LY01（与履约单履约列表同口径） */
-const fulfillmentCodeOf = (o: { code: string; parentCode?: string }): string => (o.parentCode ? o.code : `${o.code}LY01`);
+/** 销售履约单号：子履约单取自身编号；未拆分的销售单本身即履约单，按规则展示为 -LY01（与履约单履约列表同口径） */
+const fulfillmentCodeOf = (o: { code: string; parentCode?: string }): string => (o.parentCode ? o.code : `${o.code}-LY01`);
 /** 销售单号：子履约单指向母销售单；未拆分时为自身 */
 const salesOrderCodeOf = (o: { code: string; parentCode?: string }): string => o.parentCode ?? o.code;
 
@@ -197,7 +197,7 @@ export default function SalesSettlement() {
       <DetailDrawer
         open={!!view}
         onClose={() => setView(null)}
-        badge="SO"
+        badge="XS"
         title={view?.root ?? ''}
         statusTag={(() => {
           const fam = families.find((f) => f.rootCode === view?.root);

@@ -1,4 +1,5 @@
 import { useMemo, useState } from 'react';
+import { specOfProduct } from '../../utils/productSpec';
 import Button from '../common/Button';
 import { usePriceStore } from '../../stores/priceStore';
 import type { ExternalOrderItem } from '../../types';
@@ -131,7 +132,7 @@ export default function SplitDraftBuilder({ items, drafts, onChange, selectedId,
                 </td>
                 <td style={{ fontWeight: 'var(--font-medium)' }}>{it.productName}</td>
                 <td>{p?.brand ?? '—'}</td>
-                <td style={{ fontSize: 'var(--text-sm)', color: 'var(--color-neutral-500)' }}>{it.spec}</td>
+                <td style={{ fontSize: 'var(--text-sm)', color: 'var(--color-neutral-500)' }}>{specOfProduct(it.productId, it.spec)}</td>
                 <td className="mono">{it.quantity}</td>
                 <td className="mono" style={{ color: draftedOf(it) > 0 ? 'var(--color-module-current-base)' : 'var(--color-neutral-400)' }}>{draftedOf(it)}</td>
                 <td className="mono" style={{ color: remain > 0 ? '#9A7A1C' : 'var(--color-neutral-400)' }}>{remain}</td>

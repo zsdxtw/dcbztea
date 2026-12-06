@@ -1,201 +1,146 @@
-import { useState } from 'react';
+/**
+ * 仓储 · 出入库作业 · 销售出库（设计文档 7.2 / 8.6）
+ * 自有仓：待出库 → 拣货 → 复核 → 出库登记；合作仓寄售：合作商发货或后台代登记。
+ * 系统按先进先出给出批次建议，成本跟实际出库批次走。
+ */
+import { useMemo, useState } from 'react';
 import ContentHeader from '../../components/layout/ContentHeader';
 import Card from '../../components/common/Card';
 import Table from '../../components/common/Table';
 import Button from '../../components/common/Button';
-import Tag from '../../components/common/Tag';
-import StatusTag from '../../components/common/StatusTag';
-import FilterBar, { FilterInput, FilterSelect } from '../../components/business/FilterBar';
-import DetailDrawer, { DrawerSection, InfoGrid, InfoItem } from '../../components/common/DetailDrawer';
-import { TeaCategory } from '../../types';
-import type {} from '../../types';
+import { useInventoryStore, productNameOf } from '../../stores/inventoryStore';
+import { useOrderFlowStore } from '../../stores/orderFlowStore';
+import type { OutboundDoc } from '../../types';
 
-/* ── 统计数据 ── */
-
-/* ── 模拟数据 ── */
-interface OutboundOrder {
-  id: string;
-  outboundCode: string;
-  salesCode: string;
-  customer: string;
-  product: string;
-  teaCategory: TeaCategory;
-  quantity: string;
-  warehouse: string;
-  outboundDate: string;
-  status: 'pending' | 'outbound' | 'completed';
-  contactPerson: string;
-  contactPhone: string;
-  remark: string;
-  items: { name: string; spec: string; quantity: string; unitPrice: string; amount: string }[];
-}
-
-const mockOutboundOrders: OutboundOrder[] = [
-  {
-    id: '1', outboundCode: 'CK-2025-0091', salesCode: 'SO-2025-0238', customer: '华茗堂茶庄', product: '正山小种', teaCategory: TeaCategory.RED,
-    quantity: '30 kg', warehouse: '武夷仓区', outboundDate: '2025-07-15', status: 'completed',
-    contactPerson: '李经理', contactPhone: '138-8001-1001', remark: '加急发货，顺丰冷链',
-    items: [{ name: '正山小种', spec: '特级 250g/罐', quantity: '120 罐', unitPrice: '¥480', amount: '¥57,600' }],
-  },
-  {
-    id: '2', outboundCode: 'CK-2025-0090', salesCode: 'SO-2025-0237', customer: '雅韵茶社', product: '碧螺春', teaCategory: TeaCategory.GREEN,
-    quantity: '20 kg', warehouse: '苏州分仓', outboundDate: '2025-07-14', status: 'completed',
-    contactPerson: '张经理', contactPhone: '139-8002-2002', remark: '常规发货',
-    items: [{ name: '碧螺春', spec: '一级 250g/袋', quantity: '80 袋', unitPrice: '¥420', amount: '¥33,600' }],
-  },
-  {
-    id: '3', outboundCode: 'CK-2025-0089', salesCode: 'SO-2025-0236', customer: '清心茶坊', product: '凤凰单丛', teaCategory: TeaCategory.OOLONG,
-    quantity: '40 kg', warehouse: '安溪分仓', outboundDate: '2025-07-14', status: 'outbound',
-    contactPerson: '王经理', contactPhone: '137-8003-3003', remark: '冷链运输，注意温控',
-    items: [{ name: '凤凰单丛', spec: '特级 250g/盒', quantity: '160 盒', unitPrice: '¥560', amount: '¥89,600' }],
-  },
-  {
-    id: '4', outboundCode: 'CK-2025-0088', salesCode: 'SO-2025-0235', customer: '品茗轩', product: '白毫银针', teaCategory: TeaCategory.WHITE,
-    quantity: '50 kg', warehouse: '福鼎分仓', outboundDate: '2025-07-13', status: 'completed',
-    contactPerson: '陈经理', contactPhone: '136-8004-4004', remark: '精品包装，需防潮',
-    items: [{ name: '白毫银针', spec: '特级 100g/罐', quantity: '500 罐', unitPrice: '¥960', amount: '¥480,000' }],
-  },
-  {
-    id: '5', outboundCode: 'CK-2025-0087', salesCode: 'SO-2025-0234', customer: '翠竹茶行', product: '六堡茶', teaCategory: TeaCategory.DARK,
-    quantity: '25 kg', warehouse: '云南总仓', outboundDate: '2025-07-12', status: 'pending',
-    contactPerson: '刘经理', contactPhone: '135-8005-5005', remark: '常规发货',
-    items: [{ name: '六堡茶', spec: '二级 500g/袋', quantity: '50 袋', unitPrice: '¥180', amount: '¥9,000' }],
-  },
-  {
-    id: '6', outboundCode: 'CK-2025-0086', salesCode: 'SO-2025-0233', customer: '茗香斋', product: '君山银针', teaCategory: TeaCategory.YELLOW,
-    quantity: '15 kg', warehouse: '苏州分仓', outboundDate: '2025-07-11', status: 'completed',
-    contactPerson: '赵经理', contactPhone: '134-8006-6006', remark: '精品礼盒装',
-    items: [{ name: '君山银针', spec: '特级 100g/盒', quantity: '150 盒', unitPrice: '¥880', amount: '¥132,000' }],
-  },
-  {
-    id: '7', outboundCode: 'CK-2025-0085', salesCode: 'SO-2025-0232', customer: '和风茶屋', product: '明前龙井', teaCategory: TeaCategory.GREEN,
-    quantity: '35 kg', warehouse: '杭州总仓', outboundDate: '2025-07-10', status: 'outbound',
-    contactPerson: '孙经理', contactPhone: '133-8007-7007', remark: '顺丰冷链，隔日达',
-    items: [{ name: '明前龙井', spec: '特级 250g/罐', quantity: '140 罐', unitPrice: '¥580', amount: '¥81,200' }],
-  },
-  {
-    id: '8', outboundCode: 'CK-2025-0084', salesCode: 'SO-2025-0231', customer: '云隐茶庄', product: '大红袍', teaCategory: TeaCategory.OOLONG,
-    quantity: '45 kg', warehouse: '武夷仓区', outboundDate: '2025-07-09', status: 'pending',
-    contactPerson: '周经理', contactPhone: '132-8008-8008', remark: '岩茶专用包装',
-    items: [{ name: '大红袍', spec: '特级 250g/盒', quantity: '180 盒', unitPrice: '¥720', amount: '¥129,600' }],
-  },
-];
-
-function outboundStatusToVariant(status: string) {
-  switch (status) {
-    case 'pending': return 'warning' as const;
-    case 'outbound': return 'info' as const;
-    case 'completed': return 'success' as const;
-    default: return 'default' as const;
-  }
-}
-
-function outboundStatusLabel(status: string) {
-  switch (status) {
-    case 'pending': return '待出库';
-    case 'outbound': return '出库中';
-    case 'completed': return '已完成';
-    default: return status;
-  }
-}
+const money = (n: number) => `¥${Math.round(n).toLocaleString()}`;
 
 export default function InventorySalesOutbound() {
-  const [showDetail, setShowDetail] = useState(false);
-  const [selectedOrder, setSelectedOrder] = useState<OutboundOrder | null>(null);
+  const outbounds = useInventoryStore((s) => s.outbounds);
+  const batches = useInventoryStore((s) => s.batches);
+  const orders = useOrderFlowStore((s) => s.orders);
+  const [tab, setTab] = useState<'pending' | 'done' | 'all'>('pending');
+  const [picking, setPicking] = useState<OutboundDoc | null>(null);
+  const [company, setCompany] = useState('顺丰速运');
+  const [tracking, setTracking] = useState('');
+  const [notice, setNotice] = useState('');
 
-  const handleView = (order: OutboundOrder) => {
-    setSelectedOrder(order);
-    setShowDetail(true);
-  };
+  const shown = outbounds.filter((o) => (tab === 'pending' ? o.status === 'pending' : tab === 'done' ? o.status === 'done' : true));
+  const orderOf = useMemo(() => new Map(orders.map((o) => [o.id, o])), [orders]);
 
-  const handleCloseDetail = () => {
-    setShowDetail(false);
-    setSelectedOrder(null);
+  const plan = useMemo(() => {
+    if (!picking) return [];
+    const inv = useInventoryStore.getState();
+    return picking.items.map((it) => ({
+      ...it,
+      allocations: inv.fifoPlan(it.productId, picking.warehouseId, it.qty),
+      available: inv.availableOf(it.productId, picking.warehouseId),
+    }));
+  }, [picking, batches]);
+
+  const submit = () => {
+    if (!picking) return;
+    if (!company.trim() || !tracking.trim()) { setNotice('请填写快递公司和单号'); return; }
+    const r = useInventoryStore.getState().pickOutbound(picking.id, { logisticsCompany: company, trackingNo: tracking, operator: '仓管' });
+    if (!r.ok) { setNotice(r.msg); return; }
+    // 联动履约单：有销售发货即进入运输中
+    const order = picking.orderId ? orders.find((o) => o.id === picking.orderId) : undefined;
+    if (order) {
+      useOrderFlowStore.getState().advancePartner(order.id, 'shipping');
+    }
+    setPicking(null); setNotice('');
   };
 
   return (
     <>
-      <ContentHeader title="销售出库" breadcrumbs={['采购&仓储', '销售出库']} actions={<Button variant="ghost">导出</Button>} />
+      <ContentHeader title="销售出库" breadcrumbs={['仓储', '出入库作业', '销售出库']} />
       <div className="content-body">
-        <FilterBar>
-          <FilterInput placeholder="搜索出库单号、销售单号..." />
-          <FilterSelect options={['全部状态', '待出库', '出库中', '已完成']} />
-          <FilterSelect options={['全部客户', '华茗堂茶庄', '雅韵茶社', '清心茶坊', '品茗轩', '翠竹茶行', '茗香斋', '和风茶屋', '云隐茶庄']} />
-          <FilterSelect options={['全部仓库', '杭州总仓', '武夷仓区', '苏州分仓', '安溪分仓', '福鼎分仓', '云南总仓']} />
-        </FilterBar>
-        <Card>
+        <div style={{ marginBottom: 'var(--space-4)', fontSize: 'var(--text-sm)', color: 'var(--color-neutral-500)', padding: 'var(--space-3) var(--space-4)', background: 'var(--color-module-current-lightest)', borderRadius: 'var(--radius-md)', lineHeight: 1.7 }}>
+          出库是一个<strong>共用作业</strong>：仓管在这里操作，自营运营在「自营工作台 → 订单详情 → 出库发货」操作，两边是同一份数据。
+          自有仓按<strong>先进先出</strong>给批次建议；合作仓的寄售库存由合作商发货，或在这里代登记。确认出库同时生成<strong>销售发货单</strong>（<span className="mono">…FH…</span>）。
+        </div>
+        <div style={{ display: 'flex', gap: 'var(--space-2)', marginBottom: 'var(--space-3)', flexWrap: 'wrap' }}>
+          {([['pending', '待出库'], ['done', '已出库'], ['all', '全部']] as const).map(([k, label]) => (
+            <button key={k} className={`tab-card-simple${tab === k ? ' active' : ''}`} onClick={() => setTab(k)}>
+              {label}<span className="tab-card-simple-count">{k === 'pending' ? outbounds.filter((o) => o.status === 'pending').length : k === 'done' ? outbounds.filter((o) => o.status === 'done').length : outbounds.length}</span>
+            </button>
+          ))}
+          <span style={{ marginLeft: 'auto', fontSize: 'var(--text-xs)', color: 'var(--color-neutral-400)', alignSelf: 'center' }}>共 {shown.length} 张出库单</span>
+        </div>
+
+        <Card style={{ padding: 0 }}>
           <Table
-            headers={['出库单号', '销售单号', '客户', '商品', '茶类', '出库数量', '仓库', '出库日期', '状态', '操作']}
-            rows={mockOutboundOrders.map((o) => [
-              <span className="cell-mono-emph">{o.outboundCode}</span>,
-              <span className="mono" style={{ color: 'var(--color-text-secondary)' }}>{o.salesCode}</span>,
-              o.customer,
-              o.product,
-              <Tag category={o.teaCategory} />,
-              <span className="mono">{o.quantity}</span>,
-              o.warehouse,
-              <span style={{ fontSize: 'var(--text-sm)', color: 'var(--color-text-secondary)' }}>{o.outboundDate}</span>,
-              <StatusTag variant={outboundStatusToVariant(o.status)} label={outboundStatusLabel(o.status)} />,
-              <div className="row-actions">
-                <Button size="sm" variant="ghost" onClick={() => handleView(o)}>查看</Button>
-                <Button size="sm" variant="ghost" onClick={() => handleView(o)}>编辑</Button>
-              </div>,
-            ])}
+            headers={['出库单号', '履约单', '客户', '发货仓', '商品 / 数量', '快递 / 单号', '状态', '操作']}
+            rows={shown.map((o) => {
+              const order = o.orderId ? orderOf.get(o.orderId) : undefined;
+              return [
+                <span key="c" className="cell-mono-emph">{o.code}</span>,
+                <span key="o" className="mono" style={{ fontSize: 'var(--text-sm)' }}>{order?.code ?? o.orderCode ?? '—'}</span>,
+                <span key="cu" style={{ fontSize: 'var(--text-sm)' }}>{order?.customerName ?? o.customerName ?? '—'}</span>,
+                <span key="w" style={{ fontSize: 'var(--text-sm)' }}>{o.warehouseName}{o.consign ? <span style={{ color: '#0DAFC6' }}> · 寄售</span> : null}</span>,
+                <span key="i" style={{ fontSize: 'var(--text-sm)' }}>{o.items.map((it) => `${it.productName}×${it.qty}`).join('、')}</span>,
+                <span key="l" style={{ fontSize: 'var(--text-sm)' }}>{o.logisticsCompany ?? '—'}<span className="mono" style={{ display: 'block', fontSize: 'var(--text-xs)', color: 'var(--color-neutral-400)' }}>{o.trackingNo ?? '—'}</span></span>,
+                <span key="st" style={{ padding: '2px 8px', borderRadius: 'var(--radius-full)', fontSize: 'var(--text-xs)', fontWeight: 500, background: o.status === 'done' ? '#E8F5E9' : o.status === 'void' ? '#F5F5F5' : '#E1F5FE', color: o.status === 'done' ? '#01795D' : o.status === 'void' ? '#9E9E9E' : '#0277BD' }}>
+                  {o.status === 'done' ? '已出库' : o.status === 'void' ? '已作废' : '待出库'}
+                </span>,
+                <div key="act" className="row-actions">
+                  {o.status === 'pending' && <Button size="sm" onClick={() => { setPicking(o); setCompany('顺丰速运'); setTracking(''); setNotice(''); }}>{o.consign ? '登记发货' : '拣货出库'}</Button>}
+                  {o.status === 'pending' && <Button size="sm" variant="ghost" onClick={() => useInventoryStore.getState().voidOutbound(o.id)}>作废</Button>}
+                </div>,
+              ];
+            })}
           />
+          {shown.length === 0 && <div style={{ padding: 'var(--space-6)', textAlign: 'center', fontSize: 'var(--text-sm)', color: 'var(--color-neutral-400)' }}>暂无销售出库单。自营供应方案提交后自动生成待出库单。</div>}
         </Card>
       </div>
 
-      {/* 出库详情抽屉 */}
-      <DetailDrawer
-        open={showDetail && !!selectedOrder}
-        onClose={handleCloseDetail}
-        badge="SO"
-        title={selectedOrder?.outboundCode}
-        statusTag={selectedOrder && <StatusTag variant={outboundStatusToVariant(selectedOrder.status)} label={outboundStatusLabel(selectedOrder.status)} />}
-        subtitle={selectedOrder && `${selectedOrder.customer} · ${selectedOrder.product}`}
-        mode="view"
-      >
-        {selectedOrder && (
-          <>
-            <DrawerSection title="出库信息">
-              <InfoGrid cols={3}>
-                <InfoItem label="出库单号" emph mono>{selectedOrder.outboundCode}</InfoItem>
-                <InfoItem label="销售单号" mono>{selectedOrder.salesCode}</InfoItem>
-                <InfoItem label="客户">{selectedOrder.customer}</InfoItem>
-                <InfoItem label="出库仓库">{selectedOrder.warehouse}</InfoItem>
-                <InfoItem label="出库日期">{selectedOrder.outboundDate}</InfoItem>
-                <InfoItem label="联系人">{selectedOrder.contactPerson} {selectedOrder.contactPhone}</InfoItem>
-                <InfoItem label="备注" span={3}>{selectedOrder.remark || '—'}</InfoItem>
-              </InfoGrid>
-            </DrawerSection>
-
-            <DrawerSection title="商品明细">
-              <table className="detail-inline-table">
-                <thead>
-                  <tr>
-                    <th>商品名称</th>
-                    <th>规格</th>
-                    <th style={{ textAlign: 'right' }}>数量</th>
-                    <th style={{ textAlign: 'right' }}>单价</th>
-                    <th style={{ textAlign: 'right' }}>金额</th>
+      {picking && (
+        <div className="category-dialog-overlay" onClick={() => setPicking(null)}>
+          <div className="category-dialog" onClick={(e) => e.stopPropagation()} style={{ width: 900, maxWidth: '94vw', maxHeight: '90vh', overflowY: 'auto' }}>
+            <div style={{ fontSize: 'var(--text-lg)', fontWeight: 'var(--font-semibold)', marginBottom: 4 }}>{picking.consign ? '寄售发货登记' : '拣货出库'} · {picking.code}</div>
+            <div style={{ fontSize: 'var(--text-sm)', color: 'var(--color-neutral-500)', marginBottom: 'var(--space-3)' }}>
+              发货仓：<strong>{picking.warehouseName}</strong>{picking.consign ? '（合作仓 · 寄售库存）' : ''} · 履约单 {picking.orderCode ?? '—'}
+            </div>
+            <table className="detail-inline-table" style={{ marginBottom: 'var(--space-3)' }}>
+              <thead><tr><th>商品</th><th>出库数量</th><th>可用</th><th>先进先出批次建议</th></tr></thead>
+              <tbody>
+                {plan.map((p) => (
+                  <tr key={p.productId}>
+                    <td style={{ fontWeight: 'var(--font-medium)' }}>{p.productName}</td>
+                    <td className="mono">{p.qty}</td>
+                    <td className="mono" style={{ color: p.available < p.qty ? '#C13A54' : '#01795D' }}>{p.available}</td>
+                    <td style={{ fontSize: 'var(--text-sm)' }}>
+                      {p.allocations.length === 0 ? <span style={{ color: '#C13A54' }}>库存不足</span> : p.allocations.map((a) => (
+                        <span key={a.batchNo} style={{ display: 'inline-block', marginRight: 10 }}>
+                          <span className="mono">{a.batchNo}</span> · {a.qty} 件 · 成本 {money(a.cost)}{a.location ? ` · 库位 ${a.location}` : ''}
+                        </span>
+                      ))}
+                    </td>
                   </tr>
-                </thead>
-                <tbody>
-                  {selectedOrder.items.map((item, i) => (
-                    <tr key={i}>
-                      <td style={{ fontWeight: 'var(--font-medium)' }}>{item.name}</td>
-                      <td style={{ color: 'var(--color-text-secondary)' }}>{item.spec}</td>
-                      <td style={{ textAlign: 'right' }} className="mono">{item.quantity}</td>
-                      <td style={{ textAlign: 'right' }} className="mono">{item.unitPrice}</td>
-                      <td style={{ textAlign: 'right', fontWeight: 'var(--font-medium)' }} className="mono">{item.amount}</td>
-                    </tr>
-                  ))}
-                </tbody>
-              </table>
-            </DrawerSection>
-          </>
-        )}
-      </DetailDrawer>
+                ))}
+              </tbody>
+            </table>
+            <div style={{ display: 'flex', gap: 'var(--space-3)', marginBottom: 'var(--space-3)' }}>
+              <div style={{ flex: 1 }}>
+                <label className="drawer-label">快递公司 *</label>
+                <input className="filter-input" style={{ width: '100%' }} value={company} onChange={(e) => setCompany(e.target.value)} />
+              </div>
+              <div style={{ flex: 1 }}>
+                <label className="drawer-label">快递单号 *</label>
+                <input className="filter-input mono" style={{ width: '100%' }} value={tracking} onChange={(e) => setTracking(e.target.value)} placeholder="请输入物流单号" />
+              </div>
+            </div>
+            {notice && <div style={{ padding: '8px 12px', background: '#FDECEA', color: '#C13A54', borderRadius: 'var(--radius-md)', fontSize: 'var(--text-sm)', marginBottom: 'var(--space-2)' }}>{notice}</div>}
+            <div style={{ fontSize: 'var(--text-xs)', color: 'var(--color-neutral-400)', marginBottom: 'var(--space-3)' }}>
+              确认出库后：实物与预留一起减少，写库存流水，生成销售发货单；合作仓寄售库存同步减少。
+              <span style={{ marginLeft: 6 }}>出库商品：{picking.items.map((i) => productNameOf(i.productId)).join('、')}</span>
+            </div>
+            <div style={{ display: 'flex', justifyContent: 'flex-end', gap: 'var(--space-3)' }}>
+              <Button variant="ghost" onClick={() => setPicking(null)}>取消</Button>
+              <Button onClick={submit}>确认出库</Button>
+            </div>
+          </div>
+        </div>
+      )}
     </>
   );
 }

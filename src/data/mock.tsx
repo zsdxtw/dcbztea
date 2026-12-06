@@ -77,11 +77,11 @@ export const purchaseOrders: OrderItem[] = [
 
 /* ── 销售订单 ── */
 export const salesOrders: OrderItem[] = [
-  { id: '1', code: 'SO-2025-0238', partner: '华茗堂茶庄', product: '正山小种', teaCategory: TeaCategory.RED, quantity: '30 kg', amount: '¥ 15,800', status: OrderStatus.APPROVED },
-  { id: '2', code: 'SO-2025-0237', partner: '雅韵茶社', product: '碧螺春', teaCategory: TeaCategory.GREEN, quantity: '20 kg', amount: '¥ 8,600', status: OrderStatus.COMPLETED },
-  { id: '3', code: 'SO-2025-0236', partner: '清心茶坊', product: '凤凰单丛', teaCategory: TeaCategory.OOLONG, quantity: '40 kg', amount: '¥ 22,400', status: OrderStatus.SHIPPING },
-  { id: '4', code: 'SO-2025-0235', partner: '品茗轩', product: '白毫银针', teaCategory: TeaCategory.WHITE, quantity: '50 kg', amount: '¥ 38,000', status: OrderStatus.COMPLETED },
-  { id: '5', code: 'SO-2025-0234', partner: '翠竹茶行', product: '六堡茶', teaCategory: TeaCategory.DARK, quantity: '25 kg', amount: '¥ 12,500', status: OrderStatus.PENDING },
+  { id: '1', code: 'XS-2025-0238', partner: '华茗堂茶庄', product: '正山小种', teaCategory: TeaCategory.RED, quantity: '30 kg', amount: '¥ 15,800', status: OrderStatus.APPROVED },
+  { id: '2', code: 'XS-2025-0237', partner: '雅韵茶社', product: '碧螺春', teaCategory: TeaCategory.GREEN, quantity: '20 kg', amount: '¥ 8,600', status: OrderStatus.COMPLETED },
+  { id: '3', code: 'XS-2025-0236', partner: '清心茶坊', product: '凤凰单丛', teaCategory: TeaCategory.OOLONG, quantity: '40 kg', amount: '¥ 22,400', status: OrderStatus.SHIPPING },
+  { id: '4', code: 'XS-2025-0235', partner: '品茗轩', product: '白毫银针', teaCategory: TeaCategory.WHITE, quantity: '50 kg', amount: '¥ 38,000', status: OrderStatus.COMPLETED },
+  { id: '5', code: 'XS-2025-0234', partner: '翠竹茶行', product: '六堡茶', teaCategory: TeaCategory.DARK, quantity: '25 kg', amount: '¥ 12,500', status: OrderStatus.PENDING },
 ];
 
 /* ── 库存数据 ── */
@@ -210,11 +210,11 @@ export const pieChartData = [
 export const notifications: NotificationItem[] = [
   { id: '1', type: NotificationType.QUALITY, title: '质检不合格', content: '龙井特级-批次BH20250701 水分含量超标(8.2%>7.0%)，建议退货处理', time: '10分钟前', read: false },
   { id: '2', type: NotificationType.INVENTORY, title: '到货通知', content: '采购订单PO-2025-1089已到货，请安排验收', time: '30分钟前', read: false },
-  { id: '3', type: NotificationType.ORDER, title: '订单状态变更', content: '销售订单SO-2025-0238已确认，等待发货', time: '1小时前', read: false },
+  { id: '3', type: NotificationType.ORDER, title: '订单状态变更', content: '销售订单XS-2025-0238已确认，等待发货', time: '1小时前', read: false },
   { id: '4', type: NotificationType.SYSTEM, title: '系统维护通知', content: '系统将于今晚22:00-23:00进行例行维护，届时可能影响使用', time: '2小时前', read: true },
   { id: '5', type: NotificationType.QUALITY, title: '质检合格', content: '白牡丹一级-批次BH20250702 质检合格，已入库', time: '3小时前', read: true },
   { id: '6', type: NotificationType.INVENTORY, title: '库存预警', content: '正山小种特级库存不足，当前仅剩12kg，请及时补货', time: '4小时前', read: false },
-  { id: '7', type: NotificationType.ORDER, title: '新订单提醒', content: '客户华茗堂茶庄下达新订单SO-2025-0240，金额¥18,600', time: '5小时前', read: true },
+  { id: '7', type: NotificationType.ORDER, title: '新订单提醒', content: '客户华茗堂茶庄下达新订单XS-2025-0240，金额¥18,600', time: '5小时前', read: true },
   { id: '8', type: NotificationType.SYSTEM, title: '审批提醒', content: '采购订单PO-2025-0151等待您的审批', time: '6小时前', read: false },
 ];
 
@@ -267,7 +267,7 @@ export const traceabilityItems: TraceabilityItem[] = [
       { stage: '加工', location: '萎凋工艺 · 自然萎凋车间', date: '2025-04-11', operator: '林师傅' },
       { stage: '质检', location: '质检中心 · 水分7.5%/感官88分', date: '2025-07-02', operator: '李工' },
       { stage: '入库', location: '福鼎分仓 · B区常温-05架', date: '2025-07-02', operator: '陈仓管' },
-      { stage: '出库', location: '部分出库 · 30kg→SO-2025-0235', date: '2025-07-03', operator: '陈仓管' },
+      { stage: '出库', location: '部分出库 · 30kg→XS-2025-0235', date: '2025-07-03', operator: '陈仓管' },
     ],
   },
   {
@@ -297,7 +297,7 @@ export const traceabilityItems: TraceabilityItem[] = [
       { stage: '加工', location: '松烟熏制 · 传统工艺车间', date: '2025-04-26', operator: '曹师傅' },
       { stage: '质检', location: '质检中心 · 水分7.8%/感官85分', date: '2025-07-05', operator: '李工' },
       { stage: '入库', location: '武夷仓区 · A区冷藏-02架', date: '2025-07-05', operator: '张仓管' },
-      { stage: '出库', location: '已全部出库 · 50kg→SO-2025-0238', date: '2025-07-06', operator: '张仓管' },
+      { stage: '出库', location: '已全部出库 · 50kg→XS-2025-0238', date: '2025-07-06', operator: '张仓管' },
     ],
   },
   {
@@ -317,7 +317,7 @@ export const traceabilityItems: TraceabilityItem[] = [
       { stage: '加工', location: '揉捻工艺 · 炒制车间', date: '2025-03-25', operator: '周师傅' },
       { stage: '质检', location: '质检中心 · 水分7.2%/感官86分', date: '2025-07-07', operator: '李工' },
       { stage: '入库', location: '苏州分仓 · B区冷藏-04架', date: '2025-07-07', operator: '王仓管' },
-      { stage: '出库', location: '部分出库 · 8kg→SO-2025-0237', date: '2025-07-08', operator: '王仓管' },
+      { stage: '出库', location: '部分出库 · 8kg→XS-2025-0237', date: '2025-07-08', operator: '王仓管' },
     ],
   },
 ];

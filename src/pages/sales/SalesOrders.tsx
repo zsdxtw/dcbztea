@@ -1,4 +1,5 @@
 import { useState, useEffect, useMemo } from 'react';
+import { specOfProduct } from '../../utils/productSpec';
 import { useCustomerStore } from '../../stores/customerStore';
 import HScrollBox from '../../components/common/HScrollBox';
 import DetailDrawer, { DrawerSection } from '../../components/common/DetailDrawer';
@@ -16,7 +17,6 @@ import {
 } from '../../utils/salesOrderFamily';
 import type { ExternalOrder } from '../../types';
 import { SalesOrderDetailTabs } from './SalesOrderDetail';
-import SalesOrderEntryModal from '../../components/business/SalesOrderEntryModal';
 
 const money = (n: number) => `¥${n.toLocaleString()}`;
 /** 列表展示日期；详情页用 fmtDateTime 展示日期+时分秒（演示数据不足 10 位时补齐演示时分秒） */
@@ -58,7 +58,6 @@ export const PARTNER_COL_WIDTH = 96 + CUSTOMER_COL_WIDTH + 8;
  */
 export default function SalesOrders() {
   const customerItems = useCustomerStore((st) => st.customers);
-  const [entryOpen, setEntryOpen] = useState(false);
 
   /* ── 全部销售单（母单聚合） ── */
   const flowOrders = useOrderFlowStore((s) => s.orders);
@@ -226,7 +225,7 @@ export default function SalesOrders() {
       <div className="content-body">
         {/* ── 母销售单一行 + 展开子履约单 ── */}
         <>          <div style={{ marginBottom: 'var(--space-4)', fontSize: 'var(--text-sm)', color: 'var(--color-neutral-500)', padding: 'var(--space-3) var(--space-4)', background: 'var(--color-module-current-lightest)', borderRadius: 'var(--radius-md)', lineHeight: 1.7 }}>
-            展示<strong>全部母销售单</strong>：以<strong>手工录入</strong>或<strong>直连推送</strong>的母销售单（SO）为一行，销售单含<strong>订单状态</strong>（未处理 / 处理中 / 已办结 / 已取消）与<strong>分发 / 履约 / 结算</strong>三个进度聚合；点击母销售单行展开其下全部子履约单（FO）；未拆分的母销售单即履约单；点击「查看」进入履约单详情页。
+            展示<strong>全部母销售单</strong>：以<strong>手工录入</strong>或<strong>直连推送</strong>的母销售单（XS）为一行，销售单含<strong>订单状态</strong>（未处理 / 处理中 / 已办结 / 已取消）与<strong>分发 / 履约 / 结算</strong>三个进度聚合；点击母销售单行展开其下全部子履约单（FO）；未拆分的母销售单即履约单；点击「查看」进入履约单详情页。
             逐单分发操作请前往「<strong>销售单管理 → 履约单分发</strong>」；履约进度跟踪见「履约单履约」。
           </div>
 
@@ -324,9 +323,6 @@ export default function SalesOrders() {
               查询
             </Button>
             <Button size="sm" variant="ghost" onClick={resetFilters}>重置</Button>
-            <span style={{ marginLeft: 'auto', display: 'flex', gap: 'var(--space-2)' }}>
-              <Button onClick={() => setEntryOpen(true)}>+ 新建销售单</Button>
-            </span>
           </div>
 
           <Card style={{ padding: 0 }}>
@@ -539,7 +535,7 @@ export default function SalesOrders() {
       <DetailDrawer
         open={!!view}
         onClose={() => setView(null)}
-        badge="SO"
+        badge="XS"
         title={view?.root ?? ''}
         statusTag={(() => {
           const fam = families.find((f) => f.rootCode === view?.root);
@@ -650,7 +646,7 @@ export default function SalesOrders() {
                           {orderEdit.items.map((it, i) => (
                             <tr key={i}>
                               <td style={{ fontWeight: 'var(--font-medium)' }}>{it.productName}</td>
-                              <td>{it.spec}</td>
+                              <td>{specOfProduct(it.productId, it.spec)}</td>
                               <td><input className="filter-input mono" type="number" min={1} style={{ width: 72 }} value={it.quantity} onChange={(e) => setOrderEdit((f) => (f ? { ...f, items: f.items.map((x, j) => (j === i ? { ...x, quantity: Number(e.target.value) || 0 } : x)) } : f))} /></td>
                               <td><input className="filter-input mono" type="number" min={0} style={{ width: 92 }} value={it.price} onChange={(e) => setOrderEdit((f) => (f ? { ...f, items: f.items.map((x, j) => (j === i ? { ...x, price: Number(e.target.value) || 0 } : x)) } : f))} /></td>
                               <td className="mono">{money(it.price * it.quantity)}</td>
@@ -715,9 +711,6 @@ export default function SalesOrders() {
           </div>
         </div>
       )}
-
-      {/* ── 新建销售单弹窗（复用新建销售单页面表单） ── */}
-      <SalesOrderEntryModal open={entryOpen} onClose={() => setEntryOpen(false)} />
     </>
   );
 }

@@ -1,4 +1,5 @@
 import { useMemo, useState } from 'react';
+import { specOfProduct } from '../../utils/productSpec';
 import { useNavigate, useParams, useSearchParams } from 'react-router-dom';
 import ContentHeader from '../../components/layout/ContentHeader';
 import Card from '../../components/common/Card';
@@ -90,7 +91,7 @@ export function ProductItemsTable({ items, customerCode, customerName, salesPath
               </td>
               <td style={{ fontWeight: 'var(--font-medium)' }}>{it.productName}</td>
               <td>{p?.brand ?? '—'}</td>
-              <td style={{ fontSize: 'var(--text-sm)', color: 'var(--color-neutral-500)' }}>{it.spec}</td>
+              <td style={{ fontSize: 'var(--text-sm)', color: 'var(--color-neutral-500)' }}>{specOfProduct(it.productId, it.spec)}</td>
               <td>
                 <div className="mono" style={{ fontSize: 'var(--text-sm)' }}>{p ? money(p.marketPrice) : '—'}</div>
                 <div style={{ fontSize: 'var(--text-xs)', color: 'var(--color-neutral-400)' }}>京东价：{p?.jdPrice ?? '—'} / 天猫价：{p?.tmallPrice ?? '—'}</div>

@@ -1,236 +1,163 @@
-import { useState } from 'react';
+/**
+ * 仓储 · 出入库作业 · 采购收货（设计文档 7.1 / 8.5）
+ * 列表按采购发货单，只放入自有仓的；收货验收 → 确认入库（入库单 RK-）。
+ * 合格数量确认应付，不合格数量自动生成拒收采购退货单。
+ */
+import { useMemo, useState } from 'react';
 import ContentHeader from '../../components/layout/ContentHeader';
 import Card from '../../components/common/Card';
 import Table from '../../components/common/Table';
 import Button from '../../components/common/Button';
-import Tag from '../../components/common/Tag';
-import StatusTag from '../../components/common/StatusTag';
-import FilterBar, { FilterInput, FilterSelect } from '../../components/business/FilterBar';
-import DetailDrawer, { DrawerSection, InfoGrid, InfoItem } from '../../components/common/DetailDrawer';
-import { TeaCategory } from '../../types';
-import type {} from '../../types';
+import { usePurchaseStore } from '../../stores/purchaseStore';
+import { useInventoryStore } from '../../stores/inventoryStore';
+import type { PurchaseDoc, PurchaseShipment } from '../../types';
 
-/* ── 统计数据 ── */
+const money = (n: number) => `¥${Math.round(n).toLocaleString()}`;
+const today = () => new Date().toISOString().slice(0, 10);
 
-/* ── 模拟数据 ── */
-interface InboundOrder {
-  id: string;
-  inboundCode: string;
-  purchaseCode: string;
-  supplier: string;
-  product: string;
-  teaCategory: TeaCategory;
-  quantity: string;
-  warehouse: string;
-  inboundDate: string;
-  status: 'pending' | 'inbound' | 'completed';
-  contactPerson: string;
-  contactPhone: string;
-  remark: string;
-  items: { name: string; spec: string; quantity: string; unitPrice: string; amount: string }[];
-  qualityResult: 'qualified' | 'unqualified' | 'pending';
-  qualityRemark: string;
-}
-
-const mockInboundOrders: InboundOrder[] = [
-  {
-    id: '1', inboundCode: 'RK-2025-0089', purchaseCode: 'PO-2025-0151', supplier: '西湖牌', product: '明前龙井', teaCategory: TeaCategory.GREEN,
-    quantity: '80 kg', warehouse: '杭州总仓', inboundDate: '2025-07-15', status: 'completed',
-    contactPerson: '王建国', contactPhone: '138-0001-1001', remark: '明前头采，特级',
-    items: [{ name: '明前龙井', spec: '特级 250g/罐', quantity: '200 罐', unitPrice: '¥280', amount: '¥56,000' }],
-    qualityResult: 'qualified', qualityRemark: '水分6.8%，感官评分92分，合格',
-  },
-  {
-    id: '2', inboundCode: 'RK-2025-0088', purchaseCode: 'PO-2025-0150', supplier: '正山堂', product: '金骏眉', teaCategory: TeaCategory.RED,
-    quantity: '50 kg', warehouse: '武夷仓区', inboundDate: '2025-07-15', status: 'completed',
-    contactPerson: '张丽华', contactPhone: '139-0002-2002', remark: '春茶批次',
-    items: [{ name: '金骏眉', spec: '特级 100g/盒', quantity: '300 盒', unitPrice: '¥200', amount: '¥60,000' }],
-    qualityResult: 'qualified', qualityRemark: '水分7.2%，感官评分90分，合格',
-  },
-  {
-    id: '3', inboundCode: 'RK-2025-0087', purchaseCode: 'PO-2025-0149', supplier: '八马', product: '清香铁观音', teaCategory: TeaCategory.OOLONG,
-    quantity: '60 kg', warehouse: '安溪分仓', inboundDate: '2025-07-14', status: 'inbound',
-    contactPerson: '陈志远', contactPhone: '137-0003-3003', remark: '顺丰冷链运输',
-    items: [{ name: '清香铁观音', spec: '一级 250g/袋', quantity: '240 袋', unitPrice: '¥95', amount: '¥22,800' }],
-    qualityResult: 'pending', qualityRemark: '待质检',
-  },
-  {
-    id: '4', inboundCode: 'RK-2025-0086', purchaseCode: 'PO-2025-0148', supplier: '大益', product: '7542生饼', teaCategory: TeaCategory.DARK,
-    quantity: '120 kg', warehouse: '云南总仓', inboundDate: '2025-07-13', status: 'completed',
-    contactPerson: '李明辉', contactPhone: '136-0004-4004', remark: '2025年春茶批次',
-    items: [{ name: '7542生饼', spec: '357g/饼 7饼/提', quantity: '48 提', unitPrice: '¥1,125', amount: '¥54,000' }],
-    qualityResult: 'qualified', qualityRemark: '水分9.8%，感官评分85分，合格',
-  },
-  {
-    id: '5', inboundCode: 'RK-2025-0085', purchaseCode: 'PO-2025-0147', supplier: '品品香', product: '白毫银针', teaCategory: TeaCategory.WHITE,
-    quantity: '30 kg', warehouse: '福鼎分仓', inboundDate: '2025-07-12', status: 'pending',
-    contactPerson: '赵伟', contactPhone: '135-0005-5005', remark: '头采银针，需冷链',
-    items: [{ name: '白毫银针', spec: '特级 100g/罐', quantity: '300 罐', unitPrice: '¥180', amount: '¥54,000' }],
-    qualityResult: 'pending', qualityRemark: '待入库质检',
-  },
-  {
-    id: '6', inboundCode: 'RK-2025-0084', purchaseCode: 'PO-2025-0146', supplier: '西湖牌', product: '雨前龙井', teaCategory: TeaCategory.GREEN,
-    quantity: '100 kg', warehouse: '杭州总仓', inboundDate: '2025-07-11', status: 'completed',
-    contactPerson: '王建国', contactPhone: '138-0001-1001', remark: '雨前二级，日常备货',
-    items: [{ name: '雨前龙井', spec: '二级 500g/袋', quantity: '200 袋', unitPrice: '¥260', amount: '¥52,000' }],
-    qualityResult: 'qualified', qualityRemark: '水分7.0%，感官评分88分，合格',
-  },
-  {
-    id: '7', inboundCode: 'RK-2025-0083', purchaseCode: 'PO-2025-0145', supplier: '正山堂', product: '正山小种', teaCategory: TeaCategory.RED,
-    quantity: '70 kg', warehouse: '武夷仓区', inboundDate: '2025-07-10', status: 'inbound',
-    contactPerson: '张丽华', contactPhone: '139-0002-2002', remark: '传统松烟香工艺',
-    items: [{ name: '正山小种', spec: '一级 250g/罐', quantity: '280 罐', unitPrice: '¥170', amount: '¥47,600' }],
-    qualityResult: 'pending', qualityRemark: '入库中，待抽检',
-  },
-  {
-    id: '8', inboundCode: 'RK-2025-0082', purchaseCode: 'PO-2025-0144', supplier: '八马', product: '浓香铁观音', teaCategory: TeaCategory.OOLONG,
-    quantity: '90 kg', warehouse: '安溪分仓', inboundDate: '2025-07-09', status: 'pending',
-    contactPerson: '陈志远', contactPhone: '137-0003-3003', remark: '浓香型，焙火足',
-    items: [{ name: '浓香铁观音', spec: '一级 250g/盒', quantity: '360 盒', unitPrice: '¥80', amount: '¥28,800' }],
-    qualityResult: 'pending', qualityRemark: '待入库',
-  },
-];
-
-function inboundStatusToVariant(status: string) {
-  switch (status) {
-    case 'pending': return 'warning' as const;
-    case 'inbound': return 'info' as const;
-    case 'completed': return 'success' as const;
-    default: return 'default' as const;
-  }
-}
-
-function inboundStatusLabel(status: string) {
-  switch (status) {
-    case 'pending': return '待入库';
-    case 'inbound': return '入库中';
-    case 'completed': return '已完成';
-    default: return status;
-  }
-}
-
-function qualityResultToVariant(result: string) {
-  switch (result) {
-    case 'qualified': return 'success' as const;
-    case 'unqualified': return 'error' as const;
-    case 'pending': return 'warning' as const;
-    default: return 'default' as const;
-  }
-}
-
-function qualityResultLabel(result: string) {
-  switch (result) {
-    case 'qualified': return '合格';
-    case 'unqualified': return '不合格';
-    case 'pending': return '待检';
-    default: return result;
-  }
-}
+interface DraftLine { productId: string; productName: string; qty: number; arrivalQty: string; qualifiedQty: string; unqualifiedQty: string; batchNo: string; productionDate: string; location: string }
 
 export default function InventoryPurchaseInbound() {
-  const [showDetail, setShowDetail] = useState(false);
-  const [selectedOrder, setSelectedOrder] = useState<InboundOrder | null>(null);
+  const docs = usePurchaseStore((s) => s.docs);
+  const list = useMemo(() => docs.flatMap((d) => (d.shipments ?? [])
+    .filter((s) => s.destination === 'own_warehouse')
+    .map((s) => ({ doc: d, shipment: s }))), [docs]);
+  const [tab, setTab] = useState<'pending' | 'done' | 'all'>('pending');
+  const [receiving, setReceiving] = useState<{ doc: PurchaseDoc; shipment: PurchaseShipment } | null>(null);
+  const [lines, setLines] = useState<DraftLine[]>([]);
+  const [notice, setNotice] = useState('');
 
-  const handleView = (order: InboundOrder) => {
-    setSelectedOrder(order);
-    setShowDetail(true);
+  const shown = list.filter((x) => (tab === 'pending' ? x.shipment.status === 'in_transit' : tab === 'done' ? x.shipment.status === 'accepted' : true));
+
+  const openReceive = (doc: PurchaseDoc, shipment: PurchaseShipment) => {
+    setReceiving({ doc, shipment });
+    setLines(shipment.items.map((it) => ({
+      productId: it.productId, productName: it.productName, qty: it.qty,
+      arrivalQty: String(it.qty), qualifiedQty: String(it.qty), unqualifiedQty: '0',
+      batchNo: it.batchNo || `B${today().replace(/-/g, '')}${String(Math.floor(Math.random() * 900) + 100)}`,
+      productionDate: today(), location: '',
+    })));
+    setNotice('');
   };
 
-  const handleCloseDetail = () => {
-    setShowDetail(false);
-    setSelectedOrder(null);
+  const submit = () => {
+    if (!receiving) return;
+    const { doc, shipment } = receiving;
+    const valid = lines.filter((l) => Number(l.arrivalQty) > 0 || Number(l.unqualifiedQty) > 0);
+    if (valid.length === 0) { setNotice('请填写到货数量'); return; }
+    for (const l of valid) {
+      if (!l.batchNo.trim()) { setNotice(`请填写「${l.productName}」批次号`); return; }
+      if (Number(l.qualifiedQty) + Number(l.unqualifiedQty) !== Number(l.arrivalQty)) {
+        setNotice(`「${l.productName}」合格 + 不合格必须等于到货数量`); return;
+      }
+    }
+    const warehouseId = shipment.warehouseId ?? useInventoryStore.getState().defaultInboundWarehouse()?.id ?? 'wh-ind-01';
+    const inbound = useInventoryStore.getState().postInbound({
+      type: 'purchase', sourceCode: shipment.code, warehouseId, operator: '仓管',
+      items: valid.map((l) => ({
+        productId: l.productId, qty: Number(l.arrivalQty),
+        qualifiedQty: Number(l.qualifiedQty), unqualifiedQty: Number(l.unqualifiedQty),
+        batchNo: l.batchNo.trim(), productionDate: l.productionDate, location: l.location,
+        cost: doc.items.find((it) => it.productId === l.productId)?.price ?? 0,
+      })),
+    });
+    for (const l of valid) useInventoryStore.getState().reduceInTransit(warehouseId, l.productId, Number(l.arrivalQty));
+    usePurchaseStore.getState().confirmPayable(doc.id, shipment.id, {
+      items: valid.map((l) => ({ productId: l.productId, signedQty: Number(l.qualifiedQty) })),
+      diffQty: valid.reduce((s, l) => s + Number(l.unqualifiedQty), 0),
+      diffNote: '收货验收差异',
+    });
+    const rejected = valid.filter((l) => Number(l.unqualifiedQty) > 0);
+    if (rejected.length > 0) {
+      usePurchaseStore.getState().createReturn({
+        docId: doc.id, shipmentId: shipment.id,
+        items: rejected.map((l) => ({ productId: l.productId, qty: Number(l.unqualifiedQty) })),
+        reason: '收货验收不合格', source: 'receive_reject', scheme: 'replace',
+      });
+    }
+    setNotice('');
+    setReceiving(null);
   };
+
+  const inputStyle = { width: 90 } as const;
 
   return (
     <>
-      <ContentHeader title="采购入库" breadcrumbs={['采购&仓储', '采购入库']} actions={<Button variant="ghost">导出</Button>} />
+      <ContentHeader title="采购收货" breadcrumbs={['仓储', '出入库作业', '采购收货']} />
       <div className="content-body">
-        <FilterBar>
-          <FilterInput placeholder="搜索入库单号、采购单号..." />
-          <FilterSelect options={['全部状态', '待入库', '入库中', '已完成']} />
-          <FilterSelect options={['全部供应商', '西湖牌', '正山堂', '八马', '大益', '品品香']} />
-          <FilterSelect options={['全部仓库', '杭州总仓', '武夷仓区', '苏州分仓', '安溪分仓', '福鼎分仓', '云南总仓']} />
-        </FilterBar>
-        <Card>
+        <div style={{ marginBottom: 'var(--space-4)', fontSize: 'var(--text-sm)', color: 'var(--color-neutral-500)', padding: 'var(--space-3) var(--space-4)', background: 'var(--color-module-current-lightest)', borderRadius: 'var(--radius-md)', lineHeight: 1.7 }}>
+          只处理<strong>入自有仓</strong>的采购发货单：收货验收 → 确认入库（入库单 <span className="mono">RK-</span>）。
+          合格数量入库并<strong>确认应付</strong>；不合格数量自动生成一张拒收的<strong>采购退货单</strong>。寄存合作仓的发货单在「采购管理 → 直发确认」确认寄存入库。
+        </div>
+        <div style={{ display: 'flex', gap: 'var(--space-2)', marginBottom: 'var(--space-3)', flexWrap: 'wrap' }}>
+          {([['pending', '待收货'], ['done', '已入库'], ['all', '全部']] as const).map(([k, label]) => (
+            <button key={k} className={`tab-card-simple${tab === k ? ' active' : ''}`} onClick={() => setTab(k)}>
+              {label}<span className="tab-card-simple-count">{k === 'pending' ? list.filter((x) => x.shipment.status === 'in_transit').length : k === 'done' ? list.filter((x) => x.shipment.status === 'accepted').length : list.length}</span>
+            </button>
+          ))}
+          <span style={{ marginLeft: 'auto', fontSize: 'var(--text-xs)', color: 'var(--color-neutral-400)', alignSelf: 'center' }}>共 {shown.length} 张采购发货单</span>
+        </div>
+
+        <Card style={{ padding: 0 }}>
           <Table
-            headers={['入库单号', '采购单号', '供应商', '商品', '茶类', '入库数量', '仓库', '入库日期', '状态', '操作']}
-            rows={mockInboundOrders.map((o) => [
-              <span className="cell-mono-emph">{o.inboundCode}</span>,
-              <span className="mono" style={{ color: 'var(--color-text-secondary)' }}>{o.purchaseCode}</span>,
-              o.supplier,
-              o.product,
-              <Tag category={o.teaCategory} />,
-              <span className="mono">{o.quantity}</span>,
-              o.warehouse,
-              <span style={{ fontSize: 'var(--text-sm)', color: 'var(--color-text-secondary)' }}>{o.inboundDate}</span>,
-              <StatusTag variant={inboundStatusToVariant(o.status)} label={inboundStatusLabel(o.status)} />,
-              <div className="row-actions">
-                <Button size="sm" variant="ghost" onClick={() => handleView(o)}>查看</Button>
-                <Button size="sm" variant="ghost" onClick={() => handleView(o)}>编辑</Button>
+            headers={['发货单号', '采购单号', '采购类型', '供货方', '收货仓', '商品 / 应收数量', '物流公司 / 单号', '预计到货', '状态', '操作']}
+            rows={shown.map(({ doc, shipment }) => [
+              <span key="c" className="cell-mono-emph">{shipment.code}</span>,
+              <span key="po" className="mono" style={{ fontSize: 'var(--text-sm)' }}>{doc.code}</span>,
+              <span key="t" style={{ fontSize: 'var(--text-sm)' }}>{doc.type === 'stock' ? '备货采购' : doc.type === 'sales' ? '以销定采' : '转派履约'}</span>,
+              <span key="s" className="cell-emph">{doc.supplierName}</span>,
+              <span key="w" style={{ fontSize: 'var(--text-sm)' }}>{shipment.warehouseName ?? '—'}</span>,
+              <span key="i" style={{ fontSize: 'var(--text-sm)' }}>{shipment.items.map((it) => `${it.productName} ×${it.qty}`).join('、')}</span>,
+              <span key="l" style={{ fontSize: 'var(--text-sm)' }}>{shipment.logisticsCompany ?? '—'}<span className="mono" style={{ display: 'block', fontSize: 'var(--text-xs)', color: 'var(--color-neutral-400)' }}>{shipment.trackingNo ?? '—'}</span></span>,
+              <span key="e" className="mono" style={{ fontSize: 'var(--text-sm)' }}>{shipment.expectedArrival ?? '—'}</span>,
+              <span key="st" style={{ padding: '2px 8px', borderRadius: 'var(--radius-full)', fontSize: 'var(--text-xs)', fontWeight: 500, background: shipment.status === 'accepted' ? '#E8F5E9' : '#E1F5FE', color: shipment.status === 'accepted' ? '#01795D' : '#0277BD', whiteSpace: 'nowrap' }}>
+                {shipment.status === 'accepted' ? '已入库' : shipment.status === 'void' ? '已作废' : '在途'}
+              </span>,
+              <div key="act" className="row-actions">
+                {shipment.status === 'in_transit' && <Button size="sm" onClick={() => openReceive(doc, shipment)}>收货验收</Button>}
+                {shipment.status === 'accepted' && <span style={{ fontSize: 'var(--text-xs)', color: 'var(--color-neutral-400)' }}>{shipment.inboundCode ?? '已入库'} · 应付 {money(shipment.payableAmount)}</span>}
               </div>,
             ])}
           />
+          {shown.length === 0 && <div style={{ padding: 'var(--space-6)', textAlign: 'center', fontSize: 'var(--text-sm)', color: 'var(--color-neutral-400)' }}>暂无待收货的采购发货单。供货方登记发货（去向入自有仓）后出现在这里。</div>}
         </Card>
       </div>
 
-      {/* 入库详情抽屉 */}
-      <DetailDrawer
-        open={showDetail && !!selectedOrder}
-        onClose={handleCloseDetail}
-        badge="PI"
-        title={selectedOrder?.inboundCode}
-        statusTag={selectedOrder && <StatusTag variant={inboundStatusToVariant(selectedOrder.status)} label={inboundStatusLabel(selectedOrder.status)} />}
-        subtitle={selectedOrder && `${selectedOrder.supplier} · ${selectedOrder.product}`}
-        mode="view"
-      >
-        {selectedOrder && (
-          <>
-            <DrawerSection title="入库信息">
-              <InfoGrid cols={3}>
-                <InfoItem label="入库单号" emph mono>{selectedOrder.inboundCode}</InfoItem>
-                <InfoItem label="采购单号" mono>{selectedOrder.purchaseCode}</InfoItem>
-                <InfoItem label="供应商">{selectedOrder.supplier}</InfoItem>
-                <InfoItem label="入库仓库">{selectedOrder.warehouse}</InfoItem>
-                <InfoItem label="入库日期">{selectedOrder.inboundDate}</InfoItem>
-                <InfoItem label="联系人">{selectedOrder.contactPerson} {selectedOrder.contactPhone}</InfoItem>
-                <InfoItem label="备注" span={3}>{selectedOrder.remark || '—'}</InfoItem>
-              </InfoGrid>
-            </DrawerSection>
-
-            <DrawerSection title="商品明细">
-              <table className="detail-inline-table">
-                <thead>
-                  <tr>
-                    <th>商品名称</th>
-                    <th>规格</th>
-                    <th style={{ textAlign: 'right' }}>数量</th>
-                    <th style={{ textAlign: 'right' }}>单价</th>
-                    <th style={{ textAlign: 'right' }}>金额</th>
+      {receiving && (
+        <div className="category-dialog-overlay" onClick={() => setReceiving(null)}>
+          <div className="category-dialog" onClick={(e) => e.stopPropagation()} style={{ width: 980, maxWidth: '94vw', maxHeight: '90vh', overflowY: 'auto' }}>
+            <div style={{ fontSize: 'var(--text-lg)', fontWeight: 'var(--font-semibold)', marginBottom: 4 }}>收货验收 · {receiving.shipment.code}</div>
+            <div style={{ fontSize: 'var(--text-sm)', color: 'var(--color-neutral-500)', marginBottom: 'var(--space-3)' }}>
+              收货仓：<strong>{receiving.shipment.warehouseName ?? '—'}</strong> · 采购单 {receiving.doc.code} · 供货方 {receiving.doc.supplierName}
+            </div>
+            <table className="detail-inline-table" style={{ marginBottom: 'var(--space-3)' }}>
+              <thead><tr><th>商品</th><th>应收</th><th>到货</th><th>合格</th><th>不合格</th><th>批次号</th><th>生产日期</th><th>库位</th></tr></thead>
+              <tbody>
+                {lines.map((l, i) => (
+                  <tr key={l.productId}>
+                    <td style={{ fontWeight: 'var(--font-medium)' }}>{l.productName}</td>
+                    <td className="mono">{l.qty}</td>
+                    <td><input className="filter-input mono" style={inputStyle} type="number" min={0} value={l.arrivalQty} onChange={(e) => setLines((ls) => ls.map((x, j) => (j === i ? { ...x, arrivalQty: e.target.value } : x)))} /></td>
+                    <td><input className="filter-input mono" style={inputStyle} type="number" min={0} value={l.qualifiedQty} onChange={(e) => setLines((ls) => ls.map((x, j) => (j === i ? { ...x, qualifiedQty: e.target.value } : x)))} /></td>
+                    <td><input className="filter-input mono" style={inputStyle} type="number" min={0} value={l.unqualifiedQty} onChange={(e) => setLines((ls) => ls.map((x, j) => (j === i ? { ...x, unqualifiedQty: e.target.value } : x)))} /></td>
+                    <td><input className="filter-input mono" style={{ width: 130 }} value={l.batchNo} onChange={(e) => setLines((ls) => ls.map((x, j) => (j === i ? { ...x, batchNo: e.target.value } : x)))} /></td>
+                    <td><input className="filter-input" style={{ width: 130 }} type="date" value={l.productionDate} onChange={(e) => setLines((ls) => ls.map((x, j) => (j === i ? { ...x, productionDate: e.target.value } : x)))} /></td>
+                    <td><input className="filter-input" style={{ width: 90 }} placeholder="选填" value={l.location} onChange={(e) => setLines((ls) => ls.map((x, j) => (j === i ? { ...x, location: e.target.value } : x)))} /></td>
                   </tr>
-                </thead>
-                <tbody>
-                  {selectedOrder.items.map((item, i) => (
-                    <tr key={i}>
-                      <td style={{ fontWeight: 'var(--font-medium)' }}>{item.name}</td>
-                      <td style={{ color: 'var(--color-text-secondary)' }}>{item.spec}</td>
-                      <td style={{ textAlign: 'right' }} className="mono">{item.quantity}</td>
-                      <td style={{ textAlign: 'right' }} className="mono">{item.unitPrice}</td>
-                      <td style={{ textAlign: 'right', fontWeight: 'var(--font-medium)' }} className="mono">{item.amount}</td>
-                    </tr>
-                  ))}
-                </tbody>
-              </table>
-            </DrawerSection>
-
-            <DrawerSection title="质检结果">
-              <InfoGrid cols={3}>
-                <InfoItem label="质检结果">{<StatusTag variant={qualityResultToVariant(selectedOrder.qualityResult)} label={qualityResultLabel(selectedOrder.qualityResult)} />}</InfoItem>
-                <InfoItem label="质检说明" span={2}>{selectedOrder.qualityRemark || '—'}</InfoItem>
-              </InfoGrid>
-            </DrawerSection>
-          </>
-        )}
-      </DetailDrawer>
+                ))}
+              </tbody>
+            </table>
+            <div style={{ fontSize: 'var(--text-sm)', color: 'var(--color-neutral-500)', marginBottom: 'var(--space-2)' }}>
+              合计入库：<strong className="mono">{lines.reduce((s, l) => s + Number(l.qualifiedQty || 0), 0)}</strong> 件 · 不合格：<strong className="mono" style={{ color: '#C13A54' }}>{lines.reduce((s, l) => s + Number(l.unqualifiedQty || 0), 0)}</strong> 件
+            </div>
+            {notice && <div style={{ padding: '8px 12px', background: '#FDECEA', color: '#C13A54', borderRadius: 'var(--radius-md)', fontSize: 'var(--text-sm)', marginBottom: 'var(--space-2)' }}>{notice}</div>}
+            <div style={{ display: 'flex', justifyContent: 'flex-end', gap: 'var(--space-3)' }}>
+              <Button variant="ghost" onClick={() => setReceiving(null)}>取消</Button>
+              <Button onClick={submit}>确认入库</Button>
+            </div>
+          </div>
+        </div>
+      )}
     </>
   );
 }

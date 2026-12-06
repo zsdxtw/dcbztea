@@ -12,7 +12,6 @@ import PurchaseOverview from './pages/purchase/PurchaseOverview';
 import PurchaseOrders from './pages/purchase/PurchaseOrders';
 import PurchasePricing from './pages/purchase/PurchasePricing';
 import PurchaseDemand from './pages/purchase/PurchaseDemand';
-import PurchaseInbound from './pages/purchase/PurchaseInbound';
 import DirectDeliveryConfirm from './pages/purchase/DirectDeliveryConfirm';
 import CooperationOverview from './pages/cooperation/CooperationOverview';
 import CooperationPartners from './pages/cooperation/CooperationPartners';
@@ -33,7 +32,6 @@ import OrderEntry from './pages/sales/OrderEntry';
 import SalesOrderProcessing from './pages/sales/SalesOrderProcessing';
 import SalesFulfillment from './pages/sales/SalesFulfillment';
 import SalesSettlement from './pages/sales/SalesSettlement';
-import CompareManage from './pages/sales/CompareManage';
 import SalesPricing from './pages/sales/SalesPricing';
 import SalesReconciliation from './pages/sales/SalesReconciliation';
 import PurchaseOrderSettlement from './pages/purchase/PurchaseOrderSettlement';
@@ -45,14 +43,18 @@ import SalesReports from './pages/sales/SalesReports';
 
 import InventoryPurchaseInbound from './pages/inventory/InventoryPurchaseInbound';
 import InventorySalesOutbound from './pages/inventory/InventorySalesOutbound';
+import InventoryPurchaseReturnOutbound from './pages/inventory/InventoryPurchaseReturnOutbound';
+import InventoryReturnInbound from './pages/inventory/InventoryReturnInbound';
 import InventoryOtherIO from './pages/inventory/InventoryOtherIO';
 import InventoryTransfer from './pages/inventory/InventoryTransfer';
 import InventoryCheck from './pages/inventory/InventoryCheck';
 import InventoryIORecord from './pages/inventory/InventoryIORecord';
 import InventoryDetail from './pages/inventory/InventoryDetail';
+import InventoryAlert from './pages/inventory/InventoryAlert';
 import InventoryReservation from './pages/inventory/InventoryReservation';
 import InventoryAlertSettings from './pages/inventory/InventoryAlertSettings';
 import InventorySettings from './pages/inventory/InventorySettings';
+import InventoryOverview from './pages/inventory/InventoryOverview';
 
 import ProductOverview from './pages/product/ProductOverview';
 import ProductTeaCategory from './pages/product/ProductTeaCategory';
@@ -106,6 +108,7 @@ import PartnerRegister from './pages/partner/PartnerRegister';
 import PartnerLayout from './pages/partner/PartnerLayout';
 import PartnerDashboard from './pages/partner/PartnerDashboard';
 import PartnerOrders from './pages/partner/PartnerOrders';
+import PartnerSupplyOrders from './pages/partner/PartnerSupplyOrders';
 import PartnerReturns from './pages/partner/PartnerReturns';
 import PartnerQuotes from './pages/partner/PartnerQuotes';
 import PartnerReports from './pages/partner/PartnerReports';
@@ -121,6 +124,7 @@ import SelfopLogin from './pages/selfop/SelfopLogin';
 import SelfopLayout from './pages/selfop/SelfopLayout';
 import SelfopDashboard from './pages/selfop/SelfopDashboard';
 import SelfopOrders from './pages/selfop/SelfopOrders';
+import SelfopReturns from './pages/selfop/SelfopReturns';
 import SelfopLogistics from './pages/selfop/SelfopLogistics';
 import SelfopPurchase from './pages/selfop/SelfopPurchase';
 import SelfopSettlement from './pages/selfop/SelfopSettlement';
@@ -152,9 +156,9 @@ export const router = createBrowserRouter([
       { path: 'purchase', element: <PurchaseOverview /> },
       { path: 'purchase/purchase-overview', element: <PurchaseOverview /> },
       { path: 'purchase/purchase-orders', element: <PurchaseOrders /> },
-      { path: 'purchase/purchase-pricing', element: <PurchasePricing /> },
+      { path: 'purchase/purchase-pricing', element: <Navigate to="/cooperation/cooperation-quotes" replace /> },
       { path: 'purchase/purchase-demand', element: <PurchaseDemand /> },
-      { path: 'purchase/purchase-inbound', element: <PurchaseInbound /> },
+      { path: 'purchase/purchase-inbound', element: <Navigate to="/inventory/inventory-purchase-receipt" replace /> },
       { path: 'purchase/purchase-suppliers', element: <Navigate to="/cooperation/cooperation-partners" replace /> },
       { path: 'purchase/purchase-supplier-approvals', element: <Navigate to="/cooperation/cooperation-approvals" replace /> },
       { path: 'purchase/purchase-supplier-list', element: <Navigate to="/cooperation/cooperation-partners" replace /> },
@@ -167,6 +171,7 @@ export const router = createBrowserRouter([
       { path: 'cooperation/cooperation-approvals', element: <CooperationApprovals /> },
       { path: 'cooperation/cooperation-stores', element: <CooperationStores /> },
       { path: 'cooperation/cooperation-scores', element: <CooperationScores /> },
+      { path: 'cooperation/cooperation-quotes', element: <PurchasePricing /> },
       { path: 'cooperation/cooperation-reports', element: <SalesReports /> },
       { path: 'cooperation/cooperation-new-arrivals', element: <CooperationNewArrivals /> },
       { path: 'cooperation/cooperation-notices', element: <CooperationNotices /> },
@@ -186,7 +191,7 @@ export const router = createBrowserRouter([
       { path: 'sales/sales-order-processing', element: <SalesOrderProcessing /> },
       { path: 'sales/order-processing', element: <SalesOrderProcessing /> },
       { path: 'sales/order-distribute', element: <ExternalOrders /> },
-      { path: 'sales/compare-manage', element: <CompareManage /> },
+      { path: 'sales/compare-manage', element: <Navigate to="/sales/order-distribute" replace /> },
       { path: 'sales/order-shipping', element: <Navigate to="/selfop/orders" replace /> },
       { path: 'sales/sales-fulfillment', element: <SalesFulfillment /> },
       { path: 'sales/sales-settlement', element: <SalesSettlement /> },
@@ -203,12 +208,16 @@ export const router = createBrowserRouter([
       { path: 'sales/sales-reconciliation', element: <Navigate to="/sales/sales-settlement-confirm" replace /> },
       { path: 'sales/sales-return', element: <SalesReturn /> },
       /* ── 仓储 ── */
-      { path: 'inventory', element: <Navigate to="/purchase/purchase-overview" replace /> },
-      { path: 'inventory/inventory-overview', element: <Navigate to="/purchase/purchase-overview" replace /> },
+      { path: 'inventory', element: <InventoryOverview /> },
+      { path: 'inventory/inventory-overview', element: <InventoryOverview /> },
       { path: 'inventory/inventory-detail', element: <InventoryDetail /> },
+      { path: 'inventory/inventory-alert', element: <InventoryAlert /> },
       { path: 'inventory/inventory-reservation', element: <InventoryReservation /> },
-      { path: 'inventory/inventory-purchase-inbound', element: <InventoryPurchaseInbound /> },
+      { path: 'inventory/inventory-purchase-receipt', element: <InventoryPurchaseInbound /> },
+      { path: 'inventory/inventory-purchase-inbound', element: <Navigate to="/inventory/inventory-purchase-receipt" replace /> },
       { path: 'inventory/inventory-sales-outbound', element: <InventorySalesOutbound /> },
+      { path: 'inventory/inventory-purchase-return-outbound', element: <InventoryPurchaseReturnOutbound /> },
+      { path: 'inventory/inventory-return-inbound', element: <InventoryReturnInbound /> },
       { path: 'inventory/inventory-other-io', element: <InventoryOtherIO /> },
       { path: 'inventory/inventory-transfer', element: <InventoryTransfer /> },
       { path: 'inventory/inventory-check', element: <InventoryCheck /> },
@@ -286,6 +295,7 @@ export const router = createBrowserRouter([
       { index: true, element: <Navigate to="/partner/dashboard" replace /> },
       { path: 'dashboard', element: <PartnerDashboard /> },
       { path: 'orders', element: <PartnerOrders /> },
+      { path: 'supply-orders', element: <PartnerSupplyOrders /> },
       { path: 'returns', element: <PartnerReturns /> },
       { path: 'quotes', element: <PartnerQuotes /> },
       { path: 'reports', element: <PartnerReports /> },
@@ -314,6 +324,7 @@ export const router = createBrowserRouter([
       { index: true, element: <Navigate to="/selfop/dashboard" replace /> },
       { path: 'dashboard', element: <SelfopDashboard /> },
       { path: 'orders', element: <SelfopOrders /> },
+      { path: 'returns', element: <SelfopReturns /> },
       { path: 'logistics', element: <SelfopLogistics /> },
       { path: 'purchase', element: <SelfopPurchase /> },
       { path: 'settlement', element: <SelfopSettlement /> },

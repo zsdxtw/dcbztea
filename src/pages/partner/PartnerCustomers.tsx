@@ -2,12 +2,11 @@ import { useState, useMemo, useEffect, useRef } from 'react';
 import Pagination from '../../components/common/Pagination';
 import { PageHead, Pill } from './PartnerUI';
 import { getPartnerAuth } from './PartnerLayout';
-import { customerItems, CUSTOMER_TYPE_LABELS } from '../../data/customers';
+import { CUSTOMER_TYPE_LABELS } from '../../data/customers';
 import { getInitials } from '../../utils/pinyinInitials';
 import { useCustomerStore } from '../../stores/customerStore';
 import { usePriceStore, effectiveCustomerQuote } from '../../stores/priceStore';
 import { useSupplierStore } from '../../stores/supplierStore';
-import { platformItems } from '../../data/platforms';
 import type { TeaProduct } from '../../types';
 import { PROVINCE_NAMES, getCities, getDistricts } from '../../data/regions';
 import type { CustomerItem, CustomerPoolConfig } from '../../types';
@@ -93,6 +92,8 @@ function orderableProductsOf(c: CustomerItem, customerQuotes: ReturnType<typeof 
 
 /** 客户池：经营地区默认取注册地址省市县，展示入合作池范围命中的客户卡片（5×2），选中后上方展示合作规则、下方展示该客户报品商品（左品牌栏+右列表，参照供货报价） */
 export default function PartnerCustomers() {
+  const customerItems = useCustomerStore((s) => s.customers);
+  const platformItems = useCustomerStore((s) => s.platforms);
   const poolConfigs = useCustomerStore((s) => s.poolConfigs);
   const suppliers = useSupplierStore((s) => s.suppliers);
   const customerQuotes = usePriceStore((s) => s.customerQuotes);
@@ -120,12 +121,14 @@ export default function PartnerCustomers() {
 
   const selPath = buildSelPath(selProv, selCity, selDist);
 
-  /** 命中经营地区的入池客户 */
+  /** 命中经营地区的入池客户（主客户范围或任一分子机构独立范围命中均展示） */
   const matched = useMemo(() => customerItems.filter((c) => {
     const cfg = poolConfigs[c.id];
     if (!cfg?.enabled) return false;
-    return scopeOverlap(selPath, cfg);
-  }), [poolConfigs, selPath]);
+    if (scopeOverlap(selPath, cfg)) return true;
+    const subScopes = cfg.subOrgScopes ? Object.values(cfg.subOrgScopes) : [];
+    return subScopes.some((sc) => scopeOverlap(selPath, { enabled: true, ...sc }));
+  }), [customerItems, poolConfigs, selPath]);
 
   const filtered = useMemo(() => {
     const kw = keyword.trim();

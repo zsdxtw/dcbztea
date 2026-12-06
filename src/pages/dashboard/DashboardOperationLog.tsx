@@ -8,7 +8,7 @@ import type {} from '../../types';
 
 const operationLogs = [
   { time: '2025-07-15 14:32:18', user: '陈经理', type: '审核', content: '审核采购订单 PO-2025-0151', ip: '192.168.1.105', result: 'success' as const },
-  { time: '2025-07-15 13:15:42', user: '陈经理', type: '创建', content: '创建销售订单 SO-2025-0238', ip: '192.168.1.105', result: 'success' as const },
+  { time: '2025-07-15 13:15:42', user: '陈经理', type: '创建', content: '创建销售订单 XS-2025-0238', ip: '192.168.1.105', result: 'success' as const },
   { time: '2025-07-15 10:30:07', user: '李仓管', type: '入库', content: '确认入库 明前龙井 — 80kg', ip: '192.168.1.112', result: 'success' as const },
   { time: '2025-07-14 17:45:33', user: '张会计', type: '对账', content: '完成7月对账单', ip: '192.168.1.108', result: 'success' as const },
   { time: '2025-07-14 16:20:15', user: '王销售', type: '修改', content: '修改客户信息 华茗堂茶庄', ip: '192.168.1.120', result: 'warning' as const },

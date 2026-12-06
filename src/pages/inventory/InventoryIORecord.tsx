@@ -1,128 +1,65 @@
+/**
+ * 仓储 · 库存管理 · 库存流水（设计文档 5.5）
+ * 每一笔库存变动和它的来源单据，由库存 store 在过账时写入。
+ */
 import { useMemo, useState } from 'react';
 import ContentHeader from '../../components/layout/ContentHeader';
 import Card from '../../components/common/Card';
 import Table from '../../components/common/Table';
-import { useOrderFlowStore } from '../../stores/orderFlowStore';
-import { usePurchaseStore } from '../../stores/purchaseStore';
-import { WAREHOUSE_NAMES } from '../../data/stock';
+import { useInventoryStore } from '../../stores/inventoryStore';
 
-const pill = (bg: string, color: string, text: string) => (
-  <span style={{ padding: '2px 8px', borderRadius: 'var(--radius-full)', fontSize: 'var(--text-xs)', fontWeight: 'var(--font-medium)', background: bg, color, whiteSpace: 'nowrap' }}>{text}</span>
-);
+const BIZ_TYPES = ['采购入库', '寄存入库', '退货入库', '其他入库', '销售出库', '采购退货出库', '其他出库', '调拨出库', '调拨入库', '盘盈', '盘亏'];
 
-interface FlowRow {
-  key: string;
-  bizType: string;
-  refCode: string;
-  productName: string;
-  warehouse: string;
-  owner: string;
-  inQty: number;
-  outQty: number;
-  operator: string;
-  time: string;
-}
-
-/**
- * 仓储 · 库存流水（所有库存变动的底层追溯依据）
- * 演示口径：由业务单据实时派生——采购入库（入库制 PO 到货）、销售出库（自营分仓发货包裹）；
- * 每条流水必须有业务来源单据，禁止直接修改库存余额。
- */
 export default function InventoryIORecord() {
-  const orders = useOrderFlowStore((s) => s.orders);
-  const purchaseDocs = usePurchaseStore((s) => s.docs);
-  const [bizFilter, setBizFilter] = useState('');
+  const movements = useInventoryStore((s) => s.movements);
+  const warehouses = useInventoryStore((s) => s.warehouses);
+  const [kw, setKw] = useState('');
+  const [biz, setBiz] = useState('');
+  const [whId, setWhId] = useState('');
 
-  const rows = useMemo<FlowRow[]>(() => {
-    const list: FlowRow[] = [];
-    // 采购入库：入库制 PO 到货（received 及之后状态）
-    for (const d of purchaseDocs.filter((x) => x.deliveryMode === 'warehouse' && ['received', 'partial_shipped', 'fully_shipped', 'delivered', 'settled'].includes(x.status))) {
-      for (const it of d.items) {
-        list.push({
-          key: `in-${d.id}-${it.productId}`,
-          bizType: '采购入库',
-          refCode: `${d.code}（${d.supplierName}）`,
-          productName: it.productName,
-          warehouse: '杭州总仓',
-          owner: '平台所有',
-          inQty: it.quantity, outQty: 0,
-          operator: '李仓管',
-          time: `${d.createTime} 10:00`,
-        });
-      }
-    }
-    // 销售出库：自营分仓发货包裹
-    for (const o of orders) {
-      for (const p of o.selfShipments ?? []) {
-        for (const it of p.items) {
-          list.push({
-            key: `out-${p.id}-${it.productId}`,
-            bizType: '销售出库',
-            refCode: `${p.packageNo} · 订单 ${o.code}`,
-            productName: it.productName,
-            warehouse: p.warehouseName,
-            owner: '平台所有',
-            inQty: 0, outQty: it.qty,
-            operator: '平台仓',
-            time: p.shippedAt,
-          });
-        }
-      }
-    }
-    return list.sort((a, b) => b.time.localeCompare(a.time));
-  }, [orders, purchaseDocs]);
-
-  const filtered = bizFilter ? rows.filter((r) => r.bizType === bizFilter) : rows;
-  const totalIn = rows.reduce((s, r) => s + r.inQty, 0);
-  const totalOut = rows.reduce((s, r) => s + r.outQty, 0);
+  const rows = useMemo(() => movements.filter((m) => {
+    if (biz && m.bizType !== biz) return false;
+    if (whId && m.warehouseId !== whId) return false;
+    if (kw.trim() && !m.productName.includes(kw.trim()) && !m.docCode.includes(kw.trim())) return false;
+    return true;
+  }), [movements, biz, whId, kw]);
 
   return (
     <>
-      <ContentHeader title="库存流水" breadcrumbs={['采购&仓储', '库存流水']} />
+      <ContentHeader title="库存流水" breadcrumbs={['仓储', '库存管理', '库存流水']} />
       <div className="content-body">
         <div style={{ marginBottom: 'var(--space-4)', fontSize: 'var(--text-sm)', color: 'var(--color-neutral-500)', padding: 'var(--space-3) var(--space-4)', background: 'var(--color-module-current-lightest)', borderRadius: 'var(--radius-md)', lineHeight: 1.7 }}>
-          记录所有库存变化，是库存追溯的底层依据：<strong>所有库存变动必须有业务来源单据</strong>（采购入库 / 销售出库 / 调拨 / 盘点调整等），禁止直接修改库存余额。
-          演示口径：流水由采购入库与自营分仓发货实时派生；调拨 / 盘点流水随对应功能接入。
+          库存余额不能直接改，只能由单据过账改动；<strong>每一次变动写一条流水</strong>，来源单据可追溯。
         </div>
-
-        <div style={{ display: 'flex', gap: 'var(--space-2)', marginBottom: 'var(--space-3)', flexWrap: 'wrap', alignItems: 'center' }}>
-          <select className="filter-select" value={bizFilter} onChange={(e) => setBizFilter(e.target.value)}>
+        <div style={{ display: 'flex', gap: 'var(--space-2)', marginBottom: 'var(--space-3)', flexWrap: 'wrap' }}>
+          <input className="filter-input" placeholder="搜索商品、来源单据..." value={kw} onChange={(e) => setKw(e.target.value)} style={{ width: 240 }} />
+          <select className="filter-select" value={biz} onChange={(e) => setBiz(e.target.value)}>
             <option value="">全部业务类型</option>
-            <option value="采购入库">采购入库</option>
-            <option value="销售出库">销售出库</option>
+            {BIZ_TYPES.map((b) => <option key={b} value={b}>{b}</option>)}
           </select>
-          <span style={{ marginLeft: 'auto', fontSize: 'var(--text-sm)', color: 'var(--color-neutral-500)' }}>
-            共 {rows.length} 条 · 入库合计 <b className="mono" style={{ color: '#01795D' }}>{totalIn}</b> · 出库合计 <b className="mono" style={{ color: '#0277BD' }}>{totalOut}</b>
-          </span>
+          <select className="filter-select" value={whId} onChange={(e) => setWhId(e.target.value)}>
+            <option value="">全部仓库</option>
+            {warehouses.map((w) => <option key={w.id} value={w.id}>{w.name}</option>)}
+          </select>
+          <span style={{ marginLeft: 'auto', fontSize: 'var(--text-xs)', color: 'var(--color-neutral-400)', alignSelf: 'center' }}>共 {rows.length} 条</span>
         </div>
-
         <Card style={{ padding: 0 }}>
           <Table
-            headers={['业务类型', '关联单据', '商品', '仓库', '库存所有者', '入库数量', '出库数量', '操作人', '业务时间']}
-            rows={filtered.map((r) => [
-              r.bizType === '采购入库'
-                ? pill('#E8F5E9', '#01795D', '采购入库')
-                : pill('#E1F5FE', '#0277BD', '销售出库'),
-              <span key="ref" className="mono" style={{ fontSize: 'var(--text-sm)' }}>{r.refCode}</span>,
-              <span key="p" className="cell-emph">{r.productName}</span>,
-              <span key="w" style={{ fontSize: 'var(--text-sm)' }}>{r.warehouse}</span>,
-              <span key="o" style={{ fontSize: 'var(--text-sm)', color: '#01795D' }}>{r.owner}</span>,
-              <span key="i" className="mono" style={{ color: r.inQty > 0 ? '#01795D' : 'var(--color-neutral-400)' }}>{r.inQty || '—'}</span>,
-              <span key="out" className="mono" style={{ color: r.outQty > 0 ? '#0277BD' : 'var(--color-neutral-400)' }}>{r.outQty || '—'}</span>,
-              <span key="u" className="cell-muted" style={{ fontSize: 'var(--text-sm)' }}>{r.operator}</span>,
-              <span key="t" className="cell-muted" style={{ fontSize: 'var(--text-sm)', whiteSpace: 'nowrap' }}>{r.time}</span>,
+            headers={['时间', '业务类型', '来源单据', '仓库', '商品', '批次', '变动数量', '变动后数量', '操作人']}
+            rows={rows.map((m) => [
+              <span key="t" className="mono" style={{ fontSize: 'var(--text-xs)' }}>{m.time}</span>,
+              <span key="b" style={{ padding: '2px 8px', borderRadius: 'var(--radius-full)', fontSize: 'var(--text-xs)', background: ['采购入库', '寄存入库', '退货入库', '其他入库', '调拨入库', '盘盈'].includes(m.bizType) ? '#E8F5E9' : '#FDECEA', color: ['采购入库', '寄存入库', '退货入库', '其他入库', '调拨入库', '盘盈'].includes(m.bizType) ? '#01795D' : '#C13A54', whiteSpace: 'nowrap' }}>{m.bizType}</span>,
+              <span key="d" className="mono" style={{ fontSize: 'var(--text-sm)' }}>{m.docCode}</span>,
+              <span key="w" style={{ fontSize: 'var(--text-sm)' }}>{m.warehouseName}</span>,
+              <span key="p" style={{ fontSize: 'var(--text-sm)' }}>{m.productName}</span>,
+              <span key="ba" className="mono" style={{ fontSize: 'var(--text-xs)' }}>{m.batchNo ?? '—'}</span>,
+              <span key="c" className="mono" style={{ color: m.changeQty > 0 ? '#01795D' : '#C13A54' }}>{m.changeQty > 0 ? `+${m.changeQty}` : m.changeQty}</span>,
+              <span key="a" className="mono">{m.afterQty}</span>,
+              <span key="o" style={{ fontSize: 'var(--text-sm)' }}>{m.operator}</span>,
             ])}
           />
-          {filtered.length === 0 && (
-            <div style={{ padding: 'var(--space-6)', textAlign: 'center', fontSize: 'var(--text-sm)', color: 'var(--color-neutral-400)' }}>
-              暂无流水记录。采购到货入库（入库制 PO）与自营分仓发货后自动生成。
-            </div>
-          )}
+          {rows.length === 0 && <div style={{ padding: 'var(--space-6)', textAlign: 'center', fontSize: 'var(--text-sm)', color: 'var(--color-neutral-400)' }}>暂无库存流水。收货入库、销售出库、调拨等过账后自动生成。</div>}
         </Card>
-
-        <div style={{ fontSize: 'var(--text-xs)', color: 'var(--color-neutral-400)', marginTop: 'var(--space-2)' }}>
-          平台自有仓：{Object.values(WAREHOUSE_NAMES).join(' / ')}；合作商直发不产生平台流水（货权不经过平台仓）。
-        </div>
       </div>
     </>
   );
