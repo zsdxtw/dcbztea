@@ -399,7 +399,7 @@ function PurchaseQuoteConfigurator({ partners, selectedId, onSelect }: {
           )}
 
           <div style={{ fontSize: 'var(--text-xs)', color: 'var(--color-neutral-400)', marginTop: 10, lineHeight: 1.7 }}>
-            采购报价方式优先级：单独报价 &gt; 单独折扣 &gt; 品牌统一折扣 &gt;（供货未报价时）市场价。供货状态由合作商在工作台「报价管理」中以开关维护，本页实时同步展示；
+            供货报价方式优先级：单独报价 &gt; 单独折扣 &gt; 品牌统一折扣 &gt;（供货未报价时）市场价。供货状态由合作商在工作台「报价管理」中以开关维护，本页实时同步展示；
             本页设置的品牌统一折扣与单品报价同样实时同步至合作商终端。
           </div>
         </div>
@@ -409,7 +409,7 @@ function PurchaseQuoteConfigurator({ partners, selectedId, onSelect }: {
       {overrideDialog && (
         <div className="category-dialog-overlay" onClick={() => setOverrideDialog(null)}>
           <div className="category-dialog" onClick={(e) => e.stopPropagation()} style={{ width: 440, maxWidth: '94vw' }}>
-            <h3 style={{ fontSize: 'var(--text-lg)', fontWeight: 'var(--font-semibold)', marginBottom: 4 }}>设置单品采购报价</h3>
+            <h3 style={{ fontSize: 'var(--text-lg)', fontWeight: 'var(--font-semibold)', marginBottom: 4 }}>设置单品供货报价</h3>
             <div style={{ fontSize: 'var(--text-xs)', color: 'var(--color-text-tertiary)', marginBottom: 'var(--space-4)', lineHeight: 1.8 }}>
               {partner.name} · {overrideDialog.product.name} · {overrideDialog.product.brand} · 市场价 {formatMoney(overrideDialog.product.marketPrice)}
               {setting.brandDiscounts[overrideDialog.product.brand] !== undefined ? ` · 品牌折扣 ${setting.brandDiscounts[overrideDialog.product.brand]}%` : ''}
@@ -466,10 +466,10 @@ export default function PurchasePricing() {
 
   return (
     <>
-      <ContentHeader title="采购报价" breadcrumbs={['采购', '采购报价']} />
+      <ContentHeader title="供货报价" breadcrumbs={['合作商', '供货报价']} />
       <div className="content-body">
         <div style={{ fontSize: 'var(--text-sm)', color: 'var(--color-text-tertiary)', marginBottom: 'var(--space-4)' }}>
-          管理后台对<strong>品牌商 / 供应商</strong>各品牌各商品的采购报价配置：报价方式优先级为 单品报价 &gt; 品牌统一折扣（市场价×折扣%）&gt; 供货未报价按市场价；
+          管理后台对<strong>品牌商 / 供应商</strong>各品牌各商品的供货报价配置：报价方式优先级为 单品报价 &gt; 品牌统一折扣（市场价×折扣%）&gt; 供货未报价按市场价；
           「是否供货」由合作商在工作台「报价管理」中逐商品开关维护。数据与合作商工作台实时双向同步。
         </div>
         <Card style={{ padding: 'var(--space-4)' }}>

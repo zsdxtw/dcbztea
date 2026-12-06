@@ -58,7 +58,7 @@ const baseSeeds: ExternalOrder[] = [
     ],
   },
 
-  /* ── XS-2610250002 子履约单 LY01（碧螺春 · 已指定转派八马，待接单） ── */
+  /* ── XS-2610250002 子履约单 LY01（碧螺春 · 已指定转派服务商云茶，待接单） ── */
   {
     id: 'eo8_ly1', code: 'XS-2610250002-LY01', parentCode: 'XS-2610250002',
     platform: 'douyin', externalOrderNo: 'DY-99012218',
@@ -70,11 +70,11 @@ const baseSeeds: ExternalOrder[] = [
     entryTime: '2026-10-25', operator: '系统直连', sourceChannel: 'push',
     processStatus: 'distribute_pending',
     path: 'distribute', distributeMode: 'assign',
-    partnerId: '3', partnerName: '八马茶业股份有限公司',
+    partnerId: '11', partnerName: '杭州云茶供应链管理有限公司',
     transferSource: 'assign', transferTime: '2026-10-25',
     history: [
       { time: '2026-10-25', action: '拆单生成子订单', detail: '从 XS-2610250002 拆出 · 碧螺春·一级×25' },
-      { time: '2026-10-25', action: '指定转派', detail: '指定八马茶业股份有限公司 → 等待合作商接单' },
+      { time: '2026-10-25', action: '指定转派', detail: '指定杭州云茶供应链管理有限公司 → 等待服务商接单' },
     ],
   },
 
@@ -110,7 +110,7 @@ const baseSeeds: ExternalOrder[] = [
     ],
   },
 
-  /* ── 转派待接单（指定转派：直播渠道大单指定合作商履约） ── */
+  /* ── 转派待接单（指定转派：直播渠道大单指定服务商履约） ── */
   {
     id: 'eo5', code: 'XS-2610250003', platform: 'pdd', externalOrderNo: 'PDD-2093184-1',
     customerName: '茗香阁直播', customerType: '渠道客户', customerRegion: '广东广州',
@@ -121,11 +121,11 @@ const baseSeeds: ExternalOrder[] = [
     entryTime: '2026-10-25', operator: '运营小周', sourceChannel: 'manual',
     processStatus: 'distribute_pending',
     path: 'distribute', distributeMode: 'assign',
-    partnerId: '3', partnerName: '八马茶业股份有限公司',
+    partnerId: '6', partnerName: '厦门茶叶进出口有限公司',
     transferSource: 'assign', transferTime: '2026-10-25',
     history: [
       { time: '2026-10-25', action: '手工录入订单', detail: '拼多多平台' },
-      { time: '2026-10-25', action: '指定转派', detail: '指定八马茶业股份有限公司 → 等待合作商接单' },
+      { time: '2026-10-25', action: '指定转派', detail: '指定厦门茶叶进出口有限公司 → 等待服务商接单' },
     ],
   },
 
@@ -148,8 +148,8 @@ const baseSeeds: ExternalOrder[] = [
       floorRule: { type: 'discount', value: 88 },
       floorNote: '报名报价不得低于订单金额的 88 折（¥16,850）',
       quotes: [
-        { supplierId: '3', supplierName: '八马茶业股份有限公司', amount: 17400, quoteTime: '2026-10-25 10:12' },
-        { supplierId: '8', supplierName: '四川省茶业集团股份有限公司', amount: 17800, quoteTime: '2026-10-25 10:40' },
+        { supplierId: '6', supplierName: '厦门茶叶进出口有限公司', amount: 17400, quoteTime: '2026-10-25 10:12' },
+        { supplierId: '11', supplierName: '杭州云茶供应链管理有限公司', amount: 17800, quoteTime: '2026-10-25 10:40' },
       ],
       scored: false,
     },
@@ -249,12 +249,12 @@ const baseSeeds: ExternalOrder[] = [
     entryTime: '2026-10-22', operator: '系统直连', sourceChannel: 'push',
     processStatus: 'processed',
     path: 'self',
-    selfPo: { supplierId: '8', supplierName: '四川省茶业集团股份有限公司', mode: 'warehouse', purchaseDate: '2026-10-23' },
+    selfPo: { supplierId: '8', supplierName: '四川省峨眉山竹叶青茶业有限公司', mode: 'warehouse', purchaseDate: '2026-10-23' },
     history: [
       { time: '2026-10-22', action: '直连推送订单', detail: '京东平台 API 同步' },
       { time: '2026-10-22', action: '选择自营路径', detail: '进入自营工作台 · 等待接单' },
       { time: '2026-10-23', action: '接单（自营）', detail: '履约已接单' },
-      { time: '2026-10-23', action: '以销定采', detail: '竹叶青·品味级 缺口 40 件 → 入库制采购单 CG-2610220001（四川省茶业集团）· 采购在途' },
+      { time: '2026-10-23', action: '以销定采', detail: '竹叶青·品味级 缺口 40 件 → 入库制采购单 CG-2610220001（竹叶青茶业）· 采购在途' },
     ],
   },
 
@@ -300,13 +300,13 @@ const baseSeeds: ExternalOrder[] = [
     processStatus: 'processed',
     invoiceStatus: 'invoiced',
     path: 'distribute', distributeMode: 'compare',
-    partnerId: '3', partnerName: '八马茶业股份有限公司',
+    partnerId: '11', partnerName: '杭州云茶供应链管理有限公司',
     transferSource: 'compare', transferTime: '2026-10-13',
     partnerStatus: 'confirmed', settleOnTime: true,
     history: [
       { time: '2026-10-12', action: '手工录入订单', detail: '微信小店' },
-      { time: '2026-10-12', action: '发起比单', detail: '公开报名 · 底价为订单金额 85 折 · 3 家报名' },
-      { time: '2026-10-13', action: '比单定标', detail: '八马茶业 综合得分 92.5 中单 · 等待合作商接单' },
+      { time: '2026-10-12', action: '发起比单', detail: '公开报名 · 底价为订单金额 85 折 · 3 家服务商报名' },
+      { time: '2026-10-13', action: '比单定标', detail: '杭州云茶 综合得分 92.5 中单 · 等待服务商接单' },
       { time: '2026-10-13', action: '合作商接单', detail: '→ 已处理' },
       { time: '2026-10-13', action: '合作商发货' },
       { time: '2026-10-15', action: '物流妥投' },
@@ -356,9 +356,14 @@ const DEMO_REPORT_PRODUCTS = {
   jsRock: { productId: '37', name: '武夷岩茶·水金龟', spec: '50g/罐', price: 420 },
 };
 
-/** 合作商池（id 联动合作商档案） */
-const DEMO_PARTNERS: { id: string; name: string }[] = [
+/** 服务商池（转派：指定 / 比单 / 报备 仅服务商可承接） */
+const DEMO_SERVICE_PARTNERS: { id: string; name: string }[] = [
   { id: '11', name: '杭州云茶供应链管理有限公司' },
+  { id: '6', name: '厦门茶叶进出口有限公司' },
+];
+
+/** 供货商池（品牌商 / 供应商）：只用于自营采购入库、采购直发 */
+const DEMO_SUPPLY_PARTNERS: { id: string; name: string }[] = [
   { id: '3', name: '八马茶业股份有限公司' },
   { id: '4', name: '云南大益茶业集团有限公司' },
   { id: '5', name: '福建品品香茶业有限公司' },
@@ -550,10 +555,10 @@ function buildDemoOrders(): ExternalOrder[] {
     }));
   }
 
-  /* ── 转派待接单 ×4（报备/指定来源循环） ── */
+  /* ── 转派待接单 ×4（报备/指定来源循环 · 仅服务商承接） ── */
   for (let i = 0; i < 4; i++) {
     const s = next();
-    const p = DEMO_PARTNERS[(i + 1) % DEMO_PARTNERS.length];
+    const p = DEMO_SERVICE_PARTNERS[(i + 1) % DEMO_SERVICE_PARTNERS.length];
     const src = i % 2 === 0 ? 'report' : 'assign';
     orders.push(buildOne(s, {
       items: pickItems(s),
@@ -568,13 +573,12 @@ function buildDemoOrders(): ExternalOrder[] {
     }));
   }
 
-  /* ── 比单中 ×4（公开报名，含按商品子集报名） ── */
+  /* ── 比单中 ×4（公开报名，仅服务商，含按商品子集报名） ── */
   for (let i = 0; i < 4; i++) {
     const s = next();
     const items = pickItems(s);
-    const q1 = DEMO_PARTNERS[i % DEMO_PARTNERS.length];
-    const q2 = DEMO_PARTNERS[(i + 2) % DEMO_PARTNERS.length];
-    const q3 = DEMO_PARTNERS[(i + 4) % DEMO_PARTNERS.length];
+    const q1 = DEMO_SERVICE_PARTNERS[i % DEMO_SERVICE_PARTNERS.length];
+    const q2 = DEMO_SERVICE_PARTNERS[(i + 1) % DEMO_SERVICE_PARTNERS.length];
     const total = items.reduce((sum, it) => sum + it.price * it.quantity, 0);
     orders.push(buildOne(s, {
       items,
@@ -589,7 +593,6 @@ function buildDemoOrders(): ExternalOrder[] {
           quotes: [
             { supplierId: q1.id, supplierName: q1.name, amount: Math.round(total * 0.9), quoteTime: '10:05', items: items.map((it) => it.productName) },
             { supplierId: q2.id, supplierName: q2.name, amount: Math.round(total * 0.86), quoteTime: '10:12', items: [items[0].productName] },
-            ...(items.length > 1 ? [{ supplierId: q3.id, supplierName: q3.name, amount: Math.round(total * 0.4), quoteTime: '10:20', items: [items[items.length - 1].productName] }] : []),
           ],
           scored: false,
         },
@@ -601,7 +604,7 @@ function buildDemoOrders(): ExternalOrder[] {
   const sources = ['report', 'assign', 'compare'] as const;
   for (let i = 0; i < 8; i++) {
     const s = next();
-    const p = DEMO_PARTNERS[i % DEMO_PARTNERS.length];
+    const p = DEMO_SERVICE_PARTNERS[i % DEMO_SERVICE_PARTNERS.length];
     const src = sources[i % sources.length];
     const items = pickItems(s);
     orders.push(buildOne(s, {
@@ -614,7 +617,7 @@ function buildDemoOrders(): ExternalOrder[] {
         transferSource: src, transferTime: D(s),
         ...(src === 'report' ? { reportMatches: [{ reportCode: 'BB20260901006', reportType: 'product', partnerId: p.id, partnerName: p.name }] } : {}),
         ...(src === 'compare' ? {
-          compare: scoredCompareOf(items, p, [DEMO_PARTNERS[(i + 1) % DEMO_PARTNERS.length], DEMO_PARTNERS[(i + 3) % DEMO_PARTNERS.length]], D(s)),
+          compare: scoredCompareOf(items, p, [DEMO_SERVICE_PARTNERS[(i + 1) % DEMO_SERVICE_PARTNERS.length]], D(s)),
           distributeMode: 'compare',
         } : {}),
       },
@@ -627,7 +630,7 @@ function buildDemoOrders(): ExternalOrder[] {
   famC.parentCode = motherCodeC; famC.code = `${motherCodeC}-LY01`;
   famC.transferSource = 'compare';
   famC.distributeMode = 'compare';
-  famC.compare = scoredCompareOf(famC.items, { id: famC.partnerId!, name: famC.partnerName! }, [DEMO_PARTNERS[0], DEMO_PARTNERS[4]], D(20));
+  famC.compare = scoredCompareOf(famC.items, { id: famC.partnerId!, name: famC.partnerName! }, DEMO_SERVICE_PARTNERS.filter((x) => x.id !== famC.partnerId), D(20));
   famC.history.push({ time: D(20), action: '比单定标（按商品·积分优先）', detail: `按商品积分排名第一中单 → ${famC.partnerName} · 等待合作商接单` });
   famC2.parentCode = motherCodeC; famC2.code = `${motherCodeC}-LY02`;
   famC2.processStatus = 'pending';
@@ -708,11 +711,11 @@ function buildDemoOrders(): ExternalOrder[] {
     c1.code = `${mother.code}-LY01`;
     c1.processStatus = 'processed';
     c1.path = 'distribute'; c1.distributeMode = 'assign';
-    c1.partnerId = '3'; c1.partnerName = '八马茶业股份有限公司';
+    c1.partnerId = '11'; c1.partnerName = '杭州云茶供应链管理有限公司';
     c1.transferSource = 'assign'; c1.transferTime = mother.entryTime;
     c1.partnerStatus = 'confirmed';
     c1.history.push(
-      { time: mother.entryTime, action: '指定转派', detail: '→ 八马茶业股份有限公司' },
+      { time: mother.entryTime, action: '指定转派', detail: '→ 杭州云茶供应链管理有限公司' },
       { time: mother.entryTime, action: '合作商接单', detail: '合作商终端接单' },
       { time: mother.entryTime, action: '合作商发货', detail: '2 个包裹发出' },
       { time: mother.entryTime, action: '确认收货', detail: '全部包裹妥投并确认收货' },
@@ -720,11 +723,11 @@ function buildDemoOrders(): ExternalOrder[] {
     c2.code = `${mother.code}-LY02`;
     c2.processStatus = 'processed';
     c2.path = 'distribute'; c2.distributeMode = 'assign';
-    c2.partnerId = '5'; c2.partnerName = '福建品品香茶业有限公司';
+    c2.partnerId = '6'; c2.partnerName = '厦门茶叶进出口有限公司';
     c2.transferSource = 'assign'; c2.transferTime = mother.entryTime;
     c2.partnerStatus = 'shipping';
     c2.history.push(
-      { time: mother.entryTime, action: '指定转派', detail: '→ 福建品品香茶业有限公司' },
+      { time: mother.entryTime, action: '指定转派', detail: '→ 厦门茶叶进出口有限公司' },
       { time: mother.entryTime, action: '合作商接单', detail: '合作商终端接单' },
       { time: mother.entryTime, action: '合作商发货', detail: '分批发货 · 4 个包裹（部分在途）' },
     );
@@ -832,12 +835,12 @@ function buildDemoOrders(): ExternalOrder[] {
     c1.processStatus = 'processed';
     c1.invoiceStatus = 'partial';
     c1.path = 'distribute'; c1.distributeMode = 'assign';
-    c1.partnerId = '2'; c1.partnerName = '福建正山堂茶业有限责任公司';
+    c1.partnerId = '11'; c1.partnerName = '杭州云茶供应链管理有限公司';
     c1.transferSource = 'assign'; c1.transferTime = mother.entryTime;
     c1.partnerStatus = 'confirmed'; c1.settleOnTime = true;
     c1.history = [
       { time: mother.entryTime, action: '拆单生成子订单', detail: '按商品拆出（龙井组）' },
-      { time: mother.entryTime, action: '指定转派', detail: '→ 福建正山堂茶业有限责任公司' },
+      { time: mother.entryTime, action: '指定转派', detail: '→ 杭州云茶供应链管理有限公司' },
       { time: mother.entryTime, action: '合作商接单', detail: '合作商终端接单' },
       { time: mother.entryTime, action: '合作商发货', detail: '1 个包裹发出' },
       { time: mother.entryTime, action: '确认收货', detail: '包裹妥投并确认收货' },
@@ -846,23 +849,23 @@ function buildDemoOrders(): ExternalOrder[] {
     c2.code = `${mother.code}-LY02`;
     c2.processStatus = 'processed';
     c2.path = 'distribute'; c2.distributeMode = 'assign';
-    c2.partnerId = '8'; c2.partnerName = '四川省峨眉山竹叶青茶业有限公司';
+    c2.partnerId = '6'; c2.partnerName = '厦门茶叶进出口有限公司';
     c2.transferSource = 'assign'; c2.transferTime = mother.entryTime;
     c2.partnerStatus = 'shipping';
     c2.history = [
       { time: mother.entryTime, action: '拆单生成子订单', detail: '按商品拆出（金骏眉组）' },
-      { time: mother.entryTime, action: '指定转派', detail: '→ 四川省峨眉山竹叶青茶业有限公司' },
+      { time: mother.entryTime, action: '指定转派', detail: '→ 厦门茶叶进出口有限公司' },
       { time: mother.entryTime, action: '合作商接单', detail: '合作商终端接单' },
       { time: mother.entryTime, action: '合作商发货', detail: '分批发货 · 2 个包裹（部分在途）' },
     ];
     c3.code = `${mother.code}-LY03`;
     c3.processStatus = 'distribute_pending';
     c3.path = 'distribute'; c3.distributeMode = 'assign';
-    c3.partnerId = '4'; c3.partnerName = '云南大益茶业集团有限公司';
+    c3.partnerId = '11'; c3.partnerName = '杭州云茶供应链管理有限公司';
     c3.transferSource = 'assign'; c3.transferTime = mother.entryTime;
     c3.history = [
       { time: mother.entryTime, action: '拆单生成子订单', detail: '按商品拆出（寿眉组）' },
-      { time: mother.entryTime, action: '指定转派', detail: '→ 云南大益茶业集团有限公司 · 等待合作商接单' },
+      { time: mother.entryTime, action: '指定转派', detail: '→ 杭州云茶供应链管理有限公司 · 等待服务商接单' },
     ];
     c4.code = `${mother.code}-LY04`;
     c4.processStatus = 'pending';
@@ -884,7 +887,7 @@ function buildDemoOrders(): ExternalOrder[] {
   /* ── 自营链种子 ×4：已接单（采购在途）/ 已接单（到货待发）/ 运输中（分仓直发）/ 妥投（直发采购） ── */
   for (let i = 0; i < 4; i++) {
     const s = next();
-    const sup = DEMO_PARTNERS[(i + 3) % DEMO_PARTNERS.length];
+    const sup = DEMO_SUPPLY_PARTNERS[(i + 3) % DEMO_SUPPLY_PARTNERS.length];
     const items = pickItems(s);
     const code = nextSOCodeOf(`2610${String(11 + (s % 15)).padStart(2, '0')}`);
     const stage = i % 4; // 0 已接单·采购在途 / 1 已接单·到货待发 / 2 已发货运输中 / 3 妥投
@@ -946,7 +949,7 @@ function buildDemoOrders(): ExternalOrder[] {
   const psLabel: Record<string, string> = { accepted: '合作商接单', shipping: '合作商发货', transit: '物流妥投' };
   for (let i = 0; i < 6; i++) {
     const s = next();
-    const p = DEMO_PARTNERS[(i + 5) % DEMO_PARTNERS.length];
+    const p = DEMO_SERVICE_PARTNERS[(i + 5) % DEMO_SERVICE_PARTNERS.length];
     const src = sources[i % sources.length];
     const ps = psList[i];
     const items = pickItems(s);
@@ -963,7 +966,7 @@ function buildDemoOrders(): ExternalOrder[] {
         transferSource: src, transferTime: D(s),
         partnerStatus: ps,
         ...(src === 'compare' ? {
-          compare: scoredCompareOf(items, p, [DEMO_PARTNERS[(i + 1) % DEMO_PARTNERS.length], DEMO_PARTNERS[(i + 2) % DEMO_PARTNERS.length]], D(s)),
+          compare: scoredCompareOf(items, p, [DEMO_SERVICE_PARTNERS[(i + 1) % DEMO_SERVICE_PARTNERS.length]], D(s)),
           distributeMode: 'compare',
         } : {}),
       },
@@ -973,7 +976,7 @@ function buildDemoOrders(): ExternalOrder[] {
   /* ── 已确收结算样例 ×6（覆盖 结算中 / 已办结 组合） ── */
   for (let i = 0; i < 6; i++) {
     const s = next();
-    const p = DEMO_PARTNERS[(i + 2) % DEMO_PARTNERS.length];
+    const p = DEMO_SERVICE_PARTNERS[(i + 2) % DEMO_SERVICE_PARTNERS.length];
     const src = sources[i % sources.length];
     const onTime = i % 3 !== 0;
     const invoiced = i === 0 || i === 1 || i === 4 || i === 5;
@@ -1008,7 +1011,7 @@ function buildDemoOrders(): ExternalOrder[] {
       ? [{ time: D(s), action: '手工录入订单', detail: '演示数据' },
          { time: D(s), action: '取消订单', detail: '客户取消采购计划 → 订单进度＝已取消' }]
       : [{ time: D(s), action: '手工录入订单', detail: '演示数据' },
-         { time: D(s), action: '指定转派', detail: '→ 福建正山堂茶业有限责任公司' },
+         { time: D(s), action: '指定转派', detail: '→ 厦门茶叶进出口有限公司' },
          { time: D(s), action: '合作商接单', detail: '合作商终端接单' },
          { time: D(s), action: '合作商发货', detail: '1 个包裹发出' },
          { time: D(s), action: '取消订单', detail: '收货地址错误且无法送达 → 订单进度＝已取消' }];
@@ -1018,7 +1021,7 @@ function buildDemoOrders(): ExternalOrder[] {
       history: hist,
       extra: i === 0 ? {} : {
         path: 'distribute', distributeMode: 'assign',
-        partnerId: '2', partnerName: '福建正山堂茶业有限责任公司',
+        partnerId: '6', partnerName: '厦门茶叶进出口有限公司',
         transferSource: 'assign', transferTime: D(s),
       },
     }));

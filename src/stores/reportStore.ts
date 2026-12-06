@@ -93,7 +93,7 @@ export function getTransferredOrders(reports: PartnerReport[]): PartnerOrder[] {
       result.push({
         ...po,
         id: `transfer_${po.id}`,
-        // 无货源报备订单由平台自营/转派供货商履约，合作商仅同步查看
+        // 无货源报备订单由平台自营/转派服务商履约，合作商仅同步查看
         status: transferKind === 'order-opportunity' ? 'shipping' : 'pending',
         sourceReport: report.code,
         transferKind,

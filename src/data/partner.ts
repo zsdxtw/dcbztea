@@ -163,7 +163,7 @@ export const partnerReports: PartnerReport[] = [
     expectOrderDate: '2026-10-25', regions: ['浙江/杭州市'], validUntil: '2026-12-31',
     contactName: '李雅芳', contactPhone: '0571-8612****',
     productNames: ['金骏眉·特级'], internalOrderNo: 'QX-2026-1105',
-    summary: '清心茶坊金骏眉采购需求由本合作商推介达成，我方无该货源，申请无货源报备（平台自营或转派供货商：可指定/比单）',
+    summary: '清心茶坊金骏眉采购需求由本合作商推介达成，我方无该货源，申请无货源报备（平台自营或转派服务商：可指定/比单）',
     amount: 10240, status: 'pending', submitTime: '2026-10-12 16:20',
     partnerName: '杭州云茶供应链管理有限公司',
   },

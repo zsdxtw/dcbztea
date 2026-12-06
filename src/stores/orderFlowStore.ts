@@ -158,7 +158,8 @@ interface OrderFlowState {
 
   /* ── 路径选择与分发 ── */
   chooseSelfPath: (id: string) => void;
-  assignPartner: (id: string, supplierId: string, supplierName: string, coopMode?: PartnerCoopMode, purchasePrices?: Record<string, number>) => void;
+  /** 指定转派（仅服务商可承接；品牌商 / 供应商只参与自营采购） */
+  assignPartner: (id: string, supplierId: string, supplierName: string, coopMode?: PartnerCoopMode, purchasePrices?: Record<string, number>) => { ok: boolean; msg: string };
   /** 人工匹配报备（订单分发弹窗·报备匹配，可多选），确认后直接转出报备合作商 */
   matchReportManual: (id: string, reportCodes: string[]) => { ok: boolean; msg: string };
   /** 分发-待处理订单按商品+数量拆单：拆出履约单（母销售单编号+FO01/02…），母子在列表独立展示 */
@@ -256,7 +257,8 @@ export const useOrderFlowStore = create<OrderFlowState>((set, get) => {
    * 采购取价（设计文档 5.3）：
    *  - 比单：仅服务商·固定扣点，采购价 = 比单报价按行金额占比分摊 ×（1 − 淡茶扣点）
    *  - 报备：仅服务商·固定扣点，采购价 = 销售实价 ×（1 − 淡茶扣点）
-   *  - 指定：品牌商固定差价（合作商报价）；服务商可选扣点（同上）或差价（手工输入采购价）
+   *  - 指定：仅服务商，可选扣点（同上）或差价（手工输入采购价）
+   * 转派（指定 / 比单 / 报备）只允许服务商承接；品牌商 / 供应商只用于自营采购入库、采购直发。
    */
   const transfer = (
     id: string, supplierId: string, supplierName: string, source: TransferSource, detail: string,
@@ -305,12 +307,12 @@ export const useOrderFlowStore = create<OrderFlowState>((set, get) => {
           priceOf: (it) => manualPrices[it.productId] ?? resolveSupplierQuote(supplierId, it.productId, it.productName).price,
         });
       } else {
-        // 品牌商差价（合作商报价）/ 指定·报备服务商扣点（createFromChild 内按 coopMode 计算）
+        // 指定 · 报备服务商扣点（createFromChild 内按 coopMode 计算）
         usePurchaseStore.getState().createFromChild({
           child: after,
           source: 'distribute',
           deliveryMode: 'direct',
-          priceMode: after.coopMode === 'service' ? 'commission' : 'quote',
+          priceMode: 'commission',
         });
       }
     }
@@ -588,14 +590,18 @@ export const useOrderFlowStore = create<OrderFlowState>((set, get) => {
     },
 
     assignPartner: (id, supplierId, supplierName, coopMode, purchasePrices) => {
+      // 转派-指定仅服务商可承接（品牌商 / 供应商只用于自营采购入库、采购直发）
+      const supplier = useSupplierStore.getState().suppliers.find((s) => s.id === supplierId);
+      if (!supplier) return { ok: false, msg: '合作商不存在或已停用' };
+      if (!supplier.types.includes('service')) return { ok: false, msg: '转派-指定仅支持服务商承接' };
+      if (!coopMode) return { ok: false, msg: '请选择本单合作模式（扣点 / 差价）' };
       // coopMode / 手工采购价必须在建采购单前写入，保证采购单取价方式正确
       transfer(id, supplierId, supplierName, 'assign', '运营指定转派', { coopMode, purchasePrices });
-      if (coopMode) {
-        patchOrder(id, { coopMode }, {
-          action: '设置合作模式',
-          detail: `本单与合作商 ${supplierName} 按${coopMode === 'service' ? '扣点模式' : '差价模式'}合作`,
-        });
-      }
+      patchOrder(id, { coopMode }, {
+        action: '设置合作模式',
+        detail: `本单与服务商 ${supplierName} 按${coopMode === 'service' ? '扣点模式' : '差价模式'}合作`,
+      });
+      return { ok: true, msg: `已指定转出 ${supplierName}，等待接单` };
     },
 
     matchReportManual: (id, reportCodes) => {
@@ -607,31 +613,32 @@ export const useOrderFlowStore = create<OrderFlowState>((set, get) => {
       const reports = useReportStore.getState().reports.filter((r) => codes.includes(r.code) && r.status === 'approved');
       if (reports.length === 0) return { ok: false, msg: '报备记录不存在或未通过审批' };
       const suppliers = useSupplierStore.getState().suppliers;
-      const matches = reports.map((r) => ({
+      // 转派-报备仅服务商承接（品牌商 / 供应商只参与自营采购）
+      const serviceReports = reports.filter((r) => {
+        const s = suppliers.find((x) => x.name === r.partnerName);
+        return !!s?.types.includes('service');
+      });
+      if (serviceReports.length === 0) return { ok: false, msg: '报备仅服务商可承接，所选报备的合作商不是服务商' };
+      const matches = serviceReports.map((r) => ({
         reportCode: r.code,
         reportType: r.type,
-        partnerId: suppliers.find((s) => s.name === r.partnerName)?.id,
+        partnerId: suppliers.find((s) => s.name === r.partnerName)!.id,
         partnerName: r.partnerName,
-      })).filter((m) => m.partnerId);
-      if (matches.length === 0) return { ok: false, msg: '报备合作商不在合作商档案中' };
-      // 转派-报备仅服务商承接（品牌商 / 供应商不参与报备履约）
-      const serviceMatches = matches.filter((m) =>
-        suppliers.find((s) => s.id === m.partnerId)?.types.includes('service'));
-      if (serviceMatches.length === 0) return { ok: false, msg: '报备仅服务商可承接，所选报备的合作商不是服务商' };
+      }));
       // 一笔订单可对应多条报备：全部记录为匹配信息，转出给首家勾选报备的合作商
       patchOrder(id, { reportMatches: matches });
-      // 无货源订单报备：退回分发-待处理，由平台自营或转派供货商（可指定 / 可比单）
-      if (reports[0].type === 'order' && reports[0].orderKind === 'no_supply') {
+      // 无货源订单报备：退回分发-待处理，由平台自营或转派服务商（可指定 / 可比单）
+      if (serviceReports[0].type === 'order' && serviceReports[0].orderKind === 'no_supply') {
         patchOrder(id, {
           processStatus: 'pending', reportMatches: matches,
           partnerId: undefined, partnerName: undefined, path: undefined, distributeMode: undefined,
         }, {
           action: '人工匹配报备（无货源）',
-          detail: `命中 ${matches[0].partnerName} 的无货源订单报备 → 退回分发-待处理，由平台自营或转派供货商（可指定 / 可比单）`,
+          detail: `命中 ${matches[0].partnerName} 的无货源订单报备 → 退回分发-待处理，由平台自营或转派服务商（可指定 / 可比单）`,
         });
         return { ok: true, msg: `已匹配无货源报备（${matches[0].partnerName}），订单退回分发-待处理由平台分发` };
       }
-      transfer(id, serviceMatches[0].partnerId!, serviceMatches[0].partnerName, 'report', `人工匹配报备 ${matches.map((m) => m.reportCode).join('、')}`);
+      transfer(id, matches[0].partnerId!, matches[0].partnerName, 'report', `人工匹配报备 ${matches.map((m) => m.reportCode).join('、')}`);
       return { ok: true, msg: `已匹配 ${matches.length} 条报备并转出 ${matches[0].partnerName}，等待合作商接单` };
     },
 
@@ -1216,6 +1223,7 @@ export const useOrderFlowStore = create<OrderFlowState>((set, get) => {
       if (order.compare.quotes.some((q) => q.supplierId === supplierId)) return { ok: false, msg: '您已报名过' };
       if (nowTs() > order.compare.deadline) return { ok: false, msg: '报名已截止' };
       const supplier = useSupplierStore.getState().suppliers.find((s) => s.id === supplierId);
+      if (!supplier?.types.includes('service')) return { ok: false, msg: '比单仅服务商可报名' };
       if (order.compare.partnerTypes?.length && !order.compare.partnerTypes.some((t) => supplier?.types.includes(t))) {
         return { ok: false, msg: '本单比单仅限指定合作商类型参与' };
       }
@@ -1256,18 +1264,22 @@ export const useOrderFlowStore = create<OrderFlowState>((set, get) => {
       if (!order?.compare || order.processStatus !== 'comparing') return { ok: false, msg: '订单不在比单报名中' };
       const cmp = order.compare;
       if (cmp.scored) return { ok: false, msg: '该比单已定标' };
-      if (cmp.quotes.length === 0) return { ok: false, msg: '暂无合作商报名，无法评分' };
+      // 比单仅服务商可参与：历史非服务商报价不进入评分定标
+      const serviceList = useSupplierStore.getState().suppliers;
+      const validQuotes = cmp.quotes.filter((q) =>
+        serviceList.find((s) => s.id === q.supplierId)?.types.includes('service'));
+      if (validQuotes.length === 0) return { ok: false, msg: '暂无服务商报名，无法评分' };
       if (!force && nowTs() < cmp.deadline) return { ok: false, msg: '报名未截止（可强制定标）' };
 
       const { quote: wq, score: ws } = get().settings.compareWeights;
       const entries = useScoreStore.getState().entries;
-      const summaries = cmp.quotes.map((q) => getScoreSummary({ entries, supplierId: q.supplierId, supplierName: q.supplierName }));
+      const summaries = validQuotes.map((q) => getScoreSummary({ entries, supplierId: q.supplierId, supplierName: q.supplierName }));
       const maxTotal = Math.max(...summaries.map((s) => s.total), 1);
-      const minQuote = Math.min(...cmp.quotes.map((q) => q.amount));
+      const minQuote = Math.min(...validQuotes.map((q) => q.amount));
 
       // 评分明细（展示用：报价分 + 积分分）
       const scores: Record<string, { quoteScore: number; scoreScore: number; total: number }> = {};
-      for (const q of cmp.quotes) {
+      for (const q of validQuotes) {
         const summary = summaries.find((s) => s.supplierId === q.supplierId);
         const quoteScore = Math.round((minQuote / q.amount) * 100);
         const scoreScore = Math.round(((summary?.total ?? 60) / maxTotal) * 100);
@@ -1280,7 +1292,7 @@ export const useOrderFlowStore = create<OrderFlowState>((set, get) => {
       const byPartner = new Map<string, { supplierId: string; supplierName: string; items: ExternalOrderItem[] }>();
       const awarded = new Set<string>();
       for (const item of order.items) {
-        const candidates = cmp.quotes
+        const candidates = validQuotes
           .filter((q) => (q.items ?? order.items.map((i) => i.productName)).includes(item.productName))
           .map((q) => ({ q, score: summaries.find((s) => s.supplierId === q.supplierId)?.total ?? 60 }))
           .sort((a, b) => b.score - a.score);
@@ -1331,7 +1343,7 @@ export const useOrderFlowStore = create<OrderFlowState>((set, get) => {
          与「直接选定」走 transfer() 自动建单保持一致，确保每张中单履约单都有应付依据 */
       for (const child of children) {
         if (!child.partnerId || !child.partnerName) continue;
-        const winQuote = cmp.quotes.find((q) => q.supplierId === child.partnerId);
+        const winQuote = validQuotes.find((q) => q.supplierId === child.partnerId);
         const childTotal = Math.max(1, child.items.reduce((s, i) => s + i.price * i.quantity, 0));
         const rate = dachaRateOf(child);
         usePurchaseStore.getState().createFromChild({
@@ -1354,6 +1366,10 @@ export const useOrderFlowStore = create<OrderFlowState>((set, get) => {
     awardCompare: (id, supplierId, reason) => {
       const order = get().orders.find((o) => o.id === id);
       if (!order?.compare || order.processStatus !== 'comparing') return { ok: false, msg: '订单不在比单报名中' };
+      // 比单仅服务商可中单（品牌商 / 供应商只参与自营采购）
+      if (!useSupplierStore.getState().suppliers.find((s) => s.id === supplierId)?.types.includes('service')) {
+        return { ok: false, msg: '比单仅服务商可中单' };
+      }
       const target = order.compare.quotes.find((q) => q.supplierId === supplierId);
       if (!target) return { ok: false, msg: '该合作商尚未报名' };
       transfer(id, supplierId, target.supplierName, 'compare', `比单直接选定（${reason.trim() || '管理后台综合判断'}）`);

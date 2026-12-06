@@ -35,7 +35,7 @@ export function clearPartnerAuth() {
 }
 
 /** 一级菜单配置（serviceOnly=true 的菜单仅服务商类型合作商可见） */
-const PARTNER_MENUS: { key: string; label: string; path: string; icon: ReactNode; serviceOnly?: boolean; supplierOnly?: boolean; supplyOnly?: boolean; children?: { label: string; path: string }[] }[] = [
+const PARTNER_MENUS: { key: string; label: string; path: string; icon: ReactNode; serviceOnly?: boolean; supplierOnly?: boolean; supplyOnly?: boolean; children?: { label: string; path: string; supplyOnly?: boolean; serviceOnly?: boolean }[] }[] = [
   {
     key: 'dashboard', label: '工作台', path: '/partner/dashboard',
     icon: <svg viewBox="0 0 20 20" fill="none"><rect x="3" y="3" width="6" height="6" rx="1.5" stroke="currentColor" strokeWidth="1.3"/><rect x="11" y="3" width="6" height="6" rx="1.5" stroke="currentColor" strokeWidth="1.3"/><rect x="3" y="11" width="6" height="6" rx="1.5" stroke="currentColor" strokeWidth="1.3"/><rect x="11" y="11" width="6" height="6" rx="1.5" stroke="currentColor" strokeWidth="1.3"/></svg>,
@@ -47,10 +47,10 @@ const PARTNER_MENUS: { key: string; label: string; path: string; icon: ReactNode
   {
     key: 'orders', label: '订单管理', path: '/partner/orders',
     icon: <svg viewBox="0 0 20 20" fill="none"><rect x="4" y="2" width="12" height="16" rx="2" stroke="currentColor" strokeWidth="1.3"/><path d="M7 6h6M7 9h6M7 12h4" stroke="currentColor" strokeWidth="1.2" strokeLinecap="round"/></svg>,
-  },
-  {
-    key: 'supply', label: '供货订单', path: '/partner/supply-orders', supplyOnly: true,
-    icon: <svg viewBox="0 0 20 20" fill="none"><path d="M3 6l7-3 7 3v8l-7 3-7-3V6z" stroke="currentColor" strokeWidth="1.3" strokeLinejoin="round"/><path d="M3 6l7 3 7-3M10 9v8" stroke="currentColor" strokeWidth="1.2" strokeLinejoin="round"/></svg>,
+    children: [
+      { label: '销售订单', path: '/partner/orders', serviceOnly: true },
+      { label: '供货订单', path: '/partner/supply-orders', supplyOnly: true },
+    ],
   },
   {
     key: 'reports', label: '报备管理', path: '/partner/reports', serviceOnly: true,
@@ -61,7 +61,7 @@ const PARTNER_MENUS: { key: string; label: string; path: string; icon: ReactNode
     icon: <svg viewBox="0 0 20 20" fill="none"><path d="M10 2.5L12 7l4.5.5-3.3 3 .9 4.5L10 12.7 5.9 15l.9-4.5-3.3-3L8 7l2-4.5z" stroke="currentColor" strokeWidth="1.3" strokeLinejoin="round"/></svg>,
   },
   {
-    key: 'quotes', label: '供货报价', path: '/partner/quotes', supplierOnly: true,
+    key: 'quotes', label: '供货报价', path: '/partner/quotes', supplyOnly: true,
     icon: <svg viewBox="0 0 20 20" fill="none"><path d="M10 3v10M10 13l4-4M10 13l-4-4" stroke="currentColor" strokeWidth="1.2" strokeLinecap="round" strokeLinejoin="round"/><path d="M3 16.5h14" stroke="currentColor" strokeWidth="1.3" strokeLinecap="round"/><path d="M13 3.5h4v4" stroke="currentColor" strokeWidth="1.2" strokeLinecap="round" strokeLinejoin="round"/></svg>,
   },
   {
@@ -141,19 +141,23 @@ export default function PartnerLayout() {
           <div className="pk-nav-label">MENU</div>
           {PARTNER_MENUS.filter(menu => (!menu.serviceOnly && !menu.supplierOnly && !menu.supplyOnly) || (menu.serviceOnly && partner?.types.includes('service')) || (menu.supplierOnly && partner?.types.includes('supplier')) || (menu.supplyOnly && (partner?.types.includes('brand') || partner?.types.includes('supplier')))).map(menu => {
             const isActive = activeKey === menu.key;
+            /* 子菜单按合作商类型过滤：销售订单仅服务商，供货订单仅品牌商 / 供应商 */
+            const children = menu.children?.filter(child =>
+              (!child.serviceOnly || partner?.types.includes('service'))
+              && (!child.supplyOnly || partner?.types.includes('brand') || partner?.types.includes('supplier')));
             return (
               <div key={menu.key}>
                 <button
                   className={`pk-nav-item${isActive ? ' active' : ''}`}
-                  onClick={() => navigate(menu.path)}
+                  onClick={() => navigate(children?.[0]?.path ?? menu.path)}
                   title={menu.label}
                 >
                   {menu.icon}
                   <span className="pk-nav-item-text">{menu.label}</span>
                 </button>
-                {isActive && menu.children && !collapsed && (
+                {isActive && children && children.length > 0 && !collapsed && (
                   <div className="pk-subnav">
-                    {menu.children.map(child => (
+                    {children.map(child => (
                       <button
                         key={child.path}
                         className={`pk-subnav-item${location.pathname === child.path ? ' active' : ''}`}

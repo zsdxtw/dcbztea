@@ -17,7 +17,6 @@ import {
 } from '../../utils/salesOrderFamily';
 import type { ExternalOrder } from '../../types';
 import { SalesOrderDetailTabs } from './SalesOrderDetail';
-import SalesOrderEntryModal from '../../components/business/SalesOrderEntryModal';
 
 const money = (n: number) => `¥${n.toLocaleString()}`;
 /** 列表展示日期；详情页用 fmtDateTime 展示日期+时分秒（演示数据不足 10 位时补齐演示时分秒） */
@@ -59,7 +58,6 @@ export const PARTNER_COL_WIDTH = 96 + CUSTOMER_COL_WIDTH + 8;
  */
 export default function SalesOrders() {
   const customerItems = useCustomerStore((st) => st.customers);
-  const [entryOpen, setEntryOpen] = useState(false);
 
   /* ── 全部销售单（母单聚合） ── */
   const flowOrders = useOrderFlowStore((s) => s.orders);
@@ -325,9 +323,6 @@ export default function SalesOrders() {
               查询
             </Button>
             <Button size="sm" variant="ghost" onClick={resetFilters}>重置</Button>
-            <span style={{ marginLeft: 'auto', display: 'flex', gap: 'var(--space-2)' }}>
-              <Button onClick={() => setEntryOpen(true)}>+ 新建销售单</Button>
-            </span>
           </div>
 
           <Card style={{ padding: 0 }}>
@@ -716,9 +711,6 @@ export default function SalesOrders() {
           </div>
         </div>
       )}
-
-      {/* ── 新建销售单弹窗（复用新建销售单页面表单） ── */}
-      <SalesOrderEntryModal open={entryOpen} onClose={() => setEntryOpen(false)} />
     </>
   );
 }

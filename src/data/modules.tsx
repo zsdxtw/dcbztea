@@ -248,7 +248,6 @@ export const MODULE_CONFIGS: Record<ModuleKey, ModuleConfig> = {
       { key: 'purchase-manage', label: '采购管理', icon: <OrdersIcon />, children: [
         { key: 'purchase-demand', label: '采购申请', icon: <PriceIcon /> },
         { key: 'purchase-orders', label: '采购订单', icon: <OrdersIcon /> },
-        { key: 'purchase-pricing', label: '采购报价', icon: <PriceIcon /> },
         { key: 'purchase-return', label: '采购退货', icon: <ReturnIcon /> },
         { key: 'purchase-order-settlement', label: '采购单结算', icon: <ReconciliationIcon /> },
         { key: 'direct-delivery-confirm', label: '直发确认', icon: <OutboundIcon /> },
@@ -293,6 +292,7 @@ export const MODULE_CONFIGS: Record<ModuleKey, ModuleConfig> = {
       { key: 'cooperation-approvals', label: '注册审批', icon: <SupplierApprovalIcon /> },
       { key: 'cooperation-stores', label: '合作商门店', icon: <StoreIcon /> },
       { key: 'cooperation-scores', label: '合作商积分', icon: <SupplierApprovalIcon /> },
+      { key: 'cooperation-quotes', label: '供货报价', icon: <PriceIcon /> },
       { key: 'cooperation-reports', label: '报备管理', icon: <ReportMgmtIcon /> },
       { key: 'cooperation-new-arrivals', label: '新品提醒', icon: <NewArrivalIcon /> },
       { key: 'referral-manage', label: '推介管理', icon: <ReportMgmtIcon /> },

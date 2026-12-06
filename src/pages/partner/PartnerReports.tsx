@@ -337,7 +337,7 @@ export default function PartnerReports() {
       <PageHead
         eyebrow="合作商终端 · 报备"
         title="报备管理"
-        desc="先选择要报备的客户（仅入合作池客户），再按三类报备：订单报备（有货源=我方供货 / 无货源=平台自营或转派供货商）、商品报备（限您经营的品牌）、地区报备（该客户某地区全部订单，含未经营品牌）。匹配优先级：订单报备 > 商品报备 > 地区报备；报备均在有效日期（含当日）内生效。"
+        desc="先选择要报备的客户（仅入合作池客户），再按三类报备：订单报备（有货源=我方供货 / 无货源=平台自营或转派服务商）、商品报备（限您经营的品牌）、地区报备（该客户某地区全部订单，含未经营品牌）。匹配优先级：订单报备 > 商品报备 > 地区报备；报备均在有效日期（含当日）内生效。"
       />
 
       {/* 报备类型 Tab */}
@@ -467,8 +467,8 @@ export default function PartnerReports() {
             <DrawerSection title="匹配与转派说明">
               <div style={{ fontSize: 'var(--text-sm)', color: 'var(--color-neutral-600)', lineHeight: 1.8 }}>
                 匹配优先级：<strong>订单报备 &gt; 商品报备 &gt; 地区报备</strong>；报备在<strong>有效日期（含当日）</strong>内参与匹配，过期自动失效。
-                {selected.status === 'approved' && selected.type === 'order' && selected.orderKind === 'self' && !expired(selected) && ' 已通过：命中的订单自动转入「订单管理」由我方履约。'}
-                {selected.status === 'approved' && selected.type === 'order' && selected.orderKind === 'no_supply' && !expired(selected) && ' 已通过：命中的订单由平台自营或转派供货商（可指定 / 可比单）履约，本终端同步可见。'}
+                {selected.status === 'approved' && selected.type === 'order' && selected.orderKind === 'self' && !expired(selected) && ' 已通过：命中的订单自动转入「订单管理 → 销售订单」由我方履约。'}
+                {selected.status === 'approved' && selected.type === 'order' && selected.orderKind === 'no_supply' && !expired(selected) && ' 已通过：命中的订单由平台自营或转派服务商（可指定 / 可比单）履约，本终端同步可见。'}
                 {selected.type === 'product' && selected.status === 'approved' && !expired(selected) && ' 已通过：该客户在报备地区内命中报备商品的新订单自动匹配转给我方。'}
                 {selected.type === 'region' && selected.status === 'approved' && !expired(selected) && ' 已通过：该客户在报备地区内的新订单（含未经营品牌）自动匹配转给我方。'}
                 {expired(selected) && ' 该报备已超过有效日期，自动失效，不再参与订单匹配。'}
@@ -533,7 +533,7 @@ export default function PartnerReports() {
                   <div style={{ marginBottom: 'var(--space-4)' }}>
                     <label style={{ display: 'block', fontSize: 'var(--text-sm)', fontWeight: 'var(--font-medium)', marginBottom: 'var(--space-2)' }}>货源模式 *</label>
                     <div style={{ display: 'flex', gap: 'var(--space-2)' }}>
-                      {([['self', '有货源', '合作商自己供货，命中订单转我方履约'], ['no_supply', '无货源', '淡茶半盏自营或转派供货商（可指定、可比单）']] as const).map(([k, label, desc]) => (
+                      {([['self', '有货源', '合作商自己供货，命中订单转我方履约'], ['no_supply', '无货源', '淡茶半盏自营或转派服务商（可指定、可比单）']] as const).map(([k, label, desc]) => (
                         <button key={k} type="button" onClick={() => setForm((f) => ({ ...f, orderKind: k }))}
                           style={{
                             flex: 1, padding: '9px 10px', borderRadius: 9, fontSize: 'var(--text-sm)', cursor: 'pointer', textAlign: 'left',

@@ -337,12 +337,22 @@ function ShipDialog({ state, onClose, onDone }: {
 /** 合作商订单管理：平台转派订单 + 报备转入订单 + 分发转入（指定/报备/比单报名） */
 export default function PartnerOrders() {
   const reports = useReportStore((s) => s.reports);
-  /** 报备规则自动转入的订单（商机订单由平台履约） */
-  const transferred = useMemo(() => getTransferredOrders(reports), [reports]);
   /** 外部订单分发中心转入的订单（按当前登录合作商过滤） */
   const flowOrdersVersion = useOrderFlowStore((s) => s.orders);
   const compareVersion = useOrderFlowStore((s) => s.settings);
   const suppliers = useSupplierStore((s) => s.suppliers);
+  /** 当前登录合作商：销售订单（转派 / 报备转入）仅服务商可查看，品牌商 / 供应商只看供货订单 */
+  const me = useMemo(() => {
+    const auth = getPartnerAuth();
+    const myId = auth?.supplierId ?? suppliers.find((s) => s.terminal.enabled && s.terminal.username === auth?.username)?.id;
+    return suppliers.find((s) => s.id === myId);
+  }, [suppliers]);
+  const isServicePartner = !!me?.types.includes('service');
+  /** 报备规则自动转入的订单（仅当前服务商名下；商机订单由平台履约） */
+  const transferred = useMemo(
+    () => (isServicePartner ? getTransferredOrders(reports.filter((r) => r.partnerName === me?.name)) : []),
+    [reports, isServicePartner, me?.name],
+  );
   /** 每秒 tick：比单截止倒计时 + 截止后自动抽走 */
   const [tick, setTick] = useState(Date.now());
   useEffect(() => {
@@ -350,11 +360,10 @@ export default function PartnerOrders() {
     return () => clearInterval(t);
   }, []);
   const flowOrders = useMemo(() => {
-    const auth = getPartnerAuth();
-    const myId = auth?.supplierId ?? suppliers.find((s) => s.terminal.enabled && s.terminal.username === auth?.username)?.id;
-    return myId ? getPartnerFlowOrders(myId) : [];
+    if (!isServicePartner || !me) return [];
+    return getPartnerFlowOrders(me.id);
     // tick 依赖：比单订单截止后自动从待接单抽走（每秒刷新计算）
-  }, [flowOrdersVersion, suppliers, compareVersion, tick]);
+  }, [flowOrdersVersion, isServicePartner, me, compareVersion, tick]);
 
   /** 平台转派的手动订单 */
   const [manualOrders, setManualOrders] = useState<PartnerOrder[]>(initialOrders);
@@ -389,8 +398,8 @@ export default function PartnerOrders() {
   const allOrders = useMemo(() => [
     ...flowOrders,
     ...transferred.map((t) => (transferOverrides[t.id] ? { ...t, status: transferOverrides[t.id]! } : t)),
-    ...manualOrders,
-  ], [flowOrders, transferred, transferOverrides, manualOrders]);
+    ...(isServicePartner ? manualOrders : []),
+  ], [flowOrders, transferred, transferOverrides, manualOrders, isServicePartner]);
 
   /** 应用搜索/配送/合作模式筛选（不含状态）后的订单：供状态 Tab 计数与状态过滤复用 */
   /** 客户下拉选项（当前状态下订单客户去重） */
@@ -537,8 +546,8 @@ export default function PartnerOrders() {
   return (
     <div className="pk-page">
       <PageHead
-        eyebrow="合作商终端 · 订单"
-        title="订单管理"
+        eyebrow="合作商终端 · 订单管理"
+        title="销售订单"
         desc="订单来源：指定转入 / 报备转入 / 比单转入（进行中的比单订单在待接单点击「报名」参与，中单后进入已接单）。配送方式：直送订单（合作商直发客户）与入仓订单（先入合作仓再发）；合作模式：差价模式（供应商）与扣点模式（服务商）。已发货含 发货中 / 妥投 两态，妥投后确认签收。"
       />
 

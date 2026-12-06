@@ -352,7 +352,7 @@ export default function PartnerQuotes() {
               <Pagination total={products.length} page={page} pageSize={pageSize} onPage={setPage} onPageSize={setPageSize} label="个商品" />
             )}
             <div style={{ fontSize: 12, color: 'var(--pk-ink3)', marginTop: 10, lineHeight: 1.7 }}>
-              中位数报价：去除品牌商报价外，其余合作商报价的平均数；中位数售价：所有客户售价的平均数。两项数据均来源于管理后台价格体系。我的报价优先级：单品单独价格 / 单独折扣 &gt; 品牌整体折扣 &gt; 市场价；<strong>已选择供货但未单独报价的商品，供货价按市场价计算</strong>。供货状态与管理后台「采购 → 采购报价」实时同步。
+              中位数报价：去除品牌商报价外，其余合作商报价的平均数；中位数售价：所有客户售价的平均数。两项数据均来源于管理后台价格体系。我的报价优先级：单品单独价格 / 单独折扣 &gt; 品牌整体折扣 &gt; 市场价；<strong>已选择供货但未单独报价的商品，供货价按市场价计算</strong>。供货状态与管理后台「合作商 → 供货报价」实时同步。
             </div>
           </div>
         </div>

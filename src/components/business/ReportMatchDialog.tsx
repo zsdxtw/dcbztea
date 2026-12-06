@@ -2,6 +2,7 @@ import { useEffect, useMemo, useState } from 'react';
 import Button from '../common/Button';
 import { reportMatchesOrder } from '../../stores/orderFlowStore';
 import { useReportStore, reportActive } from '../../stores/reportStore';
+import { useSupplierStore } from '../../stores/supplierStore';
 import { REGIONS, getCities, getDistricts } from '../../data/regions';
 import type { ExternalOrder, ExternalOrderItem, PartnerReport } from '../../types';
 
@@ -48,12 +49,13 @@ interface PickerProps {
 
 /**
  * 报备匹配选择器（可内嵌）：
- * 展示全部已通过报备（订单 / 商品 / 地区，按优先级排序），人工勾选；
+ * 展示全部已通过的服务商报备（订单 / 商品 / 地区，按优先级排序），人工勾选；
  * 「命中提示」列按 reportStore.matchesReport 规则计算仅作参考，不做任何自动流转。
  * 列表上方提供类型筛选、关键字搜索与地区（省市县）筛选，地区默认取订单收货的省市。
  */
 export function ReportMatchPicker({ order, items, checked, onCheckedChange }: PickerProps) {
   const reports = useReportStore((s) => s.reports);
+  const suppliers = useSupplierStore((s) => s.suppliers);
   const [typeFilter, setTypeFilter] = useState<'' | PartnerReport['type']>('');
   const [kw, setKw] = useState('');
 
@@ -72,13 +74,13 @@ export function ReportMatchPicker({ order, items, checked, onCheckedChange }: Pi
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [order.id]);
 
-  /** 已通过审批的报备，按优先级 + 提交时间排序 */
-  const approved = useMemo(
-    () => reports
-      .filter((r) => r.status === 'approved' && reportActive(r))
-      .sort((a, b) => TYPE_PRIORITY[a.type] - TYPE_PRIORITY[b.type] || a.submitTime.localeCompare(b.submitTime)),
-    [reports],
-  );
+  /** 已通过审批的报备：仅服务商可承接报备转派（品牌商 / 供应商只参与自营采购），按优先级 + 提交时间排序 */
+  const approved = useMemo(() => {
+    const serviceNames = new Set(suppliers.filter((s) => s.types.includes('service')).map((s) => s.name));
+    return reports
+      .filter((r) => r.status === 'approved' && reportActive(r) && serviceNames.has(r.partnerName))
+      .sort((a, b) => TYPE_PRIORITY[a.type] - TYPE_PRIORITY[b.type] || a.submitTime.localeCompare(b.submitTime));
+  }, [reports, suppliers]);
 
   const filtered = useMemo(
     () => approved
@@ -154,7 +156,7 @@ export function ReportMatchPicker({ order, items, checked, onCheckedChange }: Pi
               );
             })}
             {filtered.length === 0 && (
-              <tr><td colSpan={9} style={{ textAlign: 'center', color: 'var(--color-neutral-400)', padding: 'var(--space-4)' }}>暂无已通过的报备记录（可调整上方地区或类型筛选）</td></tr>
+              <tr><td colSpan={9} style={{ textAlign: 'center', color: 'var(--color-neutral-400)', padding: 'var(--space-4)' }}>暂无已通过的服务商报备记录（可调整上方地区或类型筛选）</td></tr>
             )}
           </tbody>
         </table>
@@ -206,7 +208,7 @@ export default function ReportMatchDialog({ open, order, items, onClose, onConfi
 
         <div style={{ marginTop: 'var(--space-2)', fontSize: 'var(--text-xs)', color: 'var(--color-neutral-400)', lineHeight: 1.7 }}>
           {firstReport ? `确认后整单直接转出至「${firstReport.partnerName}」，等待合作商接单；多选时全部勾选报备记录为匹配信息。` : '请至少勾选一条报备记录后确认。'}
-          无货源订单报备确认后订单退回待分发，由平台自营或转派供货商。
+          无货源订单报备确认后订单退回待分发，由平台自营或转派服务商。
         </div>
 
         <div style={{ display: 'flex', justifyContent: 'flex-end', gap: 'var(--space-3)', marginTop: 'var(--space-3)' }}>

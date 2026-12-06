@@ -40,7 +40,7 @@ const purchasePriceOf = (it: { productId: string; productName?: string }, suppli
 /**
  * 合作模式感知的采购口径单价：
  * - 扣点模式（服务商）：采购价 = 销售实价 ×（1 − 淡茶扣点）
- * - 差价模式（品牌商 / 供应商 / 服务商手工价）：按合作商报价
+ * - 差价模式（服务商手工价 / 自营采购报价）：按合作商报价
  */
 const coopAwarePriceOf = (child: ExternalOrder, it: { productId: string; productName?: string; price: number }, supplierId: string): number => {
   const supplier = useSupplierStore.getState().suppliers.find((s) => s.id === supplierId);

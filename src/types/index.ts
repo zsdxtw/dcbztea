@@ -1494,7 +1494,7 @@ export type PartnerReportType = 'order' | 'product' | 'region';
 
 /**
  * 订单报备货源：self=有货源（合作商自己供货，订单转合作商履约）/
- * no_supply=无货源（淡茶半盏自营或转派供货商：可指定、可比单，订单回平台分发）
+ * no_supply=无货源（淡茶半盏自营或转派服务商：可指定、可比单，订单回平台分发）
  */
 export type PartnerOrderReportKind = 'self' | 'no_supply';
 
@@ -1848,7 +1848,7 @@ export interface CompareSession {
   itemAwards?: Record<string, string>;
   /** 报名合作商地区范围（可选，限定省市县内合作商可见可报名） */
   region?: RegionScope;
-  /** 参与比单的合作商类型（仅服务商 / 供应商，不含品牌商；缺省=两者） */
+  /** 参与比单的合作商类型（仅服务商；转派不允许品牌商 / 供应商参与） */
   partnerTypes?: SupplierType[];
   /** 参与比单的合作模式（差价 / 扣点；缺省=不限） */
   coopMode?: PartnerCoopMode;
