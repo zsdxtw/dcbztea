@@ -155,7 +155,7 @@ export const useReturnStore = create<ReturnState>((set, get) => ({
   addReturn: (input) => {
     const { returns } = get();
     const summary = input.items.map((it) => `${it.productName}×${it.quantity}`).join('、');
-    const targetLabel = input.handlerType === 'self' ? '自营工作台' : input.supplierName;
+    const targetLabel = input.handlerType === 'self' ? '销售 → 自营履约' : input.supplierName;
     const item: PartnerReturn = {
       id: `rt_${Date.now()}`,
       code: genReturnCode(input.sourceOrderCode, returns.map((r) => r.code)),

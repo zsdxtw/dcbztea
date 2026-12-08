@@ -1,7 +1,7 @@
 /**
  * 销售 · 销售退货（管理后台退货管理）
  * 退货唯一发起入口：基于已发货及之后的销售履约单发起（支持部分退货），
- * 按履约主体自动推送至「合作商工作台」或「自营工作台」受理与后续联系/收货/换货补发；
+ * 按履约主体自动推送至「合作商工作台」或「自营履约」受理与后续联系/收货/换货补发；
  * 管理后台保留「撤回（待受理）」与兜底「代处理」能力。
  */
 import { useMemo, useState } from 'react';
@@ -128,7 +128,7 @@ export default function SalesReturn() {
       <ContentHeader title="销售退货" breadcrumbs={['销售', '销售退货']} />
       <div className="content-body">
         <div style={{ marginBottom: 'var(--space-4)', fontSize: 'var(--text-sm)', color: 'var(--color-neutral-500)', padding: 'var(--space-3) var(--space-4)', background: 'var(--color-module-current-lightest)', borderRadius: 'var(--radius-md)', lineHeight: 1.7 }}>
-          退货由<strong>管理后台统一发起</strong>（仅限已发货及之后履约单，支持部分退货；未发货请走取消订单），按履约主体自动推送至<strong>合作商工作台</strong>或<strong>自营工作台</strong>受理及后续联系、收货、换货补发；
+          退货由<strong>管理后台统一发起</strong>（仅限已发货及之后履约单，支持部分退货；未发货请走取消订单），按履约主体自动推送至<strong>合作商工作台</strong>或<strong>自营履约</strong>受理及后续联系、收货、换货补发；
           管理后台保留<strong>撤回（待受理）</strong>与<strong>代处理</strong>兜底能力。退款完成自动联动财务应收冲减，并按关联采购单生成采购退货联动记录。
         </div>
 
@@ -141,7 +141,7 @@ export default function SalesReturn() {
           <select className="filter-select" value={handlerFilter} onChange={(e) => setHandlerFilter(e.target.value as HandlerFilter)} style={{ width: 130 }}>
             <option value="">全部处理方</option>
             <option value="partner">合作商工作台</option>
-            <option value="self">自营工作台</option>
+            <option value="self">自营履约</option>
           </select>
           <input className="filter-input" placeholder="搜索退货单号、客户、销售单号、处理方..." value={keyword} onChange={(e) => setKeyword(e.target.value)} style={{ width: 280 }} />
           <span style={{ marginLeft: 'auto', display: 'flex', gap: 'var(--space-2)' }}>
@@ -216,7 +216,7 @@ export default function SalesReturn() {
       <SalesReturnCreateDialog
         open={createOpen}
         onClose={() => setCreateOpen(false)}
-        onCreated={(ret) => flash(`退货单 ${ret.code} 已发起并推送至${ret.handlerType === 'self' ? '自营工作台' : ret.supplierName}`)}
+        onCreated={(ret) => flash(`退货单 ${ret.code} 已发起并推送至${ret.handlerType === 'self' ? '自营履约' : ret.supplierName}`)}
       />
 
       {/* 管理后台兜底代处理弹窗 */}
@@ -225,7 +225,7 @@ export default function SalesReturn() {
           <div className="category-dialog" onClick={(e) => e.stopPropagation()} style={{ width: 520, maxWidth: '94vw' }}>
             <h3 style={{ fontSize: 'var(--text-lg)', fontWeight: 'var(--font-semibold)', marginBottom: 'var(--space-3)' }}>{proxyModal.title}</h3>
             <div style={{ fontSize: 'var(--text-xs)', color: 'var(--color-neutral-500)', marginBottom: 'var(--space-3)' }}>
-              兜底代处理操作将同步更新至{proxyModal.ret.handlerType === 'self' ? '自营工作台' : '合作商工作台'}，并在轨迹中注明「管理后台代处理」。
+              兜底代处理操作将同步更新至{proxyModal.ret.handlerType === 'self' ? '自营履约' : '合作商工作台'}，并在轨迹中注明「管理后台代处理」。
             </div>
             {proxyModal.needLogistics && (
               <div style={{ display: 'grid', gridTemplateColumns: '1fr 1.4fr', gap: 'var(--space-3)', marginBottom: 'var(--space-3)' }}>
@@ -269,7 +269,7 @@ export default function SalesReturn() {
             <h3 style={{ fontSize: 'var(--text-lg)', fontWeight: 'var(--font-semibold)', marginBottom: 'var(--space-3)' }}>撤回退货单 · {withdrawOf.code}</h3>
             <div style={{ fontSize: 'var(--text-sm)', color: 'var(--color-neutral-600)', lineHeight: 1.8 }}>
               仅待受理的退货单可撤回。撤回后该退货单将从
-              {withdrawOf.handlerType === 'self' ? '自营工作台' : `合作商工作台（${withdrawOf.supplierName}）`}
+              {withdrawOf.handlerType === 'self' ? '自营履约' : `合作商工作台（${withdrawOf.supplierName}）`}
               的待受理列表移除，且不可恢复。
             </div>
             <div style={{ display: 'flex', justifyContent: 'flex-end', gap: 'var(--space-2)', marginTop: 'var(--space-4)' }}>
@@ -301,7 +301,7 @@ export default function SalesReturn() {
                   <InfoItem label="退货单号" emph mono>{current.code}</InfoItem>
                   <InfoItem label="关联履约单" mono>{current.sourceOrderCode}</InfoItem>
                   <InfoItem label="客户" emph>{current.customerName}</InfoItem>
-                  <InfoItem label="推送处理方">{current.handlerType === 'self' ? '自营工作台（淡茶半盏自营）' : current.supplierName}</InfoItem>
+                  <InfoItem label="推送处理方">{current.handlerType === 'self' ? '自营履约（淡茶半盏自营）' : current.supplierName}</InfoItem>
                   <InfoItem label="客户联系人">{current.customerContact ? `${current.customerContact.name} ${current.customerContact.phone}` : '—'}</InfoItem>
                   <InfoItem label="处理方案"><StatusTag variant={current.solution === 'refund' ? 'warning' : 'info'} label={current.solution === 'refund' ? '退款' : '换货'} /></InfoItem>
                   <InfoItem label="退款/货值金额" mono valueStyle={{ color: '#CB405D', fontWeight: 'var(--font-semibold)' }}>{money(current.refundAmount)}</InfoItem>

@@ -18,9 +18,9 @@ import { resolveSupplierQuote } from '../../utils/purchasePricing';
 import { specOfProduct, specWithBox } from '../../utils/productSpec';
 import {
   PURCHASE_CONFIRM_LABELS, PURCHASE_DESTINATION_LABELS, PURCHASE_EXEC_LABELS, PURCHASE_SETTLE_LABELS,
-  PURCHASE_SHIPMENT_STATUS_LABELS, PURCHASE_DOC_TYPE_LABELS,
+  PURCHASE_SHIPMENT_STATUS_LABELS, PURCHASE_BUSINESS_TYPE_LABELS, purchaseBusinessTypeOf,
 } from '../../types';
-import type { PurchaseDoc, PurchaseDocType, PurchaseShipmentDestination, PurchasePriceMode } from '../../types';
+import type { PurchaseDoc, PurchaseBusinessType, PurchaseShipmentDestination, PurchasePriceMode } from '../../types';
 
 const money = (n: number) => `¥${Math.round(n).toLocaleString()}`;
 const PRICE_MODE_LABELS: Record<PurchasePriceMode, string> = { quote: '报价', commission: '扣点', compare: '比单', manual: '手工输入' };
@@ -40,7 +40,7 @@ export default function PurchaseOrders() {
   const suppliers = useSupplierStore((s) => s.suppliers);
   const quoteSettings = useSupplierStore((s) => s.quoteSettings);
   const warehouses = useInventoryStore((s) => s.warehouses);
-  const [type, setType] = useState<'' | PurchaseDocType>('');
+  const [type, setType] = useState<'' | PurchaseBusinessType>('');
   const [confirm, setConfirm] = useState('');
   const [kw, setKw] = useState('');
   const [detail, setDetail] = useState<PurchaseDoc | null>(null);
@@ -67,7 +67,7 @@ export default function PurchaseOrders() {
   const [returnReason, setReturnReason] = useState('');
 
   const shown = useMemo(() => docs.filter((d) => {
-    if (type && d.type !== type) return false;
+    if (type && purchaseBusinessTypeOf(d) !== type) return false;
     if (confirm && d.confirmStatus !== confirm) return false;
     if (kw.trim() && !d.code.includes(kw.trim()) && !d.supplierName.includes(kw.trim()) && !d.childOrderCode.includes(kw.trim())) return false;
     return true;
@@ -168,13 +168,13 @@ export default function PurchaseOrders() {
       <ContentHeader title="采购订单" breadcrumbs={['采购', '采购管理', '采购订单']} actions={<Button onClick={openCreate}>新建采购单</Button>} />
       <div className="content-body">
         <div style={{ marginBottom: 'var(--space-4)', fontSize: 'var(--text-sm)', color: 'var(--color-neutral-500)', padding: 'var(--space-3) var(--space-4)', background: 'var(--color-module-current-lightest)', borderRadius: 'var(--radius-md)', lineHeight: 1.7 }}>
-          三类采购共用一张单据：<strong>备货采购</strong>（主动补货）、<strong>以销定采</strong>（自营订单补货）、<strong>转派履约</strong>（分发给合作商）。
+          三类采购共用一张单据：<strong>入库采购</strong>（备货 / 以销定采先入仓）、<strong>直发采购</strong>（以销定采直发客户）、<strong>转派采购</strong>（分发给服务商）。
           采购价唯一来源是合作商报价；转派按扣点、比单、手工口径。采购发货单按去向分直发客户 / 入自有仓 / 寄存合作仓。
         </div>
         <div style={{ display: 'flex', gap: 'var(--space-2)', marginBottom: 'var(--space-3)', flexWrap: 'wrap', alignItems: 'center' }}>
-          {([['', '全部'], ['stock', '备货采购'], ['sales', '以销定采'], ['transfer', '转派履约']] as const).map(([k, label]) => (
+          {([['', '全部'], ['inbound', '入库采购'], ['direct', '直发采购'], ['transfer', '转派采购']] as const).map(([k, label]) => (
             <button key={k || 'all'} className={`tab-card-simple${type === k ? ' active' : ''}`} onClick={() => setType(k)}>
-              {label}<span className="tab-card-simple-count">{k === '' ? docs.length : docs.filter((d) => d.type === k).length}</span>
+              {label}<span className="tab-card-simple-count">{k === '' ? docs.length : docs.filter((d) => purchaseBusinessTypeOf(d) === k).length}</span>
             </button>
           ))}
           <select className="filter-select" value={confirm} onChange={(e) => setConfirm(e.target.value)} style={{ marginLeft: 'var(--space-2)' }}>
@@ -193,7 +193,7 @@ export default function PurchaseOrders() {
             headers={['采购单号', '采购类型', '供货方', '关联履约单', '商品', '采购金额', '确认状态', '执行状态', '结算状态', '下单时间', '操作']}
             rows={shown.map((d) => [
               <span key="c" className="cell-mono-emph">{d.code}</span>,
-              <span key="t" style={{ fontSize: 'var(--text-sm)', fontWeight: 500 }}>{PURCHASE_DOC_TYPE_LABELS[d.type]}</span>,
+              <span key="t" style={{ fontSize: 'var(--text-sm)', fontWeight: 500 }}>{PURCHASE_BUSINESS_TYPE_LABELS[purchaseBusinessTypeOf(d)]}</span>,
               <span key="s" className="cell-emph">{d.supplierName}</span>,
               <span key="o" className="mono" style={{ fontSize: 'var(--text-xs)' }}>{d.childOrderCode === '—' ? '—' : d.childOrderCode}</span>,
               <span key="i" style={{ fontSize: 'var(--text-sm)' }}>{d.items.map((it) => `${it.productName}×${it.quantity}`).join('、')}</span>,
@@ -377,7 +377,7 @@ export default function PurchaseOrders() {
         onClose={() => setDetail(null)}
         badge="CG"
         title={detail?.code ?? ''}
-        subtitle={detail ? `${PURCHASE_DOC_TYPE_LABELS[detail.type]} · ${detail.supplierName} · 关联 ${detail.childOrderCode}` : ''}
+        subtitle={detail ? `${PURCHASE_BUSINESS_TYPE_LABELS[purchaseBusinessTypeOf(detail)]} · ${detail.supplierName} · 关联 ${detail.childOrderCode}` : ''}
         footer={<Button variant="ghost" onClick={() => setDetail(null)}>关闭</Button>}
       >
         {detail && (
@@ -385,15 +385,15 @@ export default function PurchaseOrders() {
             <DrawerSection title="采购信息">
               <InfoGrid>
                 <InfoItem label="采购单号" mono emph>{detail.code}</InfoItem>
-                <InfoItem label="采购类型">{PURCHASE_DOC_TYPE_LABELS[detail.type]}</InfoItem>
+                <InfoItem label="采购类型">{PURCHASE_BUSINESS_TYPE_LABELS[purchaseBusinessTypeOf(detail)]}</InfoItem>
                 <InfoItem label="供货方">{detail.supplierName}</InfoItem>
                 <InfoItem label="关联履约单" mono>{detail.childOrderCode}</InfoItem>
                 <InfoItem label="确认状态">{PURCHASE_CONFIRM_LABELS[detail.confirmStatus ?? 'pending']}</InfoItem>
                 <InfoItem label="执行状态">{PURCHASE_EXEC_LABELS[detail.execStatus ?? 'pending_ship']}</InfoItem>
                 <InfoItem label="结算状态">{PURCHASE_SETTLE_LABELS[detail.settleStatus ?? 'none']}</InfoItem>
                 <InfoItem label="付款节点">{detail.paymentStage === 'prepay' ? '先款后货' : '入库或签收后付款'}</InfoItem>
-                {detail.type === 'sales' && <InfoItem label="发货方式">{detail.deliveryMode === 'direct' ? '直发客户' : '先入仓再发货'}</InfoItem>}
-                {detail.type === 'sales' && <InfoItem label="多余数量去向">{detail.surplusWarehouseName ?? '—'}</InfoItem>}
+                {purchaseBusinessTypeOf(detail) !== 'transfer' && <InfoItem label="发货方式">{detail.deliveryMode === 'direct' ? '直发客户' : '先入仓再发货'}</InfoItem>}
+                {purchaseBusinessTypeOf(detail) !== 'transfer' && <InfoItem label="多余数量去向">{detail.surplusWarehouseName ?? '—'}</InfoItem>}
                 <InfoItem label="采购金额" mono emph>{money(detail.amount)}</InfoItem>
                 <InfoItem label="已确认应付" mono>{money(detail.payableAmount ?? 0)}</InfoItem>
                 <InfoItem label="下单时间">{detail.createTime}</InfoItem>

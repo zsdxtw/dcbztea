@@ -5,12 +5,15 @@ import DetailDrawer, { DrawerSection, InfoGrid, InfoItem } from '../common/Detai
 import { useOrderFlowStore } from '../../stores/orderFlowStore';
 import { usePurchaseStore } from '../../stores/purchaseStore';
 import { useInventoryStore } from '../../stores/inventoryStore';
+import { useSupplierStore } from '../../stores/supplierStore';
 import { EXTERNAL_CHANNEL_LABELS, platformLabelOf } from '../../data/externalOrders';
 import { selfStageOf, STAGE_META } from './selfStage';
 import {
   FULFILLMENT_STAGE_LABELS, FULFILLMENT_STAGE_COLORS, stageOfOrder, fulfillmentTimes,
 } from '../../utils/fulfillment';
-import { PURCHASE_CONFIRM_LABELS, PURCHASE_EXEC_LABELS, PURCHASE_DOC_TYPE_LABELS } from '../../types';
+import {
+  PURCHASE_CONFIRM_LABELS, PURCHASE_EXEC_LABELS, PURCHASE_BUSINESS_TYPE_LABELS, purchaseBusinessTypeOf,
+} from '../../types';
 import type { SelfShipment } from '../../types';
 
 const money = (n: number) => `¥${Math.round(n).toLocaleString()}`;
@@ -27,6 +30,12 @@ interface PlanRow {
   consignUse: string;
   purchaseQty: string;
   consignWarehouseId: string;
+  /** 第三版：以销定采采购类型 */
+  purchaseType: 'inbound' | 'direct';
+  /** 自营指定的供货方 */
+  supplierId: string;
+  /** 入库采购的入仓仓 */
+  purchaseWarehouseId: string;
 }
 
 export default function SelfOrderDetailDrawer({ orderId, onClose }: { orderId: string; onClose: () => void }) {
@@ -34,6 +43,9 @@ export default function SelfOrderDetailDrawer({ orderId, onClose }: { orderId: s
   const orders = useOrderFlowStore((s) => s.orders);
   const purchaseDocs = usePurchaseStore((s) => s.docs);
   const invBatches = useInventoryStore((s) => s.batches);
+  const suppliers = useSupplierStore((s) => s.suppliers);
+  /** 以销定采可选供货方：品牌商 / 供应商 */
+  const supplierOptions = suppliers.filter((s) => s.status === 'active' && (s.types.includes('brand') || s.types.includes('supplier')));
   const current = orders.find((o) => o.id === orderId) ?? null;
   const currentPos = useMemo(() => (current ? purchaseDocs.filter((d) => d.childOrderId === current.id || d.orderId === current.id) : []), [purchaseDocs, current]);
 
@@ -70,6 +82,7 @@ export default function SelfOrderDetailDrawer({ orderId, onClose }: { orderId: s
         productId: it.productId, productName: it.productName, orderQty: it.quantity,
         ownUse: String(ownUse), consignUse: '0', purchaseQty: String(Math.max(0, it.quantity - ownUse)),
         consignWarehouseId: consignWarehouses[0]?.id ?? '',
+        purchaseType: 'direct', supplierId: '', purchaseWarehouseId: ownWarehouses[0]?.id ?? '',
       };
     }));
     setPlanError(''); setPlanOpen(true);
@@ -106,21 +119,39 @@ export default function SelfOrderDetailDrawer({ orderId, onClose }: { orderId: s
       });
       if (!r.ok) { setPlanError(r.msg); return; }
     }
-    /* 以销定采部分：只登记申请采购数量，进入采购申请待下单；实际采购数量、发货方式与多余数量去向由管理后台确认 */
+    /* 以销定采部分：自营选供货方 + 采购类型（入库采购 / 直发采购），提交后按「类型 + 供货方」生成采购申请 */
     const purchaseRows = planRows.filter((x) => Number(x.purchaseQty) > 0);
-    if (purchaseRows.length > 0) {
+    for (const r of purchaseRows) {
+      if (!r.supplierId) { setPlanError(`请为「${r.productName}」选择供货方`); return; }
+      if (r.purchaseType === 'inbound' && !r.purchaseWarehouseId) { setPlanError(`请为「${r.productName}」选择入仓仓`); return; }
+    }
+    const groups = new Map<string, { purchaseType: 'inbound' | 'direct'; supplierId: string; rows: PlanRow[] }>();
+    for (const r of purchaseRows) {
+      const key = `${r.purchaseType}:${r.supplierId}`;
+      const g = groups.get(key) ?? { purchaseType: r.purchaseType, supplierId: r.supplierId, rows: [] };
+      g.rows.push(r);
+      groups.set(key, g);
+    }
+    for (const g of groups.values()) {
+      const supplier = suppliers.find((s) => s.id === g.supplierId);
+      const wh = inv.warehouses.find((w) => w.id === g.rows[0].purchaseWarehouseId);
       usePurchaseStore.getState().createApplication({
-        source: 'shortage', kind: 'sales',
+        source: 'shortage', kind: 'sales', purchaseType: g.purchaseType,
+        supplierId: g.supplierId, supplierName: supplier?.name,
         orderId: current.id, orderCode: current.code,
         applicant: '自营运营',
-        items: purchaseRows.map((r) => ({
+        items: g.rows.map((r) => ({
           productId: r.productId, productName: r.productName,
           spec: current.items.find((i) => i.productId === r.productId)?.spec,
-          qty: Number(r.purchaseQty), destination: 'own_warehouse' as const,
+          qty: Number(r.purchaseQty),
+          destination: g.purchaseType === 'direct' ? 'customer' as const : (wh?.category === 'partner' ? 'consign' as const : 'own_warehouse' as const),
+          warehouseId: g.purchaseType === 'inbound' ? wh?.id : undefined,
+          warehouseName: g.purchaseType === 'inbound' ? wh?.name : undefined,
         })),
-        remark: `以销定采 · 自营供应方案 · ${current.code}`,
+        remark: `以销定采 · ${g.purchaseType === 'direct' ? '直发采购' : '入库采购'} · 自营供应方案 · ${current.code}`,
       });
     }
+    if (current.processStatus === 'self_pending') store.getState().acceptSelfOrder(current.id);
     setPlanOpen(false);
   };
 
@@ -165,7 +196,7 @@ export default function SelfOrderDetailDrawer({ orderId, onClose }: { orderId: s
           {current.processStatus === 'self_pending' && (
             <>
               <Button variant="danger" onClick={() => setReturning(true)}>退回分发</Button>
-              <Button onClick={() => store.getState().acceptSelfOrder(current.id)}>接单</Button>
+              <Button onClick={openPlan}>供应方案</Button>
             </>
           )}
           {stage === 'accepted' && (
@@ -195,7 +226,7 @@ export default function SelfOrderDetailDrawer({ orderId, onClose }: { orderId: s
       <DrawerSection title="履约时间线">
         <div style={{ display: 'flex', alignItems: 'center', gap: 8, marginBottom: 12 }}>
           {(() => { const st = stageOfOrder(current); const sc = FULFILLMENT_STAGE_COLORS[st]; return pill(sc.bg, sc.color, FULFILLMENT_STAGE_LABELS[st]); })()}
-          <span style={{ fontSize: 12, color: 'var(--color-neutral-400)' }}>待接单 → 已接单 → 运输中 / 妥投 → 已确收</span>
+          <span style={{ fontSize: 12, color: 'var(--color-neutral-400)' }}>待安排 → 已接单 → 运输中 / 妥投 → 已确收</span>
         </div>
         <div style={{ display: 'grid', gridTemplateColumns: 'repeat(5, minmax(0, 1fr))', gap: 12 }}>
           {fulfillmentTimes(current).map((t) => (
@@ -243,8 +274,8 @@ export default function SelfOrderDetailDrawer({ orderId, onClose }: { orderId: s
         </DrawerSection>
       )}
 
-      {stage === 'accepted' && (
-        <DrawerSection title="执行操作（已接单）">
+      {(stage === 'accepted' || stage === 'pending') && (
+        <DrawerSection title="执行操作（待安排 / 已接单）">
           {splitOpen ? (
             <div style={{ padding: 'var(--space-3)', border: '1px solid var(--color-neutral-100)', borderRadius: 'var(--radius-md)', marginBottom: 'var(--space-2)' }}>
               <div style={{ fontSize: 'var(--text-sm)', fontWeight: 500, marginBottom: 'var(--space-2)' }}>拆单 · 按商品+数量拆出子订单</div>
@@ -273,10 +304,10 @@ export default function SelfOrderDetailDrawer({ orderId, onClose }: { orderId: s
             <div style={{ padding: 'var(--space-3)', border: '1px solid var(--color-neutral-100)', borderRadius: 'var(--radius-md)' }}>
               <div style={{ fontSize: 'var(--text-sm)', fontWeight: 600, marginBottom: 4 }}>供应方案 · {current.code}</div>
               <div style={{ fontSize: 'var(--text-xs)', color: 'var(--color-neutral-400)', marginBottom: 'var(--space-2)' }}>
-                库存发货可选自有仓、合作仓寄售，也可与以销定采组合。以销定采只填<strong>需采购数量</strong>，提交后进入采购申请；实际采购数量、先入仓再发货 / 直发客户、多余数量去向由管理后台生成采购单时确定。
+                库存发货可选自有仓、合作仓寄售；以销定采需选择<strong>采购类型</strong>（直发采购 / 入库采购）和<strong>供货方</strong>，入库采购再选入仓仓。提交后按「类型 + 供货方」生成采购申请；实际采购数量、箱规取整与尾货去向由采购员生成采购单时确认。
               </div>
               <table className="detail-inline-table" style={{ marginBottom: 'var(--space-2)' }}>
-                <thead><tr><th>商品</th><th>订单数量</th><th>自有仓可用</th><th>自有仓发货</th><th>寄售可用</th><th>寄售发货</th><th>需采购数量</th></tr></thead>
+                <thead><tr><th>商品</th><th>订单数量</th><th>自有仓可用</th><th>自有仓发货</th><th>寄售可用</th><th>寄售发货</th><th>需采购数量</th><th>采购类型</th><th>供货方</th><th>入仓仓</th></tr></thead>
                 <tbody>
                   {planRows.map((r, i) => {
                     const upd = (patch: Partial<PlanRow>) => setPlanRows((rs) => rs.map((x, j) => (j === i ? { ...x, ...patch } : x)));
@@ -296,6 +327,25 @@ export default function SelfOrderDetailDrawer({ orderId, onClose }: { orderId: s
                           )}
                         </td>
                         <td><input className="filter-input mono" style={{ width: 80, minWidth: 0 }} type="number" min={0} value={r.purchaseQty} onChange={(e) => upd({ purchaseQty: e.target.value })} /></td>
+                        <td>
+                          <select className="filter-select" style={{ width: 100 }} value={r.purchaseType} onChange={(e) => upd({ purchaseType: e.target.value as 'inbound' | 'direct' })}>
+                            <option value="direct">直发采购</option>
+                            <option value="inbound">入库采购</option>
+                          </select>
+                        </td>
+                        <td>
+                          <select className="filter-select" style={{ width: 150 }} value={r.supplierId} onChange={(e) => upd({ supplierId: e.target.value })}>
+                            <option value="">请选择供货方</option>
+                            {supplierOptions.map((s) => <option key={s.id} value={s.id}>{s.name}</option>)}
+                          </select>
+                        </td>
+                        <td>
+                          {r.purchaseType === 'inbound' ? (
+                            <select className="filter-select" style={{ width: 130 }} value={r.purchaseWarehouseId} onChange={(e) => upd({ purchaseWarehouseId: e.target.value })}>
+                              {[...ownWarehouses, ...consignWarehouses].map((w) => <option key={w.id} value={w.id}>{w.name}</option>)}
+                            </select>
+                          ) : <span style={{ fontSize: 'var(--text-xs)', color: 'var(--color-neutral-400)' }}>直发客户</span>}
+                        </td>
                       </tr>
                     );
                   })}
@@ -348,7 +398,7 @@ export default function SelfOrderDetailDrawer({ orderId, onClose }: { orderId: s
               {currentPos.map((d) => (
                 <tr key={d.id}>
                   <td className="mono">{d.code}</td>
-                  <td style={{ fontSize: 'var(--text-sm)' }}>{PURCHASE_DOC_TYPE_LABELS[d.type]}</td>
+                  <td style={{ fontSize: 'var(--text-sm)' }}>{PURCHASE_BUSINESS_TYPE_LABELS[purchaseBusinessTypeOf(d)]}</td>
                   <td style={{ fontSize: 'var(--text-sm)' }}>{d.supplierName}</td>
                   <td style={{ fontSize: 'var(--text-sm)' }}>{d.items.map((x) => `${x.productName}×${x.quantity}`).join('、')}</td>
                   <td style={{ fontSize: 'var(--text-sm)' }}>{PURCHASE_CONFIRM_LABELS[d.confirmStatus ?? 'pending']}</td>

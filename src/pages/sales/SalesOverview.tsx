@@ -28,7 +28,7 @@ const pill = (bg: string, color: string, text: string) => (
 /** 分发状态 → 概览分布项（顺序即分发流程顺序） */
 const FLOW_BRIEF: { key: string; label: string }[] = [
   { key: 'pending', label: '待分发' },
-  { key: 'self_pending', label: '自营待接单' },
+  { key: 'self_pending', label: '自营待安排' },
   { key: 'comparing', label: '转派比单中' },
   { key: 'distribute_pending', label: '转派待接单' },
   { key: 'processed', label: '分发已完成' },
@@ -170,7 +170,7 @@ export default function SalesOverview() {
       text: `${statusCount.comparing} 单转派比单中 · 已报名 ${compareQuotes} 家`, tag: '比单', color: EXTERNAL_STATUS_COLORS.comparing, to: '/sales/order-distribute',
     },
     (statusCount.self_pending ?? 0) > 0 && {
-      text: `${statusCount.self_pending} 单自营待接单（接单 / 退回在自营工作台）`, tag: '自营', color: EXTERNAL_STATUS_COLORS.self_pending, to: '/selfop/orders',
+      text: `${statusCount.self_pending} 单自营待安排（接单 / 退回在销售 → 自营履约）`, tag: '自营', color: EXTERNAL_STATUS_COLORS.self_pending, to: '/sales/selfop-orders',
     },
     (statusCount.distribute_pending ?? 0) > 0 && {
       text: `${statusCount.distribute_pending} 单转派待接单（等合作商终端接单）`, tag: '分发', color: EXTERNAL_STATUS_COLORS.distribute_pending, to: '/sales/order-distribute',

@@ -124,7 +124,7 @@ function seedBatches(warehouses: Warehouse[]): StockBatch[] {
   });
 }
 
-/* ── 预留种子：给自营待接单订单预占少量库存，演示可用量联动 ── */
+/* ── 预留种子：给自营待安排订单预占少量库存，演示可用量联动 ── */
 function seedReservations(batches: StockBatch[]): ReservationRecord[] {
   const wh = 'wh-ind-01';
   const rows = batches.filter((b) => b.warehouseId === wh && b.productId === '1');

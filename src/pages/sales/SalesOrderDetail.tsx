@@ -441,7 +441,7 @@ function FulfillmentUnitDetail({ family, poDocs, code }: { family: OrderFamily; 
           <div style={{ display: 'flex', gap: 'var(--space-4)', flexWrap: 'wrap', fontSize: 'var(--text-sm)', marginBottom: 'var(--space-2)' }}>
             {current.selfPo && <span>采购：{current.selfPo.supplierName}（{current.selfPo.mode === 'direct' ? '直发客户' : '入库制'}）</span>}
             {currentPos.length > 0 && <span>采购单：<strong className="mono">{currentPos.map((d) => d.code).join('、')}</strong></span>}
-            <span>接单 / 发货操作见「自营工作台」</span>
+            <span>接单 / 发货操作见「销售 → 自营履约 → 自营订单」</span>
           </div>
           {(current.selfShipments ?? []).map((sh) => (
             <div key={sh.id} style={{ display: 'flex', gap: 'var(--space-3)', fontSize: 'var(--text-sm)', padding: '2px 0' }}>

@@ -11,7 +11,7 @@ import { getPartnerAuth } from './PartnerLayout';
 import { usePurchaseStore } from '../../stores/purchaseStore';
 import { useInventoryStore } from '../../stores/inventoryStore';
 import { useSupplierStore } from '../../stores/supplierStore';
-import { PURCHASE_CONFIRM_LABELS, PURCHASE_EXEC_LABELS, PURCHASE_DESTINATION_LABELS } from '../../types';
+import { PURCHASE_CONFIRM_LABELS, PURCHASE_EXEC_LABELS, PURCHASE_DESTINATION_LABELS, PURCHASE_BUSINESS_TYPE_LABELS, purchaseBusinessTypeOf } from '../../types';
 import type {
   PurchaseConfirmStatus, PurchaseDoc, PurchaseExecStatus, PurchaseShipment, PurchaseShipmentDestination,
 } from '../../types';
@@ -211,7 +211,7 @@ export default function PartnerSupplyOrders() {
                       <tr key={d.id}>
                         <td className="mono" style={{ color: 'var(--pk-ink3)' }}>{(page - 1) * pageSize + idx + 1}</td>
                         <td className="cell-mono-emph">{d.code}</td>
-                        <td><Pill tone={d.type === 'stock' ? 'blue' : 'purple'}>{d.type === 'stock' ? '备货采购' : '以销定采'}</Pill></td>
+                        <td><Pill tone={d.type === 'stock' ? 'blue' : 'purple'}>{PURCHASE_BUSINESS_TYPE_LABELS[purchaseBusinessTypeOf(d)]}</Pill></td>
                         <td style={{ fontSize: 13 }}>
                           {[...new Set(d.items.map((it) => it.destination).filter(Boolean))].map((x) => PURCHASE_DESTINATION_LABELS[x as PurchaseShipmentDestination]).join(' / ') || '—'}
                         </td>

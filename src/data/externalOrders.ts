@@ -92,7 +92,7 @@ const baseSeeds: ExternalOrder[] = [
     history: [{ time: '2026-10-25', action: '拆单生成子订单', detail: '从 XS-2610250002 拆出（剩余部分） · 寿眉·2019年陈×30' }],
   },
 
-  /* ── 自营待接单（等管理后台在销售订单-分发订单接单） ── */
+  /* ── 自营待安排（等管理后台在销售订单-分发订单接单） ── */
   {
     id: 'eo9', code: 'XS-2610240001', platform: 'tmall', externalOrderNo: 'TM-88012554-3',
     salesPath: 'via_platform', platformCustomerId: 'p1', platformCustomerName: '京东慧采',
@@ -544,7 +544,7 @@ function buildDemoOrders(): ExternalOrder[] {
     orders.push(order);
   }
 
-  /* ── 自营待接单 ×4 ── */
+  /* ── 自营待安排 ×4 ── */
   for (let i = 0; i < 4; i++) {
     const s = next();
     orders.push(buildOne(s, {
@@ -1043,7 +1043,7 @@ const withSeedFulfillment = (o: ExternalOrder): ExternalOrder => {
     ...(['transit', 'confirmed'].includes(stage) ? { deliverTime: `${d} 18:40` } : {}),
     ...(stage === 'confirmed' ? { confirmTime: `${d} 20:15` } : {}),
   });
-  /* 已分发到履约主体 → 履约状态待接单（自营待接单 / 转派待接单） */
+  /* 已分发到履约主体 → 履约状态待接单（自营待安排 / 转派待接单） */
   if (st === 'self_pending' || st === 'distribute_pending') return { ...o, fulfillment: mk('pending_accept') };
   /* 合作商链：partnerStatus 与履约状态同枚举镜像 */
   if (o.partnerStatus && o.partnerStatus !== 'rejected') return { ...o, fulfillment: mk(o.partnerStatus === 'pending' ? 'pending_accept' : o.partnerStatus) };
@@ -1086,7 +1086,7 @@ export const EXTERNAL_CHANNEL_LABELS: Record<string, string> = {
 export const EXTERNAL_STATUS_LABELS: Record<string, string> = {
   unprocessed: '未分发',
   pending: '待分发',
-  self_pending: '自营待接单',
+  self_pending: '自营待安排',
   comparing: '转派比单中',
   distribute_pending: '转派待接单',
   processed: '分发已完成',

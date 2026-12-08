@@ -3,7 +3,7 @@
  *
  * 状态机（分发状态只表达分发过程，履约进度见 fulfillment.stage 履约状态）：
  * pending 待分发（手工录入 / 直连推送，订单分发弹窗选路径；支持按商品+数量拆单）
- *   ├ 自营：self_pending 自营待接单（履约状态一般为待接单）→ 接单后分发状态置 processed 分发已完成
+ *   ├ 自营：self_pending 自营待安排（履约状态一般为待接单）→ 接单后分发状态置 processed 分发已完成
  *   └ 分发：指定 / 报备匹配（纯人工选报备，可多选，确认后直接转出报备合作商）→ distribute_pending 转派待接单（履约状态一般为待接单）
  *       比单 comparing 转派比单中（按商品报名、底价限制、可限地区）：截止后按商品维度积分排名定标；
  *            同一合作商多商品合并生成一个子订单，未报名商品合并子订单退回待分发+「比单未成」标签
@@ -586,7 +586,7 @@ export const useOrderFlowStore = create<OrderFlowState>((set, get) => {
         path: 'self',
         processStatus: 'self_pending',
         fulfillment: fulfil(cur, { stage: 'pending_accept', arriveTime: nowMin() }),
-      }, { action: '选择自营路径', detail: '背对背采购 · 等待管理后台接单（销售订单 → 分发订单）' });
+      }, { action: '选择自营路径', detail: '进入自营履约 · 待安排（在「销售 → 自营履约 → 自营订单」提交供应方案）' });
     },
 
     assignPartner: (id, supplierId, supplierName, coopMode, purchasePrices) => {
@@ -774,19 +774,19 @@ export const useOrderFlowStore = create<OrderFlowState>((set, get) => {
     acceptSelfOrder: (id) => {
       const order = get().orders.find((o) => o.id === id);
       if (!order) return { ok: false, msg: '订单不存在' };
-      if (order.processStatus !== 'self_pending') return { ok: false, msg: '订单不在自营待接单状态' };
+      if (order.processStatus !== 'self_pending') return { ok: false, msg: '订单不在自营待安排状态' };
       patchOrder(id, {
         processStatus: 'processed',
         path: 'self',
         fulfillment: fulfil(order, { stage: 'accepted', acceptTime: nowMin() }),
-      }, { action: '接单（自营）', detail: '履约已接单 · 分发状态同步为分发已完成' });
-      return { ok: true, msg: '已接单（履约状态已接单 · 分发状态分发已完成），可进行拆单或采购&发货' };
+      }, { action: '提交供应方案', detail: '自营履约进入执行中（取消接单环节，提交供应方案即视为已接单）' });
+      return { ok: true, msg: '自营履约已进入执行中，可继续出库发货' };
     },
 
     returnToDistribute: (id) => {
       const order = get().orders.find((o) => o.id === id);
       if (!order) return { ok: false, msg: '订单不存在' };
-      if (order.processStatus !== 'self_pending') return { ok: false, msg: '仅自营待接单订单可退回' };
+      if (order.processStatus !== 'self_pending') return { ok: false, msg: '仅自营待安排订单可退回' };
       patchOrder(id, {
         processStatus: 'pending',
         path: undefined,

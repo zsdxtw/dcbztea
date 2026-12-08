@@ -5,6 +5,7 @@
  * 采购结算单的新建在「采购 → 采购结算」页（生成采购结算单弹窗），确认对账在该页列表完成。
  */
 import { useMemo, useState } from 'react';
+import { PURCHASE_BUSINESS_TYPE_LABELS, purchaseBusinessTypeOf } from '../../types';
 import { useNavigate } from 'react-router-dom';
 import ContentHeader from '../../components/layout/ContentHeader';
 import Card from '../../components/common/Card';
@@ -143,7 +144,7 @@ export default function PurchaseOrderSettlement() {
                       </>
                     ) : '—'}
                   </td>
-                  <td style={{ padding: '7pt 10pt', fontSize: 'var(--text-sm)' }}>{r.po.type === 'transfer' ? '转派履约' : r.po.type === 'sales' ? '以销定采' : '备货采购'}</td>
+                  <td style={{ padding: '7pt 10pt', fontSize: 'var(--text-sm)' }}>{PURCHASE_BUSINESS_TYPE_LABELS[purchaseBusinessTypeOf(r.po)]}</td>
                   <td className="mono" style={{ padding: '7pt 10pt' }}>{money(r.po.payableAmount ?? r.po.amount)}</td>
                   <td className="mono" style={{ padding: '7pt 10pt', color: r.paid > 0 ? '#01795D' : 'var(--color-neutral-400)' }}>{money(r.paid)}</td>
                   <td className="mono" style={{ padding: '7pt 10pt', fontSize: 'var(--text-xs)' }}>{r.stmt ? `${r.stmt.code}${r.stmt.status !== 'closed' ? '（在途）' : ''}` : '—'}</td>

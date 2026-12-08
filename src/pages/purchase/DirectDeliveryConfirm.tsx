@@ -11,7 +11,7 @@ import Button from '../../components/common/Button';
 import { usePurchaseStore } from '../../stores/purchaseStore';
 import { useOrderFlowStore } from '../../stores/orderFlowStore';
 import {
-  PURCHASE_DESTINATION_LABELS, PURCHASE_DOC_TYPE_LABELS,
+  PURCHASE_DESTINATION_LABELS, PURCHASE_BUSINESS_TYPE_LABELS, purchaseBusinessTypeOf,
 } from '../../types';
 import type { PurchaseDoc, PurchaseShipment } from '../../types';
 
@@ -94,7 +94,7 @@ export default function DirectDeliveryConfirm() {
               const signed = shipment.items.reduce((s, it) => s + (it.signedQty ?? 0), 0);
               return [
                 <span key="po" className="mono" style={{ fontSize: 'var(--text-sm)' }}>{doc.code}</span>,
-                <span key="t" style={{ fontSize: 'var(--text-sm)' }}>{PURCHASE_DOC_TYPE_LABELS[doc.type]}</span>,
+                <span key="t" style={{ fontSize: 'var(--text-sm)' }}>{PURCHASE_BUSINESS_TYPE_LABELS[purchaseBusinessTypeOf(doc)]}</span>,
                 <span key="s" className="cell-mono-emph">{shipment.code}</span>,
                 <span key="d" style={{ fontSize: 'var(--text-sm)' }}>{PURCHASE_DESTINATION_LABELS[shipment.destination]}</span>,
                 <span key="o" className="mono" style={{ fontSize: 'var(--text-xs)' }}>{doc.childOrderCode}</span>,

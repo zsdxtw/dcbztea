@@ -10,6 +10,7 @@ import Table from '../../components/common/Table';
 import Button from '../../components/common/Button';
 import { usePurchaseStore } from '../../stores/purchaseStore';
 import { useInventoryStore } from '../../stores/inventoryStore';
+import { PURCHASE_BUSINESS_TYPE_LABELS, purchaseBusinessTypeOf } from '../../types';
 import type { PurchaseDoc, PurchaseShipment } from '../../types';
 
 const money = (n: number) => `¥${Math.round(n).toLocaleString()}`;
@@ -104,7 +105,7 @@ export default function InventoryPurchaseInbound() {
             rows={shown.map(({ doc, shipment }) => [
               <span key="c" className="cell-mono-emph">{shipment.code}</span>,
               <span key="po" className="mono" style={{ fontSize: 'var(--text-sm)' }}>{doc.code}</span>,
-              <span key="t" style={{ fontSize: 'var(--text-sm)' }}>{doc.type === 'stock' ? '备货采购' : doc.type === 'sales' ? '以销定采' : '转派履约'}</span>,
+              <span key="t" style={{ fontSize: 'var(--text-sm)' }}>{PURCHASE_BUSINESS_TYPE_LABELS[purchaseBusinessTypeOf(doc)]}</span>,
               <span key="s" className="cell-emph">{doc.supplierName}</span>,
               <span key="w" style={{ fontSize: 'var(--text-sm)' }}>{shipment.warehouseName ?? '—'}</span>,
               <span key="i" style={{ fontSize: 'var(--text-sm)' }}>{shipment.items.map((it) => `${it.productName} ×${it.qty}`).join('、')}</span>,

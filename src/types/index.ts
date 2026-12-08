@@ -1702,7 +1702,7 @@ export type DistributeMode = 'assign' | 'compare';
  * 分发状态（状态机 · 只表达分发过程，不含物流/结算）
  * unprocessed 未分发（销售单已录入/推送，尚未送分发，未生成履约单）
  * pending 待分发（已送分发，手工录入/直连推送生成的履约单，流转弹窗选路径）
- *   ├ 自营：self_pending 自营待接单（可退回 pending，来源标注自营退回）
+ *   ├ 自营：self_pending 自营待安排（可退回 pending，来源标注自营退回）
  *   ├ 比单：comparing 转派比单中 → 定标后 distribute_pending
  *   └ 分发：指定 / 报备（人工匹配后直接转出）→ distribute_pending 转派待接单
  * 报备匹配为纯人工动作：管理员手动选择报备记录确认后直接转出报备合作商，无中间待确认状态。
@@ -2293,6 +2293,23 @@ export const PURCHASE_DOC_TYPE_LABELS: Record<PurchaseDocType, string> = {
   transfer: '转派履约',
 };
 
+/**
+ * 第三版采购业务类型（按货的去向）：
+ * - inbound 入库采购：备货、以及以销定采中先入仓的部分
+ * - direct 直发采购：以销定采中由供货方直发客户的部分
+ * - transfer 转派采购：转派服务商履约
+ */
+export type PurchaseBusinessType = 'inbound' | 'direct' | 'transfer';
+
+export const PURCHASE_BUSINESS_TYPE_LABELS: Record<PurchaseBusinessType, string> = {
+  inbound: '入库采购',
+  direct: '直发采购',
+  transfer: '转派采购',
+};
+
+export const purchaseBusinessTypeOf = (doc: { type: PurchaseDocType; deliveryMode?: 'warehouse' | 'direct' }): PurchaseBusinessType =>
+  doc.type === 'transfer' ? 'transfer' : doc.deliveryMode === 'direct' ? 'direct' : 'inbound';
+
 /** 采购取价方式：报价 / 扣点 / 比单 / 手工输入 */
 export type PurchasePriceMode = 'quote' | 'commission' | 'compare' | 'manual';
 
@@ -2332,6 +2349,14 @@ export interface PurchaseDocItem {
   returnedQty?: number;
   /** 申请采购数量（以销定采：实际采购数量可能因整箱进货大于该值） */
   requestedQty?: number;
+  /** 箱规（下单时快照，如 10 盒/箱） */
+  caseQty?: number;
+  /** 尾货数量 = 实际采购数量 − 申请数量 */
+  surplusQty?: number;
+  /** 尾货去向（行级，第三版） */
+  surplusDestination?: 'own_warehouse' | 'consign';
+  surplusWarehouseId?: string;
+  surplusWarehouseName?: string;
   /** 计划去向（下单时按行设置，发货登记可沿用） */
   destination?: PurchaseShipmentDestination;
   /** 计划收货仓（入自有仓 / 寄存合作仓） */
@@ -2379,8 +2404,7 @@ export interface PurchaseDoc {
   code: string;
   source: PurchaseDocSource;
   /** 采购类型：备货采购 / 以销定采 / 转派履约 */
-  type: PurchaseDocType;
-  /** 兼容字段：单据级默认交货方式（新逻辑以采购发货单去向为准） */
+  type: PurchaseDocType;  /** 兼容字段：单据级默认交货方式（新逻辑以采购发货单去向为准） */
   deliveryMode: PurchaseDeliveryMode;
   /** 关联子销售订单 */
   childOrderId: string;
@@ -2537,8 +2561,13 @@ export interface PurchaseApplication {
   id: string;
   code: string;
   source: PurchaseApplicationSource;
-  /** 采购类型：备货采购（手工 / 库存预警 / 自营补货）/ 以销定采（自营订单缺口） */
+  /** 采购场景：备货（stock）/ 以销定采（sales） */
   kind: 'stock' | 'sales';
+  /** 第三版：采购业务类型（入库采购 / 直发采购）；备货申请为入库采购 */
+  purchaseType?: 'inbound' | 'direct';
+  /** 自营供应方案指定的供货方（采购员不可替换） */
+  supplierId?: string;
+  supplierName?: string;
   /** 以销定采关联的销售履约单 */
   orderId?: string;
   orderCode?: string;

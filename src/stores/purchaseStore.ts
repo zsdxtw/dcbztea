@@ -403,8 +403,13 @@ interface PurchaseState {
   /* ── 采购申请 ── */
   createApplication: (input: {
     source?: PurchaseApplication['source'];
-    /** 采购类型：备货采购（默认）/ 以销定采 */
+    /** 采购场景：备货（默认）/ 以销定采 */
     kind?: PurchaseApplication['kind'];
+    /** 第三版：入库采购 / 直发采购 */
+    purchaseType?: 'inbound' | 'direct';
+    /** 自营供应方案指定的供货方 */
+    supplierId?: string;
+    supplierName?: string;
     orderId?: string;
     orderCode?: string;
     items: PurchaseApplicationItem[];
@@ -602,10 +607,12 @@ export const usePurchaseStore = create<PurchaseState>()(persist((set, get) => {
     returns: seedReturns,
 
     /* ── 采购申请 ── */
-    createApplication: ({ source = 'manual', kind = 'stock', orderId, orderCode, items, expectedDate, applicant = '采购员', remark }) => {
+    createApplication: ({ source = 'manual', kind = 'stock', purchaseType, supplierId, supplierName, orderId, orderCode, items, expectedDate, applicant = '采购员', remark }) => {
       const doc: PurchaseApplication = {
         id: `pa_${Date.now()}`, code: genDailyCode('CGSQ', get().applications.map((x) => x.code)),
-        source, kind, orderId, orderCode, items, expectedDate, applicant, createTime: nowMin(), status: 'pending', remark,
+        source, kind, purchaseType: purchaseType ?? (kind === 'stock' ? 'inbound' : undefined),
+        supplierId, supplierName,
+        orderId, orderCode, items, expectedDate, applicant, createTime: nowMin(), status: 'pending', remark,
       };
       set((s) => ({ applications: [doc, ...s.applications] }));
       return doc;
@@ -638,10 +645,16 @@ export const usePurchaseStore = create<PurchaseState>()(persist((set, get) => {
       if (!app) return { ok: false, msg: '采购申请不存在' };
       if (app.status !== 'pending') return { ok: false, msg: '该申请已处理' };
       const isSales = app.kind === 'sales';
+      /** 第三版：采购申请已带业务类型时，以此为准（入库采购 / 直发采购） */
+      const deliveryMode: 'warehouse' | 'direct' | undefined =
+        app.purchaseType === 'direct' ? 'direct' : app.purchaseType === 'inbound' ? 'warehouse' : input.deliveryMode;
+      if (app.supplierId && input.supplierId !== app.supplierId) {
+        return { ok: false, msg: '供货方由自营供应方案指定，采购单不可替换' };
+      }
       const actualOf = (it: PurchaseApplicationItem, qty?: number) => qty ?? it.qty;
       if (isSales) {
-        if (!input.deliveryMode) return { ok: false, msg: '请选择发货方式（先入仓再发货 / 直发客户）' };
-        if (input.deliveryMode === 'warehouse' && !input.warehouseId) return { ok: false, msg: '请选择入仓仓' };
+        if (!deliveryMode) return { ok: false, msg: '请选择采购类型（入库采购 / 直发采购）' };
+        if (deliveryMode === 'warehouse' && !input.warehouseId && !app.items.some((it) => it.warehouseId)) return { ok: false, msg: '请选择入仓仓' };
         for (const it of app.items) {
           if (actualOf(it, input.items?.find((x) => x.productId === it.productId)?.quantity) < it.qty) {
             return { ok: false, msg: `${it.productName} 实际采购数量不能小于申请数量（${it.qty}）` };
@@ -661,12 +674,22 @@ export const usePurchaseStore = create<PurchaseState>()(persist((set, get) => {
             destination: it.destination, warehouseId: it.warehouseId, warehouseName: it.warehouseName,
           };
         }
-        const deliveryWarehouse = input.deliveryMode === 'direct' ? undefined : inv.warehouses.find((w) => w.id === input.warehouseId);
+        const itemWarehouseId = input.warehouseId ?? it.warehouseId;
+        const deliveryWarehouse = deliveryMode === 'direct' ? undefined : inv.warehouses.find((w) => w.id === itemWarehouseId);
+        const surplusQty = Math.max(0, quantity - it.qty);
         return {
           productId: it.productId, quantity, price, requestedQty: it.qty,
-          destination: (input.deliveryMode === 'direct' ? 'customer' : (input.warehouseDestination ?? 'own_warehouse')) as PurchaseShipmentDestination,
+          destination: (deliveryMode === 'direct'
+            ? 'customer'
+            : (it.destination === 'consign' ? 'consign' : (input.warehouseDestination ?? it.destination ?? 'own_warehouse'))) as PurchaseShipmentDestination,
           warehouseId: deliveryWarehouse?.id,
           warehouseName: deliveryWarehouse?.name,
+          ...(surplusQty > 0 ? {
+            surplusQty,
+            surplusDestination: input.surplusDestination,
+            surplusWarehouseId: input.surplusWarehouseId,
+            surplusWarehouseName: inv.warehouses.find((w) => w.id === input.surplusWarehouseId)?.name,
+          } : {}),
         };
       });
       const surplusWh = input.surplusWarehouseId ? inv.warehouses.find((w) => w.id === input.surplusWarehouseId) : undefined;
@@ -676,7 +699,7 @@ export const usePurchaseStore = create<PurchaseState>()(persist((set, get) => {
         supplierId: input.supplierId, supplierName: input.supplierName,
         paymentStage: input.paymentStage ?? 'after_receipt', applicationId: id,
         orderId: app.orderId, orderCode: app.orderCode, motherCode: app.orderCode,
-        deliveryMode: isSales ? input.deliveryMode : undefined,
+        deliveryMode: isSales ? deliveryMode : undefined,
         surplusDestination: isSales ? input.surplusDestination : undefined,
         surplusWarehouseId: surplusWh?.id, surplusWarehouseName: surplusWh?.name,
         requestedAmount: app.items.reduce((s, it) => s + it.qty, 0),
@@ -684,7 +707,7 @@ export const usePurchaseStore = create<PurchaseState>()(persist((set, get) => {
       });
       if (!r.ok) return r;
       /* 先入仓再发货：按申请数量生成待出库单（发货订单），自营到货后在订单详情出库发货 */
-      if (isSales && input.deliveryMode === 'warehouse' && app.orderId && app.orderCode && input.warehouseId) {
+      if (isSales && deliveryMode === 'warehouse' && app.orderId && app.orderCode && input.warehouseId) {
         useInventoryStore.getState().createSalesOutbound({
           orderId: app.orderId, orderCode: app.orderCode,
           warehouseId: input.warehouseId,
@@ -716,6 +739,9 @@ export const usePurchaseStore = create<PurchaseState>()(persist((set, get) => {
           id: `pa_${Date.now()}`, code: genDailyCode('CGSQ', get().applications.map((x) => x.code)),
           source: input.order ? 'shortage' : 'manual',
           kind: input.order ? 'sales' : 'stock',
+          purchaseType: input.order ? (input.deliveryMode === 'direct' ? 'direct' : 'inbound') : 'inbound',
+          supplierId: input.supplierId,
+          supplierName: input.supplierName,
           orderId: input.order?.id, orderCode: input.order?.code,
           items: input.items.map((it) => ({
             productId: it.productId, productName: productNameOf(it.productId), spec: productSpecOf(it.productId),

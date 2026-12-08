@@ -41,7 +41,7 @@ const salesOrderCodeOf = (o: ExternalOrder): string => o.parentCode ?? o.code;
 const DISTRIBUTE_STATE: Record<string, { label: string; bg: string; color: string }> = {
   pending: { label: '待分发', bg: '#FFF3E0', color: '#B26A00' },
   comparing: { label: '转派比单中', bg: '#EDE7F6', color: '#5E35B1' },
-  self_pending: { label: '自营待接单', bg: '#E3F2FD', color: '#0F64B5' },
+  self_pending: { label: '自营待安排', bg: '#E3F2FD', color: '#0F64B5' },
   distribute_pending: { label: '转派待接单', bg: '#E8F1FB', color: '#0F64B5' },
   processed: { label: '分发已完成', bg: '#E8F5E9', color: '#2E7D32' },
 };
@@ -125,7 +125,7 @@ export default function ExternalOrders() {
 
   /** 删除确认弹窗 */
   const [deleting, setDeleting] = useState<ExternalOrder | null>(null);
-  /** 取回弹窗（自营待接单 / 转派待接单 / 分发已完成） */
+  /** 取回弹窗（自营待安排 / 转派待接单 / 分发已完成） */
   const [recallOf, setRecallOf] = useState<ExternalOrder | null>(null);
   const [recallMsg, setRecallMsg] = useState('');
   /** 报名处理弹窗（转派比单中） */
@@ -223,7 +223,7 @@ export default function ExternalOrders() {
         <div style={{ marginBottom: 'var(--space-4)', fontSize: 'var(--text-sm)', color: 'var(--color-neutral-500)', padding: 'var(--space-3) var(--space-4)', background: 'var(--color-module-current-lightest)', borderRadius: 'var(--radius-md)', lineHeight: 1.7 }}>
           履约单分发决定<strong>销售订单由谁来供货发货</strong>（自营仓发货 / 合作商采购直发），均<strong>逐个展示子单</strong>（母单聚合总览请前往「销售单管理 → 销售订单」）。两个来源渠道：<strong>手工录入</strong>与<strong>直连推送</strong>，订单进入系统不做自动报备匹配，均由管理员人工处理。
           报备匹配由<strong>人工处理</strong>：点击「分发」后在弹窗中选择「转派-报备」，人工勾选命中的报备记录（订单 / 商品 / 地区），确认后整单直接转出报备合作商；其余分发方向为自营（淡茶半盏）/ 转派-指定 / 转派-比单，比单可限定合作商地区。
-          履约状态进入已接单及后续后分发状态自动变为<strong>分发已完成</strong>；全部包裹妥投后由管理后台「确认收货」→ 履约已确收；自营待接单 / 转派待接单的履约单可「取回」回到待分发重新选择路径。
+          履约状态进入已接单及后续后分发状态自动变为<strong>分发已完成</strong>；全部包裹妥投后由管理后台「确认收货」→ 履约已确收；自营待安排 / 转派待接单的履约单可「取回」回到待分发重新选择路径。
           尚未送去分发的销售单在「销售单管理 → 销售单处理」中，送去分发生成履约单后才会出现在本页。
         </div>
 
@@ -231,7 +231,7 @@ export default function ExternalOrders() {
           <div style={{ marginBottom: 'var(--space-3)', padding: '10px 14px', background: '#E8F5E9', color: '#01795D', borderRadius: 'var(--radius-md)', fontSize: 'var(--text-sm)', fontWeight: 'var(--font-medium)' }}>{flowMsg}</div>
         )}
 
-        {/* 状态栏流程图：待处理(左中) ─ 顶中出线→[自营]→[自营待接单]→已处理顶中 / 底中出线→[2×2虚线框]→[转派待接单]→已处理底中，两个待接单右缘对齐 */}
+        {/* 状态栏流程图：待处理(左中) ─ 顶中出线→[自营]→[自营待安排]→已处理顶中 / 底中出线→[2×2虚线框]→[转派待接单]→已处理底中，两个待接单右缘对齐 */}
         <style>{`
           .eop-flowbar { display: flex; align-items: center; gap: 14px; margin-bottom: var(--space-4); flex-wrap: nowrap; overflow-x: auto; padding: 6px 0; }
           .eop-flow { display: flex; align-items: center; gap: 20px; }
@@ -289,12 +289,12 @@ export default function ExternalOrders() {
             </div>
 
             <div className="eop-branches">
-              {/* 上路：自营(路径，置灰) ─ 弹性连线 ─ 自营待接单（推至右缘，与转派待接单横向对齐） */}
+              {/* 上路：自营(路径，置灰) ─ 弹性连线 ─ 自营待安排（推至右缘，与转派待接单横向对齐） */}
               <div className="eop-toprow">
-                <button className="tab-card-simple eop-dim" disabled title="选择自营路径即时进入自营待接单，无中间状态">自营</button>
+                <button className="tab-card-simple eop-dim" disabled title="选择自营路径即时进入自营待安排，无中间状态">自营</button>
                 <i className="eop-grow eop-arr-r" aria-hidden="true" />
                 <button className={`tab-card-simple${filterStatus === 'self_pending' ? ' active' : ''}`} onClick={() => setFilterStatus('self_pending')}>
-                  自营待接单
+                  自营待安排
                   <span className="tab-card-simple-count">{countOf('self_pending')}</span>
                 </button>
               </div>

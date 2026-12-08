@@ -131,11 +131,12 @@ export default function PurchaseDemand() {
 
   const openOrder = (a: PurchaseApplication) => {
     setOrdering(a);
-    setSupplierId(''); setPaymentStage('after_receipt');
-    setPrices(Object.fromEntries(a.items.map((it) => [it.productId, String(teaProducts.find((p) => p.id === it.productId)?.marketPrice ?? '')])));
+    const presetSupplier = a.supplierId ?? '';
+    setSupplierId(presetSupplier); setPaymentStage('after_receipt');
+    setPrices(Object.fromEntries(a.items.map((it) => [it.productId, String(presetSupplier ? resolveSupplierQuote(presetSupplier, it.productId, it.productName).price : (teaProducts.find((p) => p.id === it.productId)?.marketPrice ?? ''))])));
     setActualQty(Object.fromEntries(a.items.map((it) => [it.productId, String(it.qty)])));
     const own = warehouses.find((w) => w.category !== 'partner' && w.defaultInbound) ?? warehouses.find((w) => w.category !== 'partner');
-    setDeliveryMode('warehouse');
+    setDeliveryMode(a.purchaseType === 'direct' ? 'direct' : 'warehouse');
     setDeliveryWarehouseId(own?.id ?? '');
     setSurplusDestination('own_warehouse');
     setSurplusWarehouseId(own?.id ?? '');
@@ -169,8 +170,8 @@ export default function PurchaseDemand() {
       <ContentHeader title="采购申请" breadcrumbs={['采购', '采购管理', '采购申请']} actions={<Button onClick={openCreate}>新建备货采购申请</Button>} />
       <div className="content-body">
         <div style={{ marginBottom: 'var(--space-4)', fontSize: 'var(--text-sm)', color: 'var(--color-neutral-500)', padding: 'var(--space-3) var(--space-4)', background: 'var(--color-module-current-lightest)', borderRadius: 'var(--radius-md)', lineHeight: 1.7 }}>
-          采购申请分两类：<strong>备货采购</strong>（手工新建 / 库存预警 / 自营发起备货）与 <strong>以销定采</strong>（自营订单缺口）。
-          待下单 → 生成采购单：以销定采需填写实际采购数量，并选择先入仓再发货 / 直发客户及多余数量去向。
+          采购申请分两类：<strong>入库采购</strong>（备货 / 以销定采先入仓）与 <strong>直发采购</strong>（以销定采直发客户）。
+          待下单 → 生成采购单：以销定采需填写实际采购数量，确认箱规取整与尾货去向。
           直接新建采购单时系统会自动补一条已转采购单的申请，保证每张采购单都能查到需求来源。
         </div>
         <div style={{ display: 'flex', gap: 'var(--space-2)', marginBottom: 'var(--space-3)', flexWrap: 'wrap' }}>
@@ -185,8 +186,8 @@ export default function PurchaseDemand() {
             headers={['申请单号', '类型', '来源', '关联履约单', '申请商品', '数量合计', '去向', '期望到货日', '申请人', '申请时间', '状态', '操作']}
             rows={shown.map((a) => [
               <span key="c" className="cell-mono-emph">{a.code}</span>,
-              <span key="k" style={{ padding: '2px 8px', borderRadius: 'var(--radius-full)', fontSize: 'var(--text-xs)', fontWeight: 500, background: a.kind === 'sales' ? '#E8F0FA' : '#F0F6E4', color: a.kind === 'sales' ? '#0F64B5' : '#5C7A2A', whiteSpace: 'nowrap' }}>
-                {a.kind === 'sales' ? '以销定采' : '备货采购'}
+              <span key="k" style={{ padding: '2px 8px', borderRadius: 'var(--radius-full)', fontSize: 'var(--text-xs)', fontWeight: 500, background: a.purchaseType === 'direct' ? '#E8F0FA' : '#F0F6E4', color: a.purchaseType === 'direct' ? '#0F64B5' : '#5C7A2A', whiteSpace: 'nowrap' }}>
+                {a.purchaseType === 'direct' ? '直发采购' : '入库采购'}
               </span>,
               <span key="s" style={{ fontSize: 'var(--text-sm)' }}>{SOURCE_LABELS[a.source]}</span>,
               <span key="o" className="mono" style={{ fontSize: 'var(--text-xs)' }}>{a.orderCode ?? '—'}</span>,
@@ -389,19 +390,20 @@ export default function PurchaseDemand() {
             <div style={{ fontSize: 'var(--text-lg)', fontWeight: 'var(--font-semibold)', marginBottom: 4 }}>生成采购单 · {ordering.code}</div>
             <div style={{ fontSize: 'var(--text-sm)', color: 'var(--color-neutral-500)', marginBottom: 'var(--space-3)' }}>
               {ordering.kind === 'sales'
-                ? '以销定采：填写实际采购数量（可大于申请数量，如整箱进货），选择先入仓再发货或直发客户，并指定多余数量的去向。'
+                ? '以销定采：填写实际采购数量（可大于申请数量，如整箱进货），确认入库采购 / 直发采购类型与尾货去向。'
                 : '选供货方（品牌商 / 供应商），按采购报价带出，可改成采购实价。'}
             </div>
             <div style={{ display: 'flex', gap: 'var(--space-3)', marginBottom: 'var(--space-3)' }}>
               <div style={{ flex: 2 }}>
                 <label className="drawer-label">供货方 *</label>
-                <select className="filter-select" style={{ width: '100%' }} value={supplierId} onChange={(e) => {
+                <select className="filter-select" style={{ width: '100%' }} value={supplierId} disabled={!!ordering.supplierId} onChange={(e) => {
                   const id = e.target.value; setSupplierId(id);
                   setPrices(Object.fromEntries(ordering.items.map((it) => [it.productId, String(resolveSupplierQuote(id, it.productId, it.productName).price)])));
                 }}>
                   <option value="">请选择品牌商 / 供应商</option>
                   {suppliers.filter((s) => s.status === 'active' && (s.types.includes('brand') || s.types.includes('supplier'))).map((s) => <option key={s.id} value={s.id}>{s.name}</option>)}
                 </select>
+                {ordering.supplierId && <div style={{ fontSize: 'var(--text-xs)', color: 'var(--color-neutral-400)', marginTop: 2 }}>供货方由自营供应方案指定，不可替换</div>}
               </div>
               <div style={{ flex: 1 }}>
                 <label className="drawer-label">付款节点</label>
@@ -414,10 +416,10 @@ export default function PurchaseDemand() {
             {ordering.kind === 'sales' && (
               <div style={{ display: 'flex', gap: 'var(--space-3)', marginBottom: 'var(--space-3)', flexWrap: 'wrap' }}>
                 <div>
-                  <label className="drawer-label">发货方式 *</label>
-                  <select className="filter-select" value={deliveryMode} onChange={(e) => setDeliveryMode(e.target.value as typeof deliveryMode)}>
-                    <option value="warehouse">先入仓再发货</option>
-                    <option value="direct">直发客户</option>
+                  <label className="drawer-label">采购类型 *</label>
+                  <select className="filter-select" value={deliveryMode} disabled={!!ordering.purchaseType} onChange={(e) => setDeliveryMode(e.target.value as typeof deliveryMode)}>
+                    <option value="warehouse">入库采购（先入仓再发货）</option>
+                    <option value="direct">直发采购（直发客户）</option>
                   </select>
                 </div>
                 {deliveryMode === 'warehouse' && (

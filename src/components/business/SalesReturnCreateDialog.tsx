@@ -1,7 +1,7 @@
 /**
  * 发起销售退货弹窗（管理后台专属）
  * 仅允许选择「已发货及之后（运输中 / 已妥投 / 已确收）」的履约单——未发货的走取消订单；
- * 支持部分商品 / 部分数量退货（校验剩余可退数量），提交后按履约主体自动推送至合作商工作台或自营工作台。
+ * 支持部分商品 / 部分数量退货（校验剩余可退数量），提交后按履约主体自动推送至合作商工作台或自营履约。
  */
 import { useEffect, useMemo, useState } from 'react';
 import { specOfProduct } from '../../utils/productSpec';
@@ -173,7 +173,7 @@ export default function SalesReturnCreateDialog({ open, onClose, onCreated, init
     onClose();
   };
 
-  const handlerLabel = (o: ExternalOrder) => (o.path === 'self' ? '自营工作台' : (o.partnerName ?? '—'));
+  const handlerLabel = (o: ExternalOrder) => (o.path === 'self' ? '自营履约' : (o.partnerName ?? '—'));
 
   return (
     <div className="category-dialog-overlay" onClick={onClose}>
@@ -187,7 +187,7 @@ export default function SalesReturnCreateDialog({ open, onClose, onCreated, init
           <div>
             <div style={{ fontSize: 'var(--text-lg)', fontWeight: 'var(--font-semibold)' }}>发起销售退货</div>
             <div style={{ fontSize: 'var(--text-xs)', color: 'var(--color-neutral-400)', marginTop: 2 }}>
-              仅支持已发货及之后的履约单（未发货请走取消订单）；提交后按履约主体自动推送至合作商工作台或自营工作台
+              仅支持已发货及之后的履约单（未发货请走取消订单）；提交后按履约主体自动推送至合作商工作台或自营履约
             </div>
           </div>
           <button className="drawer-close" onClick={onClose} aria-label="关闭">×</button>

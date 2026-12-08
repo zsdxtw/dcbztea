@@ -1,5 +1,6 @@
 import { useMemo, useState } from 'react';
 import { PageHead } from '../partner/PartnerUI';
+import ContentHeader from '../../components/layout/ContentHeader';
 import Table from '../../components/common/Table';
 import Button from '../../components/common/Button';
 import { useOrderFlowStore } from '../../stores/orderFlowStore';
@@ -8,7 +9,7 @@ import { useInventoryStore } from '../../stores/inventoryStore';
 import SelfOrderDetailDrawer from '../../components/selfop/SelfOrderDetailDrawer';
 import { isSelfOrder } from './selfopShared';
 import { teaProducts } from '../../data/teaProducts';
-import { PURCHASE_CONFIRM_LABELS, PURCHASE_DOC_TYPE_LABELS, PURCHASE_EXEC_LABELS } from '../../types';
+import { PURCHASE_CONFIRM_LABELS, PURCHASE_EXEC_LABELS, PURCHASE_BUSINESS_TYPE_LABELS, purchaseBusinessTypeOf } from '../../types';
 
 const money = (n: number) => `¥${Math.round(n).toLocaleString()}`;
 
@@ -16,8 +17,8 @@ const pill = (text: string, bg: string, color: string) => (
   <span style={{ padding: '2px 8px', borderRadius: 'var(--radius-full)', fontSize: 'var(--text-xs)', fontWeight: 500, background: bg, color, whiteSpace: 'nowrap' }}>{text}</span>
 );
 
-/** 自营工作台 · 采购：以销定采采购单跟踪 + 发起备货采购 */
-export default function SelfopPurchase() {
+/** 自营履约 · 自营采购：以销定采采购单跟踪 + 发起备货采购（已并入管理后台采购菜单） */
+export default function SelfopPurchase({ embedded = false }: { embedded?: boolean }) {
   const orders = useOrderFlowStore((s) => s.orders);
   const docs = usePurchaseStore((s) => s.docs);
   const warehouses = useInventoryStore((s) => s.warehouses);
@@ -44,20 +45,23 @@ export default function SelfopPurchase() {
         spec: teaProducts.find((p) => p.id === productId)?.spec, qty: Number(qty),
         destination, warehouseId: wh?.id, warehouseName: wh?.name,
       }],
-      remark: '自营工作台发起备货采购',
+      remark: '自营履约发起备货采购',
     });
     setApplyOpen(false); setNotice('');
   };
 
   return (
-    <div className="pk-page">
-      <PageHead
-        eyebrow="采购"
-        title="以销定采采购单"
-        desc={<>自营供应方案提交后生成的以销定采采购单（共 {poList.length} 张）：供货方确认 → 登记发货 → 入仓 / 直发；到货后回订单「出库发货」。也可以主动发起备货采购。</>}
-        actions={<Button onClick={() => { setApplyOpen(true); setNotice(''); setWhId(warehouses.find((w) => w.category !== 'partner')?.id ?? ''); }}>发起备货采购</Button>}
-      />
-
+    <div className={embedded ? '' : 'pk-page'}>
+      {embedded ? (
+        <ContentHeader title="自营采购" breadcrumbs={['采购', '采购管理', '自营采购']} />
+      ) : (
+        <PageHead
+          eyebrow="采购"
+          title="以销定采采购单"
+          desc={<>自营供应方案提交后生成的以销定采采购单（共 {poList.length} 张）：供货方确认 → 登记发货 → 入仓 / 直发；到货后回订单「出库发货」。也可以主动发起备货采购。</>}
+          actions={<Button onClick={() => { setApplyOpen(true); setNotice(''); setWhId(warehouses.find((w) => w.category !== 'partner')?.id ?? ''); }}>发起备货采购</Button>}
+        />
+      )}
       <div className="pk-panel" style={{ padding: 0 }}>
         <Table
           headers={['采购单号', '关联销售订单', '供货方', '类型', '商品(已发/量)', '采购金额', '确认', '执行', '发货单', '操作']}
@@ -67,7 +71,7 @@ export default function SelfopPurchase() {
               <span key="c" className="cell-mono-emph">{d.code}</span>,
               <span key="so" className="mono" style={{ fontSize: 'var(--text-sm)' }}>{d.childOrderCode}</span>,
               <span key="s" className="cell-emph">{d.supplierName}</span>,
-              <span key="t" style={{ fontSize: 'var(--text-sm)' }}>{PURCHASE_DOC_TYPE_LABELS[d.type]}</span>,
+              <span key="t" style={{ fontSize: 'var(--text-sm)' }}>{PURCHASE_BUSINESS_TYPE_LABELS[purchaseBusinessTypeOf(d)]}</span>,
               <span key="i" style={{ fontSize: 'var(--text-sm)', whiteSpace: 'nowrap' }}>
                 {d.items[0]?.productName}{d.items.length > 1 ? ` 等${d.items.length}种` : ''}
                 <span className="mono">（{d.items.reduce((s, it) => s + it.shippedQty, 0)}/{d.items.reduce((s, it) => s + it.quantity, 0)}）</span>

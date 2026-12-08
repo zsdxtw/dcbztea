@@ -3,6 +3,7 @@ import { useLocation, useNavigate } from 'react-router-dom';
 import { useAppStore } from '../../stores/appStore';
 import { useInventoryStore } from '../../stores/inventoryStore';
 import { MODULE_CONFIGS, moduleMenuPath, resolveMenuByPath } from '../../data/modules';
+import { ROLE_MENU_KEYS } from '../../data/adminRoles';
 import clsx from 'clsx';
 import type { MenuItem } from '../../types';
 
@@ -32,7 +33,20 @@ export default function Sidebar() {
   const toggleSidebar = useAppStore((s) => s.toggleSidebar);
 
   const config = MODULE_CONFIGS[currentModule];
-  const menus = config?.menus ?? [];
+  const adminRole = useAppStore((s) => s.adminRole);
+  const allowedMenuKeys = ROLE_MENU_KEYS[adminRole];
+  /** 按角色过滤菜单：配置了白名单的角色只显示白名单菜单 */
+  const menus = useMemo<MenuItem[]>(() => {
+    const raw = config?.menus ?? [];
+    if (!allowedMenuKeys) return raw;
+    return raw
+      .map((menu) => {
+        if (allowedMenuKeys.includes(menu.key)) return menu;
+        const children = menu.children?.filter((child) => allowedMenuKeys.includes(child.key));
+        return children && children.length > 0 ? { ...menu, children } : null;
+      })
+      .filter((menu): menu is MenuItem => !!menu);
+  }, [config, allowedMenuKeys]);
 
   /* 库存预警数量：低于安全库存的商品数，显示在「库存管理 → 库存预警」菜单后 */
   const batches = useInventoryStore((s) => s.batches);

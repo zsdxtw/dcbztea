@@ -55,7 +55,7 @@ export default function InventorySalesOutbound() {
       <ContentHeader title="销售出库" breadcrumbs={['仓储', '出入库作业', '销售出库']} />
       <div className="content-body">
         <div style={{ marginBottom: 'var(--space-4)', fontSize: 'var(--text-sm)', color: 'var(--color-neutral-500)', padding: 'var(--space-3) var(--space-4)', background: 'var(--color-module-current-lightest)', borderRadius: 'var(--radius-md)', lineHeight: 1.7 }}>
-          出库是一个<strong>共用作业</strong>：仓管在这里操作，自营运营在「自营工作台 → 订单详情 → 出库发货」操作，两边是同一份数据。
+          出库是一个<strong>共用作业</strong>：仓管在这里操作，自营运营在「销售 → 自营履约 → 自营订单 → 出库发货」操作，两边是同一份数据。
           自有仓按<strong>先进先出</strong>给批次建议；合作仓的寄售库存由合作商发货，或在这里代登记。确认出库同时生成<strong>销售发货单</strong>（<span className="mono">…FH…</span>）。
         </div>
         <div style={{ display: 'flex', gap: 'var(--space-2)', marginBottom: 'var(--space-3)', flexWrap: 'wrap' }}>

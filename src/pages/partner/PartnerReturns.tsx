@@ -213,7 +213,7 @@ export default function PartnerReturns({ embedded = false, variant = 'partner' }
     <div className="pk-page" style={embedded ? { padding: 0 } : undefined}>
       {!embedded && (
         <PageHead
-          eyebrow={isSelf ? '自营工作台 · 退货' : '合作商工作台 · 退货'}
+          eyebrow={isSelf ? '自营履约 · 退货' : '合作商工作台 · 退货'}
           title="退货管理"
           desc="处理管理后台推送的退货单：受理 → 联系客户寄回并登记物流 → 确认收货质检 → 完成退款 / 换货补发。"
         />

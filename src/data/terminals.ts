@@ -65,10 +65,9 @@ export const TERMINALS: Record<TerminalKey, TerminalDef> = {
   },
 };
 
-/** 顶栏终端切换按钮顺序（管理后台视角，不含自身） */
+/** 顶栏终端切换按钮顺序（管理后台视角，不含自身；自营工作台已并入管理后台） */
 export const TERMINAL_SWITCH_LIST: TerminalDef[] = [
   TERMINALS.partner,
-  TERMINALS.selfop,
   TERMINALS.customer,
 ];
 

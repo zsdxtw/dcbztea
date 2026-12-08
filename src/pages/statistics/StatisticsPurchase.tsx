@@ -9,15 +9,15 @@ import Button from '../../components/common/Button';
 import Table from '../../components/common/Table';
 import { usePurchaseStore } from '../../stores/purchaseStore';
 import { teaProducts } from '../../data/teaProducts';
-import { PURCHASE_DOC_TYPE_LABELS } from '../../types';
+import { PURCHASE_BUSINESS_TYPE_LABELS, purchaseBusinessTypeOf } from '../../types';
 
 const COLORS = ['#01795D', '#0F64B5', '#CB405D', '#eb5c20', '#9D73BD', '#5F4027', '#FD7E99'];
 
 export default function StatisticsPurchase() {
   const docs = usePurchaseStore((s) => s.docs).filter((d) => d.confirmStatus !== 'cancelled' && d.confirmStatus !== 'rejected');
-  const typeRows = (['stock', 'sales', 'transfer'] as const).map((t) => ({
-    name: PURCHASE_DOC_TYPE_LABELS[t],
-    value: docs.filter((d) => d.type === t).reduce((s, d) => s + d.amount, 0),
+  const typeRows = (['inbound', 'direct', 'transfer'] as const).map((t) => ({
+    name: PURCHASE_BUSINESS_TYPE_LABELS[t],
+    value: docs.filter((d) => purchaseBusinessTypeOf(d) === t).reduce((s, d) => s + d.amount, 0),
   }));
   const categoryMap = new Map<string, number>();
   for (const d of docs) {
