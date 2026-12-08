@@ -33,6 +33,7 @@ import SalesOrderProcessing from './pages/sales/SalesOrderProcessing';
 import SalesFulfillment from './pages/sales/SalesFulfillment';
 import SalesSettlement from './pages/sales/SalesSettlement';
 import SalesPricing from './pages/sales/SalesPricing';
+import SalesDeductions from './pages/sales/SalesDeductions';
 import SalesReconciliation from './pages/sales/SalesReconciliation';
 import PurchaseOrderSettlement from './pages/purchase/PurchaseOrderSettlement';
 import PurchaseReconciliation from './pages/purchase/PurchaseReconciliation';
@@ -201,6 +202,7 @@ export const router = createBrowserRouter([
       { path: 'sales/sales-orders/:rootCode', element: <SalesOrderDetail /> },
       { path: 'sales/sales-reports', element: <Navigate to="/cooperation/cooperation-reports" replace /> },
       { path: 'sales/sales-pricing', element: <SalesPricing /> },
+      { path: 'sales/sales-deductions', element: <SalesDeductions /> },
       { path: 'sales/sales-customers', element: <SalesCustomers /> },
       { path: 'sales/sales-customer-accounts', element: <Navigate to="/sales/sales-customers" replace /> },
       { path: 'sales/sales-platforms', element: <Navigate to="/sales/sales-customers" replace /> },

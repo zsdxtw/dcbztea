@@ -58,7 +58,7 @@ export default function SelfopPurchase({ embedded = false }: { embedded?: boolea
         <PageHead
           eyebrow="采购"
           title="以销定采采购单"
-          desc={<>自营供应方案提交后生成的以销定采采购单（共 {poList.length} 张）：供货方确认 → 登记发货 → 入仓 / 直发；到货后回订单「出库发货」。也可以主动发起备货采购。</>}
+          desc={<>自营供应方案提交后生成的以销定采采购单（共 {poList.length} 张，供货方仅限品牌商 / 供应商）：供货方确认 → 登记发货 → 入仓 / 直发；到货后回订单「出库发货」。也可以主动发起备货采购。</>}
           actions={<Button onClick={() => { setApplyOpen(true); setNotice(''); setWhId(warehouses.find((w) => w.category !== 'partner')?.id ?? ''); }}>发起备货采购</Button>}
         />
       )}

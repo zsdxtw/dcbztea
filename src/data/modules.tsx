@@ -319,6 +319,7 @@ export const MODULE_CONFIGS: Record<ModuleKey, ModuleConfig> = {
       ] },
       { key: 'customer-manage', label: '客户管理', icon: <CustomersIcon />, children: [
         { key: 'sales-customers', label: '客户列表', icon: <CustomersIcon /> },
+        { key: 'sales-deductions', label: '扣点设置', icon: <QuotationIcon /> },
         { key: 'sales-pricing', label: '报品报（调）价', icon: <QuotationIcon /> },
       ] },
       { key: 'sales-settlement-confirm', label: '销售结算', icon: <ReconciliationIcon /> },

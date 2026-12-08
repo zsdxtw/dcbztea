@@ -111,7 +111,7 @@ export default function CompareManage({ embedded = false }: { embedded?: boolean
     return pill(c.bg, c.color, statusTextOf(o));
   };
 
-  /** 中单合作商：已定标履约单取履约主体；缺省回退按商品定标结果去重 */
+  /** 中单服务商：已定标履约单取履约主体；缺省回退按商品定标结果去重 */
   const winnerTextOf = (o: ExternalOrder): string => {
     if (!o.compare?.scored) return '—';
     if (o.partnerName) return o.partnerName;
@@ -152,7 +152,7 @@ export default function CompareManage({ embedded = false }: { embedded?: boolean
         <div style={{ display: 'flex', alignItems: 'center', gap: 'var(--space-2)', marginBottom: 'var(--space-4)', flexWrap: 'wrap' }}>
           <input
             className="filter-input"
-            placeholder="搜索履约单号/销售单号、客户、报名或中单合作商..."
+            placeholder="搜索履约单号/销售单号、客户、报名或中单服务商..."
             value={keyword}
             onChange={(e) => setKeyword(e.target.value)}
             style={{ width: 320 }}
@@ -177,7 +177,7 @@ export default function CompareManage({ embedded = false }: { embedded?: boolean
 
         <Card style={{ padding: 0 }}>
           <Table
-            headers={['销售履约单号', '销售单号', '客户', '订单金额', '底价', '报名合作商', '中单合作商', '比单状态', '报名截止', '操作']}
+            headers={['销售履约单号', '销售单号', '客户', '订单金额', '底价', '报名服务商', '中单服务商', '比单状态', '报名截止', '操作']}
             rows={filtered.map((o) => {
               const cmp = o.compare!;
               const floor = compareFloorAmount(o.totalAmount, cmp.floorRule);
@@ -267,7 +267,7 @@ export default function CompareManage({ embedded = false }: { embedded?: boolean
                     ? [current.compare.region.province, current.compare.region.city, current.compare.region.district].filter(Boolean).join(' ')
                     : '不限地区'}
                 </InfoItem>
-                <InfoItem label="中单合作商" emph>{winnerTextOf(current)}</InfoItem>
+                <InfoItem label="中单服务商" emph>{winnerTextOf(current)}</InfoItem>
               </InfoGrid>
               <div style={{ fontSize: 'var(--text-sm)', color: 'var(--color-neutral-500)' }}>
                 综合得分 = (报价分 × {wq} + 积分分 × {ws}) ÷ {wq + ws}（报价越低得分越高；积分取台账总分）
@@ -278,7 +278,7 @@ export default function CompareManage({ embedded = false }: { embedded?: boolean
               <table className="detail-inline-table">
                 <thead>
                   <tr>
-                    <th>报名合作商</th>
+                    <th>报名服务商</th>
                     <th>报名商品</th>
                     <th>报名报价</th>
                     <th>采购价</th>
@@ -303,7 +303,7 @@ export default function CompareManage({ embedded = false }: { embedded?: boolean
                     const salesAmount = current.items
                       .filter((it) => quoteItems.includes(it.productName))
                       .reduce((sum, it) => sum + it.price * it.quantity, 0);
-                    const purchaseAmount = Math.round(q.amount * (1 - dachaRateOf(current) / 100));
+                    const purchaseAmount = Math.round(q.amount * (1 - dachaRateOf(current, q.supplierId) / 100));
                     const profit = salesAmount - purchaseAmount;
                     const overpriced = purchaseAmount >= salesAmount;
                     return (
@@ -331,15 +331,15 @@ export default function CompareManage({ embedded = false }: { embedded?: boolean
                     );
                   })}
                   {current.compare.quotes.length === 0 && (
-                    <tr><td colSpan={10} style={{ color: 'var(--color-neutral-400)', textAlign: 'center', padding: 'var(--space-3)' }}>暂无合作商报名</td></tr>
+                    <tr><td colSpan={10} style={{ color: 'var(--color-neutral-400)', textAlign: 'center', padding: 'var(--space-3)' }}>暂无服务商报名</td></tr>
                   )}
                 </tbody>
               </table>
               {current.compare.scored && current.compare.itemAwards && Object.keys(current.compare.itemAwards).length > 0 && (
                 <div style={{ marginTop: 'var(--space-3)' }}>
-                  <div style={{ fontSize: 'var(--text-sm)', fontWeight: 'var(--font-medium)', marginBottom: 'var(--space-2)' }}>按商品定标结果（中单合作商）</div>
+                  <div style={{ fontSize: 'var(--text-sm)', fontWeight: 'var(--font-medium)', marginBottom: 'var(--space-2)' }}>按商品定标结果（中单服务商）</div>
                   <table className="detail-inline-table">
-                    <thead><tr><th>商品</th><th>中单合作商</th></tr></thead>
+                    <thead><tr><th>商品</th><th>中单服务商</th></tr></thead>
                     <tbody>
                       {Object.entries(current.compare.itemAwards).map(([item, partner]) => (
                         <tr key={item}>

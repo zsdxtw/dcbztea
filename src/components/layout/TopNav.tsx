@@ -5,7 +5,6 @@ import { TOPNAV_TABS, MODULE_HOME_PATH } from '../../data/modules';
 import { ModuleKey } from '../../types';
 import BrandLogo from '../common/BrandLogo';
 import { TERMINAL_SWITCH_LIST } from '../../data/terminals';
-import { ADMIN_ROLE_OPTIONS, ROLE_HOME, ROLE_MODULES, type AdminRole } from '../../data/adminRoles';
 
 /** 终端切换按钮图标（与合作商/自营/客户三端一一对应） */
 const TERMINAL_ICONS: Record<string, React.ReactNode> = {
@@ -45,10 +44,8 @@ export default function TopNav() {
   const navigate = useNavigate();
   const currentModule = useAppStore((s) => s.currentModule);
   const switchModule = useAppStore((s) => s.switchModule);
-  const adminRole = useAppStore((s) => s.adminRole);
-  const setAdminRole = useAppStore((s) => s.setAdminRole);
-  /** 当前角色可见的一级菜单 */
-  const navTabs = TOPNAV_TABS.filter((tab) => ROLE_MODULES[adminRole].includes(tab.key));
+  /** 全部一级菜单 */
+  const navTabs = TOPNAV_TABS;
   const tabsRef = useRef<HTMLElement>(null);
   const measureRef = useRef<HTMLDivElement>(null);
   const terminalRef = useRef<HTMLDivElement>(null);
@@ -113,7 +110,7 @@ export default function TopNav() {
     const ro = new ResizeObserver(measure);
     ro.observe(nav);
     return () => ro.disconnect();
-  }, [adminRole]);
+  }, [navTabs.length]);
 
   /** 点击外部 / Esc 关闭下拉 */
   useEffect(() => {
@@ -228,20 +225,6 @@ export default function TopNav() {
           </svg>
           <span className="notification-dot"></span>
         </button>
-        {/* 内部角色切换（演示版权限）：控制可见模块、菜单与页面访问 */}
-        <select
-          className="filter-select"
-          title="当前角色"
-          value={adminRole}
-          onChange={(e) => {
-            const next = e.target.value as AdminRole;
-            setAdminRole(next);
-            navigate(ROLE_HOME[next]);
-          }}
-          style={{ height: 30, fontSize: 12, width: 104, marginRight: 4 }}
-        >
-          {ADMIN_ROLE_OPTIONS.map((r) => <option key={r.key} value={r.key}>{r.label}</option>)}
-        </select>
         {/* 终端入口：合作商工作台 / 客户采买平台（自营工作台已并入管理后台） */}
         <div className="topnav-terminal-wrap" ref={terminalRef}>
           <button

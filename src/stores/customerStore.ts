@@ -49,7 +49,7 @@ interface CustomerState {
   addPlatform: (input: PlatformItem) => void;
   /** 更新平台档案 */
   updatePlatform: (id: string, patch: Partial<PlatformItem>) => void;
-  /** 批量删除平台（级联：清理全部客户档案的 platformIds / platformCommissionRates 引用） */
+  /** 批量删除平台（级联：清理全部客户档案的 platformDeductions 引用） */
   removePlatforms: (ids: string[]) => void;
 
   /* ── 操作记录 ── */
@@ -202,7 +202,7 @@ export const useCustomerStore = create<CustomerState>((set, get) => ({
     const customerCode = generateCustomerCode('direct', target.shortName || target.name, seq);
     set((s) => ({
       customers: s.customers.map((c) => (c.id === id ? {
-        ...c, type: 'direct' as const, viaPlatform: false, customerCode,
+        ...c, type: 'direct' as const, customerCode,
         orderContacts: [{ id: `oc-${c.id}-1`, name: c.contactPerson, phone: c.contactPhone, address: c.contactAddress, remark: '由个人客户转换生成' }],
       } : c)),
       opRecords: [{ id: `op_${Date.now()}`, customerCode, time: nowTime(), action: '转直营', detail: `${target.name} 由个人客户转为直营客户（${customerCode}）`, operator: '管理员' }, ...s.opRecords],
@@ -237,10 +237,11 @@ export const useCustomerStore = create<CustomerState>((set, get) => ({
   removePlatforms: (ids) => set((s) => ({
     platforms: s.platforms.filter((p) => !ids.includes(p.id)),
     customers: s.customers.map((c) => {
-      if (!c.platformIds?.some((pid) => ids.includes(pid))) return c;
-      const rates = { ...(c.platformCommissionRates ?? {}) };
-      ids.forEach((pid) => delete rates[pid]);
-      return { ...c, platformIds: c.platformIds.filter((pid) => !ids.includes(pid)), platformCommissionRates: Object.keys(rates).length ? rates : undefined };
+      const settings = c.platformDeductions;
+      if (!settings || !ids.some((pid) => settings[pid])) return c;
+      const next = { ...settings };
+      ids.forEach((pid) => delete next[pid]);
+      return { ...c, platformDeductions: Object.keys(next).length ? next : undefined };
     }),
   })),
 
@@ -422,30 +423,36 @@ export const useCustomerStore = create<CustomerState>((set, get) => ({
     })),
 }));
 
-/* ── 客户扣点 / 平台扣点辅助（从 data/customers 迁入，读 store 最新值） ── */
+/* ── 扣点辅助（客户档案 / 平台客户主数据统一读取） ── */
 
-/** 平台扣点%（客户档案现值：按客户名 + 平台 ID 查 platformCommissionRates，如 "8%" → 8；未配置为 0） */
-export function customerPlatformRate(customerName: string, platformId?: string): number {
-  if (!platformId) return 0;
-  const raw = useCustomerStore.getState().customers.find((c) => c.name === customerName)?.platformCommissionRates?.[platformId];
-  const n = raw ? parseFloat(raw) : NaN;
-  return Number.isFinite(n) ? n : 0;
+/** 可承载扣点配置的实体（客户档案或平台客户主数据） */
+export interface DeductionHolder {
+  platformDeductions?: Record<string, { enabled: boolean; rate?: number | null }>;
+  dachaRate?: number | null;
+  dachaRates?: Record<string, number>;
 }
 
-/** 订单平台扣点%（订单价格快照规则：platformRateSnapshot 下单快照优先；缺省回退客户档案现值——按编号优先、名称兜底；非经平台订单为 0） */
-export function orderPlatformRate(o: {
-  salesPath?: string;
-  platformCustomerId?: string;
-  customerCode?: string;
-  customerName?: string;
-  platformRateSnapshot?: number;
-}): number {
-  if (o.salesPath !== 'via_platform') return 0;
-  if (o.platformRateSnapshot !== undefined) return o.platformRateSnapshot;
-  const cust = customerByRef(o.customerCode, o.customerName);
-  const raw = cust?.platformCommissionRates?.[o.platformCustomerId ?? ''];
-  const n = raw ? parseFloat(raw) : NaN;
-  return Number.isFinite(n) ? n : 0;
+/** 某客户经某平台的扣点设置（含开关） */
+export function platformDeductionOf(customer: DeductionHolder | undefined, platformId?: string) {
+  if (!customer || !platformId) return undefined;
+  return customer.platformDeductions?.[platformId];
+}
+
+/** 平台扣点生效值：开关打开且扣点已设置才返回数值；否则 null（0 为有效值） */
+export function platformRateSettingOf(customer: DeductionHolder | undefined, platformId?: string): number | null {
+  const setting = platformDeductionOf(customer, platformId);
+  if (!setting?.enabled) return null;
+  return typeof setting.rate === 'number' ? setting.rate : null;
+}
+
+/** 淡茶扣点生效值：服务商覆盖 > 客户默认；均未设置返回 null（0 为有效值） */
+export function dachaRateSettingOfCustomer(customer: DeductionHolder | undefined, supplierId?: string): number | null {
+  if (!customer) return null;
+  if (supplierId) {
+    const override = customer.dachaRates?.[supplierId];
+    if (typeof override === 'number') return override;
+  }
+  return typeof customer.dachaRate === 'number' ? customer.dachaRate : null;
 }
 
 /** 按客户编号优先、名称兜底匹配客户档案（销售单自 2026-11-28 起携带 customerCode） */
@@ -458,8 +465,24 @@ export function customerByRef(customerCode?: string, customerName?: string): Cus
   return customers.find((c) => c.name === customerName);
 }
 
-/** 客户扣点%（按编号优先匹配档案 customerRate；未设置为 0。扣点模式采购价 = 销售实价 ×（1 − 客户扣点 − 平台扣点）） */
-export function customerRateOf(customerCode?: string, customerName?: string): number {
-  const rate = customerByRef(customerCode, customerName)?.customerRate;
-  return typeof rate === 'number' && Number.isFinite(rate) ? rate : 0;
+/** 订单平台扣点%（平台扣点快照优先；缺省回退客户档案现值；未启用/未配置为 0） */
+export function orderPlatformRate(o: {
+  salesPath?: string;
+  platformCustomerId?: string;
+  customerCode?: string;
+  customerName?: string;
+  platformRateSnapshot?: number;
+}): number {
+  if (o.salesPath !== 'via_platform') return 0;
+  if (o.platformRateSnapshot !== undefined) return o.platformRateSnapshot;
+  const cust = customerByRef(o.customerCode, o.customerName);
+  return platformRateSettingOf(cust, o.platformCustomerId) ?? 0;
+}
+
+/** 淡茶扣点%（按客户编号优先匹配档案；按服务商取覆盖值，未配置为 0。仅用于展示/计算，未配置校验请用 dachaRateSettingOfCustomer） */
+export function customerRateOf(customerCode?: string, customerName?: string, supplierId?: string): number {
+  const cust = customerByRef(customerCode, customerName);
+  if (cust) return dachaRateSettingOfCustomer(cust, supplierId) ?? 0;
+  const platform = useCustomerStore.getState().platforms.find((p) => p.name === customerName);
+  return dachaRateSettingOfCustomer(platform, supplierId) ?? 0;
 }

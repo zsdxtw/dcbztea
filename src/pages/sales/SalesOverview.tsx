@@ -170,10 +170,10 @@ export default function SalesOverview() {
       text: `${statusCount.comparing} 单转派比单中 · 已报名 ${compareQuotes} 家`, tag: '比单', color: EXTERNAL_STATUS_COLORS.comparing, to: '/sales/order-distribute',
     },
     (statusCount.self_pending ?? 0) > 0 && {
-      text: `${statusCount.self_pending} 单自营待安排（接单 / 退回在销售 → 自营履约）`, tag: '自营', color: EXTERNAL_STATUS_COLORS.self_pending, to: '/sales/selfop-orders',
+      text: `${statusCount.self_pending} 单自营待安排（提交供应方案 / 退回分发在销售 → 自营履约）`, tag: '自营', color: EXTERNAL_STATUS_COLORS.self_pending, to: '/sales/selfop-orders',
     },
     (statusCount.distribute_pending ?? 0) > 0 && {
-      text: `${statusCount.distribute_pending} 单转派待接单（等合作商终端接单）`, tag: '分发', color: EXTERNAL_STATUS_COLORS.distribute_pending, to: '/sales/order-distribute',
+      text: `${statusCount.distribute_pending} 单转派待接单（等服务商接单）`, tag: '分发', color: EXTERNAL_STATUS_COLORS.distribute_pending, to: '/sales/order-distribute',
     },
     waitReceipt > 0 && {
       text: `${waitReceipt} 张履约单已妥投待确认收货（管理后台确认收货）`, tag: '确收', color: FULFILLMENT_STAGE_COLORS.transit, to: '/sales/sales-fulfillment',

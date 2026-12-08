@@ -84,8 +84,8 @@ interface QuoteCustomerOption {
   name: string;
   /** 等级 / 类型副标 */
   sub: string;
-  /** 经平台列表（含扣点）；仅直营客户可能有 */
-  platforms: { id: string; name: string; rate: string }[];
+  /** 经平台列表（含扣点）；仅启用过的平台 */
+  platforms: { id: string; name: string; rate: number | null }[];
   /** 分子机构列表（仅直营客户可能有，支持按分子机构单独报品报价） */
   subOrgs?: { id: string; name: string }[];
 }
@@ -175,7 +175,7 @@ function QuoteConfigurator({ customers, allowPlatformQuotes, selectedId, onSelec
   const [page, setPage] = useState(1);
 
   /** 报价报编号弹窗(直接销售报价方式 + 客户侧商品编号 + 经平台销售) */
-  const [overrideDialog, setOverrideDialog] = useState<{ product: typeof products[0]; mode: 'none' | 'discount' | 'price'; value: string; directCode: string } | null>(null);
+  const [overrideDialog, setOverrideDialog] = useState<{ product: typeof products[0]; mode: 'none' | 'discount' | 'price'; value: string; directCode: string; tab: 'direct' | 'platform' } | null>(null);
 
   /** 设置库存弹窗（该客户×该商品的独立库存，不联动商品全局库存） */
   const [stockDialog, setStockDialog] = useState<{ product: TeaProduct; mode: 'add' | 'sub'; qty: string; err: string } | null>(null);
@@ -238,6 +238,8 @@ function QuoteConfigurator({ customers, allowPlatformQuotes, selectedId, onSelec
   };
   const saveOverride = () => {
     if (!overrideDialog) return;
+    // 经平台销售 TAB：平台报价与 SKU 为即时保存，点击保存仅关闭弹窗
+    if (overrideDialog.tab === 'platform') { setOverrideDialog(null); return; }
     const mode = overrideDialog.mode;
     const value = overrideDialog.value;
     const product = overrideDialog.product;
@@ -605,6 +607,7 @@ function QuoteConfigurator({ customers, allowPlatformQuotes, selectedId, onSelec
                                 mode: ov?.price !== undefined ? 'price' : ov?.discount !== undefined ? 'discount' : 'none',
                                 value: ov?.price !== undefined ? String(ov.price) : ov?.discount !== undefined ? String(ov.discount) : '',
                                 directCode: ov?.directCode ?? '',
+                                tab: 'direct',
                               });
                             }}
                           >
@@ -660,7 +663,7 @@ function QuoteConfigurator({ customers, allowPlatformQuotes, selectedId, onSelec
       {/* 单品报价设置弹窗(参照合作商终端:跟随品牌 / 单独折扣 / 单独报价) */}
       {overrideDialog && (
         <div className="category-dialog-overlay" onClick={() => setOverrideDialog(null)}>
-          <div className="category-dialog" onClick={(e) => e.stopPropagation()} style={{ width: allowPlatformQuotes && customer.platforms.length > 0 ? 720 : 480, maxWidth: '94vw' }}>
+          <div className="category-dialog" onClick={(e) => e.stopPropagation()} style={{ width: allowPlatformQuotes ? 720 : 480, maxWidth: '94vw' }}>
             <h3 style={{ fontSize: 'var(--text-lg)', fontWeight: 'var(--font-semibold)', marginBottom: 4 }}>报价报编号</h3>
             <div style={{ fontSize: 'var(--text-xs)', color: 'var(--color-text-tertiary)', marginBottom: 'var(--space-4)', lineHeight: 1.8 }}>
               {overrideDialog.product.name} · {overrideDialog.product.brand} · 市场价 {formatMoney(overrideDialog.product.marketPrice)}{cfg.brandDiscounts[overrideDialog.product.brand] !== undefined ? ` · 品牌折扣 ${cfg.brandDiscounts[overrideDialog.product.brand]}%` : ''}
@@ -675,6 +678,27 @@ function QuoteConfigurator({ customers, allowPlatformQuotes, selectedId, onSelec
               })()}
               {' · '}京东价 {overrideDialog.product.jdPrice ? formatMoney(overrideDialog.product.jdPrice) : '—'} · 天猫价 {overrideDialog.product.tmallPrice ? formatMoney(overrideDialog.product.tmallPrice) : '—'}
             </div>
+            {allowPlatformQuotes && (
+              <div style={{ display: 'flex', gap: 4, padding: 2, background: 'var(--color-neutral-100)', borderRadius: 'var(--radius-md)', marginBottom: 'var(--space-4)', width: 'fit-content' }}>
+                {([['direct', '直接销售'], ['platform', '经平台销售']] as const).map(([key, label]) => (
+                  <button
+                    key={key}
+                    type="button"
+                    onClick={() => setOverrideDialog((d) => (d ? { ...d, tab: key } : d))}
+                    style={{
+                      padding: '5px 16px', borderRadius: 'var(--radius-sm)', border: 'none', cursor: 'pointer',
+                      fontSize: 'var(--text-sm)', fontWeight: overrideDialog.tab === key ? 'var(--font-medium)' : 'normal',
+                      background: overrideDialog.tab === key ? 'var(--color-neutral-0)' : 'transparent',
+                      color: overrideDialog.tab === key ? PRIMARY : 'var(--color-neutral-500)',
+                      boxShadow: overrideDialog.tab === key ? 'var(--shadow-sm)' : 'none',
+                    }}
+                  >
+                    {label}
+                  </button>
+                ))}
+              </div>
+            )}
+            {overrideDialog.tab === 'direct' && (<>
             {(() => {
               const labels = ([
                 ['none', '跟随品牌折扣', '清除单品设置，按品牌统一折扣计算'],
@@ -701,14 +725,8 @@ function QuoteConfigurator({ customers, allowPlatformQuotes, selectedId, onSelec
                   )}
                 </label>
               ));
-              // 该客户有经平台销售的平台时，报价选项冠以「直接销售」标题与下方「经平台销售」区分；无平台时不展示
-              const hasPlatforms = allowPlatformQuotes && customer.platforms.length > 0;
-              return hasPlatforms ? (
-                <div style={{ marginBottom: 'var(--space-3)' }}>
-                  <div style={{ fontSize: 'var(--text-sm)', fontWeight: 'var(--font-semibold)', marginBottom: 6 }}>直接销售</div>
-                  {labels}
-                </div>
-              ) : labels;
+              // TAB 已区分直接销售 / 经平台销售，这里只展示直接销售的报价方式
+              return labels;
             })()}
 
             {/* 客户侧商品编号（直接销售：客户自采系统的商品编号，非必输）— 单独报价方框下方，字段名与输入框同行 */}
@@ -718,12 +736,21 @@ function QuoteConfigurator({ customers, allowPlatformQuotes, selectedId, onSelec
                 className="filter-input mono" style={{ flex: 1, height: 30, fontSize: 'var(--text-sm)' }}
                 placeholder="客户侧系统的商品编号（非必输）"
                 value={overrideDialog.directCode}
-                onChange={(e) => setOverrideDialog(d => d ? { ...d, directCode: e.target.value } : d)}
+                onChange={(e) => {
+                  setOverrideDialog(d => d ? { ...d, directCode: e.target.value } : d);
+                  setCustomerDirectCode(quoteOwnerId, overrideDialog.product.id, e.target.value);
+                }}
               />
             </div>
+            </>)}
 
             {/* 经平台销售:各平台单独报价与客户侧商品编号(SKU)(单独设置,不经公司计算) */}
-            {allowPlatformQuotes && customer.platforms.length > 0 && (
+            {overrideDialog.tab === 'platform' && customer.platforms.length === 0 && (
+              <div style={{ padding: 'var(--space-4)', fontSize: 'var(--text-sm)', color: 'var(--color-neutral-400)', textAlign: 'center', border: '1px dashed var(--color-neutral-200)', borderRadius: 'var(--radius-md)' }}>
+                该客户未启用任何平台。请先到「客户管理 → 扣点设置」开启平台并配置平台扣点。
+              </div>
+            )}
+            {overrideDialog.tab === 'platform' && customer.platforms.length > 0 && (
               <div style={{ borderTop: '1px solid var(--color-neutral-100)', paddingTop: 'var(--space-3)', marginBottom: 'var(--space-3)' }}>
                 <div style={{ fontSize: 'var(--text-sm)', fontWeight: 'var(--font-semibold)', marginBottom: 6 }}>经平台销售</div>
                 <div style={{ fontSize: 'var(--text-xs)', color: 'var(--color-neutral-400)', marginBottom: 8, lineHeight: 1.6 }}>
@@ -736,7 +763,7 @@ function QuoteConfigurator({ customers, allowPlatformQuotes, selectedId, onSelec
                       const pq = (cfg.products[overrideDialog.product.id]?.platformQuotes ?? []).find((x) => x.platformId === plat.id);
                       return (
                         <tr key={plat.id}>
-                          <td style={{ fontSize: 'var(--text-sm)' }}>{plat.name} <span style={{ color: '#E65100', fontSize: 'var(--text-xs)' }}>（扣 {plat.rate}）</span></td>
+                          <td style={{ fontSize: 'var(--text-sm)' }}>{plat.name} <span style={{ color: '#E65100', fontSize: 'var(--text-xs)' }}>（扣 {plat.rate != null ? `${plat.rate}%` : '未设置'}）</span></td>
                           <td>
                             <input
                               className="filter-input mono" type="text" inputMode="decimal" placeholder="未设置"
@@ -838,23 +865,39 @@ export default function SalesPricing() {
   const [selPlatform, setSelPlatform] = useState('p1');
   const customerQuotes = usePriceStore((s) => s.customerQuotes);
 
-  /** 直营客户（含经平台标记与扣点、分子机构列表） */
+  /** 直营客户（含启用平台与扣点、分子机构列表） */
   const directCustomers: QuoteCustomerOption[] = useMemo(() => customerItems.filter((c) => c.type === 'direct').map((c) => ({
     id: c.id, name: c.name, sub: `${c.level} · 直营客户`,
-    platforms: (c.platformIds ?? []).map((pid) => ({
-      id: pid,
-      name: platformItems.find((p) => p.id === pid)?.shortName ?? pid,
-      rate: c.platformCommissionRates?.[pid] ?? '0%',
-    })),
+    platforms: Object.entries(c.platformDeductions ?? {})
+      .filter(([, setting]) => setting.enabled)
+      .map(([pid, setting]) => ({
+        id: pid,
+        name: platformItems.find((p) => p.id === pid)?.shortName ?? pid,
+        rate: typeof setting.rate === 'number' ? setting.rate : null,
+      })),
     subOrgs: (c.subOrganizations ?? []).map((so) => ({ id: so.id, name: so.name })),
   })), [customerItems, platformItems]);
   /** 渠道客户 */
   const channelCustomers: QuoteCustomerOption[] = useMemo(() => customerItems.filter((c) => c.type === 'channel').map((c) => ({
-    id: c.id, name: c.name, sub: `${c.level} · 渠道客户`, platforms: [],
-  })), [customerItems]);
+    id: c.id, name: c.name, sub: `${c.level} · 渠道客户`,
+    platforms: Object.entries(c.platformDeductions ?? {})
+      .filter(([, setting]) => setting.enabled)
+      .map(([pid, setting]) => ({
+        id: pid,
+        name: platformItems.find((p) => p.id === pid)?.shortName ?? pid,
+        rate: typeof setting.rate === 'number' ? setting.rate : null,
+      })),
+  })), [customerItems, platformItems]);
   /** 平台客户（淡茶直接销售给平台客户） */
   const platformCustomers: QuoteCustomerOption[] = useMemo(() => platformItems.map((p) => ({
-    id: p.id, name: p.name, sub: '平台客户', platforms: [],
+    id: p.id, name: p.name, sub: '平台客户',
+    platforms: Object.entries(p.platformDeductions ?? {})
+      .filter(([, setting]) => setting.enabled)
+      .map(([pid, setting]) => ({
+        id: pid,
+        name: platformItems.find((x) => x.id === pid)?.shortName ?? pid,
+        rate: typeof setting.rate === 'number' ? setting.rate : null,
+      })),
   })), [platformItems]);
 
   const channelSel = channelCustomers.find((c) => c.id === selChannel)?.id ?? channelCustomers[0]?.id ?? '';
@@ -900,13 +943,13 @@ export default function SalesPricing() {
             <QuoteConfigurator customers={directCustomers} allowPlatformQuotes selectedId={directCustomers.find((c) => c.id === selDirect)?.id ?? directCustomers[0]?.id ?? ''} onSelect={setSelDirect} />
           )}
           {activeTab === 'channel' && channelCustomers.length > 0 && (
-            <QuoteConfigurator customers={channelCustomers} allowPlatformQuotes={false} selectedId={channelSel} onSelect={setSelChannel} />
+            <QuoteConfigurator customers={channelCustomers} allowPlatformQuotes selectedId={channelSel} onSelect={setSelChannel} />
           )}
           {activeTab === 'channel' && channelCustomers.length === 0 && (
             <div style={{ padding: 'var(--space-5)', textAlign: 'center', fontSize: 'var(--text-sm)', color: 'var(--color-neutral-400)' }}>暂无渠道客户</div>
           )}
           {activeTab === 'platform' && (
-            <QuoteConfigurator customers={platformCustomers} allowPlatformQuotes={false} selectedId={selPlatform} onSelect={setSelPlatform} />
+            <QuoteConfigurator customers={platformCustomers} allowPlatformQuotes selectedId={selPlatform} onSelect={setSelPlatform} />
           )}
         </Card>
       </div>

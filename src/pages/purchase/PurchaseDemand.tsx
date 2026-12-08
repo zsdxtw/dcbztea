@@ -143,7 +143,7 @@ export default function PurchaseDemand() {
     setNotice('');
   };
   const submitOrder = () => {
-    if (!ordering || !supplier) { setNotice('请选择供货方'); return; }
+    if (!ordering || !supplier) { setNotice('请选择供货方（仅品牌商 / 供应商）'); return; }
     const isSales = ordering.kind === 'sales';
     const actualOf = (productId: string, qty: number) => Number(actualQty[productId] ?? qty) || qty;
     const hasSurplus = isSales && ordering.items.some((it) => actualOf(it.productId, it.qty) > it.qty);

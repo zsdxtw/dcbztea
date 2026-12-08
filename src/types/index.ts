@@ -760,6 +760,12 @@ export interface PlatformItem {
   status: 'active' | 'inactive';
   /** 客户采买平台终端（开通后可登录采买平台选品下单） */
   terminal?: CustomerTerminal;
+  /** 平台扣点设置：键=平台ID；平台客户作为客户时经其他平台销售的开关与扣点 */
+  platformDeductions?: Record<string, PlatformDeductionSetting>;
+  /** 淡茶扣点默认值（%，0 为有效值） */
+  dachaRate?: number | null;
+  /** 按服务商覆盖的淡茶扣点（键=服务商ID） */
+  dachaRates?: Record<string, number>;
   remark?: string;
 }
 
@@ -869,6 +875,12 @@ export function matchPoolScope(
   return false;
 }
 
+/** 客户×平台扣点设置：enabled=是否启用经该平台销售；rate=平台扣点%（null/undefined=未设置，0 为有效值） */
+export interface PlatformDeductionSetting {
+  enabled: boolean;
+  rate?: number | null;
+}
+
 export interface CustomerItem {
   id: string;
   name: string;
@@ -877,8 +889,6 @@ export interface CustomerItem {
   /** 客户编号（直营KHZY/渠道KHQD-XXXXX） */
   customerCode?: string;
   type: CustomerType;
-  /** 是否经平台（仅 type='direct' 时有效）：true=经平台，false=无平台 */
-  viaPlatform?: boolean;
   region: string;
   /** 省份 */
   province?: string;
@@ -893,10 +903,8 @@ export interface CustomerItem {
   level: string;
   orders: number;
   totalAmount: number;
-  /** 直营客户关联的平台ID列表；渠道客户为空 */
-  platformIds: string[];
-  /** 平台扣点映射（仅"带平台方"的直营客户设置，键为平台ID，值为扣点如"8%"；扣点跟随平台，同一客户不同平台可有不同扣点） */
-  platformCommissionRates?: Record<string, string>;
+  /** 平台扣点设置：键=平台ID；enabled=该客户是否启用经该平台销售；rate=平台扣点%（null/undefined=未设置，0 为有效值） */
+  platformDeductions?: Record<string, PlatformDeductionSetting>;
   cooperationDate: string;
   status: 'active' | 'inactive';
   settlementMethod?: string;
@@ -905,8 +913,10 @@ export interface CustomerItem {
   /** 授信额度（元，参考用） */
   creditLimit?: number;
   taxNo?: string;
-  /** 客户扣点（百分比，针对该客户的扣点，与是否入合作池无关；客户列表-结算开票 TAB 维护；扣点模式采购价 = 销售实价 ×（1 − 客户扣点 − 平台扣点〔仅经平台销售〕）） */
-  customerRate?: number;
+  /** 淡茶扣点默认值（%，0 为有效值；null/undefined=未设置） */
+  dachaRate?: number | null;
+  /** 按服务商覆盖的淡茶扣点（键=服务商ID；未配置则回退 dachaRate） */
+  dachaRates?: Record<string, number>;
   /** 客户来源 */
   source?: string;
   /** 结算账户列表 */
@@ -1705,7 +1715,7 @@ export type DistributeMode = 'assign' | 'compare';
  *   ├ 自营：self_pending 自营待安排（可退回 pending，来源标注自营退回）
  *   ├ 比单：comparing 转派比单中 → 定标后 distribute_pending
  *   └ 分发：指定 / 报备（人工匹配后直接转出）→ distribute_pending 转派待接单
- * 报备匹配为纯人工动作：管理员手动选择报备记录确认后直接转出报备合作商，无中间待确认状态。
+ * 报备匹配为纯人工动作：管理员手动选择报备记录确认后直接转出报备服务商，无中间待确认状态。
  * 履约状态进入已接单及后续 → 本状态自动置 processed 分发已完成；cancelled 已取消贯穿（分发/履约状态均变为已取消）。
  */
 export type ExternalProcessStatus =
@@ -1891,9 +1901,10 @@ export interface ExternalOrder {
   /** 平台客户(经平台销售时的采购买方,即路径5的中间平台) */
   platformCustomerId?: string;
   platformCustomerName?: string;
-  /** 平台扣点快照%（下单时点客户在该平台的扣点；销平台报价/销平台实价 = 对应价 ×（1−快照/100）。
-   *  下单即固化，后续客户档案扣点调整不回写已创建订单（订单价格快照规则）；缺省回退客户档案现值——旧数据兜底 */
+  /** 平台扣点快照%（下单时点客户在该平台的扣点；销平台报价/销平台实价 = 对应价 ×（1−快照/100）。下单即固化，后续客户档案扣点调整不回写已创建订单（订单价格快照规则）；缺省回退客户档案现值——旧数据兜底 */
   platformRateSnapshot?: number;
+  /** 淡茶扣点快照%（转派定案时按承接服务商的生效扣点固化；后续调整不回写在途单据） */
+  dachaRateSnapshot?: number;
   /** 平台母销售单号 */
   externalOrderNo?: string;
   /** 关联客户档案 ID（下单/推送时按客户名匹配档案回填；手工输入未匹配档案客户时为空） */
@@ -2335,8 +2346,6 @@ export interface PurchaseDocItem {
   dachaRate?: number;
   /** 采购报价（取价时的报价快照） */
   quotePrice?: number;
-  /** 客户扣点快照（%） */
-  customerRate?: number;
   /** 平台扣点快照（%） */
   platformRate?: number;
   /** 累计到货 / 实收数量 */

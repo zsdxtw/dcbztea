@@ -178,7 +178,7 @@ interface DialogProps {
 /**
  * 报备匹配弹窗（纯人工）：
  * 订单进入系统不做自动匹配，由管理员在弹窗中人工查看报备列表并勾选报备记录，
- * 确认后整单直接转出至所选报备合作商，无中间待确认状态。
+ * 确认后整单直接转出至所选报备服务商，无中间待确认状态。
  */
 export default function ReportMatchDialog({ open, order, items, onClose, onConfirm, confirmLabel = '确认匹配并转出' }: DialogProps) {
   const reports = useReportStore((s) => s.reports);
@@ -201,7 +201,7 @@ export default function ReportMatchDialog({ open, order, items, onClose, onConfi
         </div>
         <div style={{ fontSize: 'var(--text-sm)', color: 'var(--color-neutral-500)', marginBottom: 'var(--space-3)', lineHeight: 1.7 }}>
           {order.customerName} · {order.customerRegion} · {money(order.totalAmount)} · 共 {items.length} 种商品。
-          报备匹配由人工处理：请查看报备列表并勾选命中的报备记录（「命中提示」仅作参考），确认后整单直接转出至所选报备合作商。
+          报备匹配由人工处理：请查看报备列表并勾选命中的报备记录（「命中提示」仅作参考），确认后整单直接转出至所选报备服务商。
         </div>
 
         <ReportMatchPicker order={order} items={items} checked={checked} onCheckedChange={setChecked} />

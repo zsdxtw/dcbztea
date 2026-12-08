@@ -4,7 +4,7 @@ import { PageHead, Pill } from './PartnerUI';
 import { getPartnerAuth } from './PartnerLayout';
 import { CUSTOMER_TYPE_LABELS } from '../../data/customers';
 import { getInitials } from '../../utils/pinyinInitials';
-import { useCustomerStore } from '../../stores/customerStore';
+import { useCustomerStore, dachaRateSettingOfCustomer } from '../../stores/customerStore';
 import { usePriceStore, effectiveCustomerQuote } from '../../stores/priceStore';
 import { useSupplierStore } from '../../stores/supplierStore';
 import type { TeaProduct } from '../../types';
@@ -241,8 +241,8 @@ export default function PartnerCustomers() {
                   地区：{poolScopeText(cfg)}
                 </div>
                 <div style={{ borderTop: '1px dashed var(--pk-line)', paddingTop: 5, display: 'flex', flexDirection: 'column', gap: 2, fontSize: 11, lineHeight: 1.5 }}>
-                  <span style={{ color: 'var(--pk-ink2)' }} title="客户扣点：扣点模式采购价 = 销售实价 ×（1 − 客户扣点 − 平台扣点〔仅经平台销售〕）">
-                    客户扣点：<strong style={{ color: '#01795D' }}>{c.customerRate !== undefined ? `${c.customerRate}%` : '未设置'}</strong>
+                  <span style={{ color: 'var(--pk-ink2)' }} title="淡茶扣点：扣点模式采购价 = 销售实价 ×（1 − 平台扣点 − 淡茶扣点）">
+                    淡茶扣点：<strong style={{ color: '#01795D' }}>{dachaRateSettingOfCustomer(c, partner?.id) !== null ? `${dachaRateSettingOfCustomer(c, partner?.id)}%` : '未设置'}</strong>
                   </span>
                   <span style={{ color: 'var(--pk-ink3)' }}>差价模式：视具体订单情况</span>
                 </div>

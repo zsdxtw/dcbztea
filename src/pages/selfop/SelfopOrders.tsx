@@ -53,7 +53,7 @@ export default function SelfopOrders() {
       <div className="content-body">
         <div style={{ marginBottom: 'var(--space-4)', fontSize: 'var(--text-sm)', color: 'var(--color-neutral-500)', padding: 'var(--space-3) var(--space-4)', background: 'var(--color-module-current-lightest)', borderRadius: 'var(--radius-md)', lineHeight: 1.7 }}>
           自营订单由履约单分发选择「自营」后进入本页：<strong>待安排</strong> 提交供应方案 → <strong>已接单</strong> 拆单 / 出库发货 → <strong>已发货</strong> 跟踪运输与妥投 → <strong>已确收</strong>。
-          库存发货与以销定采可组合；采购部分按「采购类型 + 供货方」生成采购申请，由采购员生成采购单并跟踪到货。
+          库存发货与以销定采可组合；采购部分按「采购类型 + 供货方」生成采购申请（供货方仅限品牌商 / 供应商，服务商只承接转派、不参与自营采购），由采购员生成采购单并跟踪到货。
         </div>
 
         {/* 状态阶段 Tab */}

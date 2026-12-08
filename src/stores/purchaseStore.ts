@@ -16,7 +16,7 @@ import type {
 } from '../types';
 import { externalOrderSeeds } from '../data/externalOrders';
 import { useSupplierStore } from './supplierStore';
-import { customerRateOf, orderPlatformRate } from './customerStore';
+import { orderPlatformRate } from './customerStore';
 import { useInventoryStore, genDailyCode, productNameOf, productSpecOf } from './inventoryStore';
 import type { SupplyPlanLine } from '../types';
 import { nextShipmentCode, soRootOf } from '../utils/orderCodes';
@@ -37,6 +37,12 @@ export function genPurchaseCode(docs: PurchaseDoc[]): string {
 const purchasePriceOf = (it: { productId: string; productName?: string }, supplierId: string): number =>
   resolveSupplierQuote(supplierId, it.productId, it.productName).price;
 
+/** 自营采购供货方：仅品牌商 / 供应商可向平台供货（服务商只承接转派，不参与自营采购） */
+const isSelfPurchaseSupplier = (supplierId: string): boolean => {
+  const s = useSupplierStore.getState().suppliers.find((x) => x.id === supplierId);
+  return !!s && (s.types.includes('brand') || s.types.includes('supplier'));
+};
+
 /**
  * 合作模式感知的采购口径单价：
  * - 扣点模式（服务商）：采购价 = 销售实价 ×（1 − 淡茶扣点）
@@ -45,7 +51,7 @@ const purchasePriceOf = (it: { productId: string; productName?: string }, suppli
 const coopAwarePriceOf = (child: ExternalOrder, it: { productId: string; productName?: string; price: number }, supplierId: string): number => {
   const supplier = useSupplierStore.getState().suppliers.find((s) => s.id === supplierId);
   const coopMode = child.coopMode ?? (supplier?.types.includes('service') ? 'service' : 'supplier');
-  if (coopMode === 'service') return commissionPriceOf(it.price, dachaRateOf(child));
+  if (coopMode === 'service') return commissionPriceOf(it.price, dachaRateOf(child, supplierId));
   return purchasePriceOf(it, supplierId);
 };
 
@@ -310,7 +316,7 @@ function buildDoc(
   const supplier = useSupplierStore.getState().suppliers.find((s) => s.id === supplierId);
   const serviceMode = (child.coopMode ?? (supplier?.types.includes('service') ? 'service' : 'supplier')) === 'service';
   const priceMode: PurchasePriceMode = opts?.priceMode ?? (serviceMode ? 'commission' : 'quote');
-  const rate = dachaRateOf(child);
+  const rate = dachaRateOf(child, supplierId);
   const items: PurchaseDocItem[] = child.items.map((it) => {
     const quote = resolveSupplierQuote(supplierId, it.productId, it.productName);
     const price = priceOf ? priceOf(it) : coopAwarePriceOf(child, it, supplierId);
@@ -318,7 +324,7 @@ function buildDoc(
       productId: it.productId, productName: it.productName, spec: it.spec,
       quantity: it.quantity, shippedQty: 0, price, quotePrice: quote.price,
       priceMode,
-      customerRate: customerRateOf(child.customerCode, child.customerName),
+      dachaRate: rate,
       platformRate: orderPlatformRate(child),
       ...(priceMode === 'commission' || priceMode === 'compare' ? { dachaRate: rate } : {}),
     };
@@ -721,6 +727,7 @@ export const usePurchaseStore = create<PurchaseState>()(persist((set, get) => {
 
     /* ── 采购单 ── */
     createDoc: (input) => {
+      if (!isSelfPurchaseSupplier(input.supplierId)) return { ok: false, msg: '采购供货方仅限品牌商 / 供应商（服务商只承接转派履约）' };
       if (input.items.length === 0) return { ok: false, msg: '请添加采购商品' };
       for (const it of input.items) {
         if (!(it.quantity > 0)) return { ok: false, msg: '采购数量必须大于 0' };

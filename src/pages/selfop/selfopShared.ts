@@ -5,7 +5,7 @@
 import { useOrderFlowStore } from '../../stores/orderFlowStore';
 import type { ExternalOrder } from '../../types';
 
-/** 自营待接单分发状态（已接单及后续的分发状态均为「分发已完成」，自营订单以 path=self 识别） */
+/** 自营待安排分发状态（已安排及后续的分发状态均为「分发已完成」，自营订单以 path=self 识别） */
 export const SELF_STATUSES = ['self_pending'];
 
 /** 是否自营订单（分发转自营后的全链路） */

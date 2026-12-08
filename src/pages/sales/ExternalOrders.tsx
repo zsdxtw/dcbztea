@@ -221,8 +221,8 @@ export default function ExternalOrders() {
           <div style={{ marginBottom: 'var(--space-3)', padding: '10px 14px', borderRadius: 'var(--radius-md)', fontSize: 'var(--text-sm)', background: '#E8F5E9', color: '#01795D' }}>{recallMsg}</div>
         )}
         <div style={{ marginBottom: 'var(--space-4)', fontSize: 'var(--text-sm)', color: 'var(--color-neutral-500)', padding: 'var(--space-3) var(--space-4)', background: 'var(--color-module-current-lightest)', borderRadius: 'var(--radius-md)', lineHeight: 1.7 }}>
-          履约单分发决定<strong>销售订单由谁来供货发货</strong>（自营仓发货 / 合作商采购直发），均<strong>逐个展示子单</strong>（母单聚合总览请前往「销售单管理 → 销售订单」）。两个来源渠道：<strong>手工录入</strong>与<strong>直连推送</strong>，订单进入系统不做自动报备匹配，均由管理员人工处理。
-          报备匹配由<strong>人工处理</strong>：点击「分发」后在弹窗中选择「转派-报备」，人工勾选命中的报备记录（订单 / 商品 / 地区），确认后整单直接转出报备合作商；其余分发方向为自营（淡茶半盏）/ 转派-指定 / 转派-比单，比单可限定合作商地区。
+          履约单分发决定<strong>销售订单由谁来供货发货</strong>（自营：库存发货 + 品牌商 / 供应商采购入库或直发；转派：仅服务商履约），均<strong>逐个展示子单</strong>（母单聚合总览请前往「销售单管理 → 销售订单」）。两个来源渠道：<strong>手工录入</strong>与<strong>直连推送</strong>，订单进入系统不做自动报备匹配，均由管理员人工处理。
+          报备匹配由<strong>人工处理</strong>：点击「分发」后在弹窗中选择「转派-报备」，人工勾选命中的报备记录（订单 / 商品 / 地区），确认后整单直接转出报备服务商；其余分发方向为自营（淡茶半盏）/ 转派-指定 / 转派-比单，<strong>转派三个方向均仅服务商承接</strong>，比单可限定服务商地区。
           履约状态进入已接单及后续后分发状态自动变为<strong>分发已完成</strong>；全部包裹妥投后由管理后台「确认收货」→ 履约已确收；自营待安排 / 转派待接单的履约单可「取回」回到待分发重新选择路径。
           尚未送去分发的销售单在「销售单管理 → 销售单处理」中，送去分发生成履约单后才会出现在本页。
         </div>
@@ -566,9 +566,9 @@ export default function ExternalOrders() {
                   </span>
                 </div>
                 <table className="detail-inline-table" style={{ marginBottom: 'var(--space-2)' }}>
-                  <thead><tr><th>报名合作商</th><th>报名报价</th><th>采购价</th><th>淡茶利润</th><th>报价分预览</th><th>积分</th><th>报名商品</th><th>报名时间</th><th>操作</th></tr></thead>
+                  <thead><tr><th>报名服务商</th><th>报名报价</th><th>采购价</th><th>淡茶利润</th><th>报价分预览</th><th>积分</th><th>报名商品</th><th>报名时间</th><th>操作</th></tr></thead>
                   <tbody>
-                    {cmp.quotes.length === 0 && <tr><td colSpan={9} style={{ color: 'var(--color-neutral-400)', textAlign: 'center', padding: 'var(--space-2)' }}>暂无合作商报名</td></tr>}
+                    {cmp.quotes.length === 0 && <tr><td colSpan={9} style={{ color: 'var(--color-neutral-400)', textAlign: 'center', padding: 'var(--space-2)' }}>暂无服务商报名</td></tr>}
                     {cmp.quotes.map((q) => {
                       const sc = scoreOf(q.supplierId, q.supplierName);
                       const quoteScore = q.amount > 0 && minQuote > 0 ? Math.round((minQuote / q.amount) * 100) : 0;
@@ -577,7 +577,7 @@ export default function ExternalOrders() {
                       const salesAmount = enrollOrder.items
                         .filter((it) => quoteItems.includes(it.productName))
                         .reduce((sum, it) => sum + it.price * it.quantity, 0);
-                      const purchaseAmount = Math.round(q.amount * (1 - dachaRateOf(enrollOrder) / 100));
+                      const purchaseAmount = Math.round(q.amount * (1 - dachaRateOf(enrollOrder, q.supplierId) / 100));
                       const profit = salesAmount - purchaseAmount;
                       const overpriced = purchaseAmount >= salesAmount;
                       return (
@@ -621,7 +621,7 @@ export default function ExternalOrders() {
       {awarding && (
         <div className="category-dialog-overlay" onClick={() => setAwarding(null)}>
           <div className="category-dialog" onClick={(e) => e.stopPropagation()} style={{ width: 500 }}>
-            <div style={{ fontSize: 'var(--text-lg)', fontWeight: 'var(--font-semibold)', marginBottom: 'var(--space-2)' }}>直接选定合作商</div>
+            <div style={{ fontSize: 'var(--text-lg)', fontWeight: 'var(--font-semibold)', marginBottom: 'var(--space-2)' }}>直接选定服务商</div>
             <div style={{ fontSize: 'var(--text-sm)', color: 'var(--color-neutral-500)', marginBottom: 'var(--space-3)', lineHeight: 1.7 }}>
               选定 <strong>{awarding.supplierName}</strong>，订单将跳过评分直接按比单报价定标（采购价 = 比单报价 ×（1 − 淡茶扣点）），进入转派待接单等待其接单。
             </div>

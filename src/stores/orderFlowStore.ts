@@ -4,7 +4,7 @@
  * 状态机（分发状态只表达分发过程，履约进度见 fulfillment.stage 履约状态）：
  * pending 待分发（手工录入 / 直连推送，订单分发弹窗选路径；支持按商品+数量拆单）
  *   ├ 自营：self_pending 自营待安排（履约状态一般为待接单）→ 接单后分发状态置 processed 分发已完成
- *   └ 分发：指定 / 报备匹配（纯人工选报备，可多选，确认后直接转出报备合作商）→ distribute_pending 转派待接单（履约状态一般为待接单）
+ *   └ 分发：指定 / 报备匹配（纯人工选报备，可多选，确认后直接转出报备服务商）→ distribute_pending 转派待接单（履约状态一般为待接单）
  *       比单 comparing 转派比单中（按商品报名、底价限制、可限地区）：截止后按商品维度积分排名定标；
  *            同一合作商多商品合并生成一个子订单，未报名商品合并子订单退回待分发+「比单未成」标签
  * 订单进入不自动匹配报备：所有订单先进销售单处理待人工处理，报备匹配均由管理员手动发起，无中间待确认状态。
@@ -26,7 +26,7 @@ import { useSupplierStore } from './supplierStore';
 import { usePriceStore } from './priceStore';
 import { useScoreStore, getScoreSummary } from './scoreStore';
 import { usePurchaseStore } from './purchaseStore';
-import { compareLinePriceOf, dachaRateOf, resolveSupplierQuote } from '../utils/purchasePricing';
+import { compareLinePriceOf, dachaRateOf, dachaRateSettingOf, resolveSupplierQuote } from '../utils/purchasePricing';
 import {
   genSalesOrderCode, genFulfillmentCode as genFulfillmentCodeUtil, nextShipmentCode, soRootOf,
 } from '../utils/orderCodes';
@@ -160,7 +160,7 @@ interface OrderFlowState {
   chooseSelfPath: (id: string) => void;
   /** 指定转派（仅服务商可承接；品牌商 / 供应商只参与自营采购） */
   assignPartner: (id: string, supplierId: string, supplierName: string, coopMode?: PartnerCoopMode, purchasePrices?: Record<string, number>) => { ok: boolean; msg: string };
-  /** 人工匹配报备（订单分发弹窗·报备匹配，可多选），确认后直接转出报备合作商 */
+  /** 人工匹配报备（订单分发弹窗·报备匹配，可多选），确认后直接转出报备服务商 */
   matchReportManual: (id: string, reportCodes: string[]) => { ok: boolean; msg: string };
   /** 分发-待处理订单按商品+数量拆单：拆出履约单（母销售单编号+FO01/02…），母子在列表独立展示 */
   splitOrder: (id: string, parts: { productName: string; quantity: number }[]) => { ok: boolean; msg: string };
@@ -270,6 +270,7 @@ export const useOrderFlowStore = create<OrderFlowState>((set, get) => {
       source === 'report' || source === 'compare' ? 'service' : opts?.coopMode;
     const manualPrices = opts?.purchasePrices && Object.keys(opts.purchasePrices).length > 0
       ? opts.purchasePrices : undefined;
+    const dachaRateSnapshot = cur ? dachaRateSettingOf(cur, supplierId) : null;
     patchOrder(id, {
       processStatus: 'distribute_pending',
       path: 'distribute',
@@ -278,6 +279,7 @@ export const useOrderFlowStore = create<OrderFlowState>((set, get) => {
       transferSource: source,
       transferTime: now(),
       partnerStatus: undefined,
+      ...(dachaRateSnapshot !== null ? { dachaRateSnapshot } : {}),
       ...(coopMode ? { coopMode } : {}),
       ...(manualPrices ? { purchasePrices: manualPrices } : {}),
       fulfillment: fulfil(cur, { stage: 'pending_accept', arriveTime: nowMin() }),
@@ -289,7 +291,7 @@ export const useOrderFlowStore = create<OrderFlowState>((set, get) => {
       if (source === 'compare' && winQuote) {
         // 比单：中单报价按行金额占比分摊为行单价，再乘（1 − 淡茶扣点）
         const orderTotal = Math.max(1, after.items.reduce((s, i) => s + i.price * i.quantity, 0));
-        const rate = dachaRateOf(after);
+        const rate = dachaRateOf(after, supplierId);
         usePurchaseStore.getState().createFromChild({
           child: after,
           source: 'distribute',
@@ -307,7 +309,7 @@ export const useOrderFlowStore = create<OrderFlowState>((set, get) => {
           priceOf: (it) => manualPrices[it.productId] ?? resolveSupplierQuote(supplierId, it.productId, it.productName).price,
         });
       } else {
-        // 指定 · 报备服务商扣点（createFromChild 内按 coopMode 计算）
+        // 指定 · 报备服务商淡茶扣点（createFromChild 内按 coopMode 计算）
         usePurchaseStore.getState().createFromChild({
           child: after,
           source: 'distribute',
@@ -334,6 +336,7 @@ export const useOrderFlowStore = create<OrderFlowState>((set, get) => {
     compare: undefined,
     dispatchState: undefined,
     partnerId: undefined, partnerName: undefined, transferSource: undefined, transferTime: undefined,
+    dachaRateSnapshot: undefined,
     partnerStatus: undefined, settleOnTime: undefined, invoiceStatus: undefined,
     selfPo: undefined, selfShipments: undefined,
     processStatus: 'pending', path: undefined, distributeMode: undefined,
@@ -441,6 +444,7 @@ export const useOrderFlowStore = create<OrderFlowState>((set, get) => {
           distributeMode: undefined,
           partnerId: undefined,
           partnerName: undefined,
+          dachaRateSnapshot: undefined,
           transferSource: undefined,
           transferTime: undefined,
           partnerStatus: undefined,
@@ -591,10 +595,15 @@ export const useOrderFlowStore = create<OrderFlowState>((set, get) => {
 
     assignPartner: (id, supplierId, supplierName, coopMode, purchasePrices) => {
       // 转派-指定仅服务商可承接（品牌商 / 供应商只用于自营采购入库、采购直发）
+      const order = get().orders.find((o) => o.id === id);
+      if (!order) return { ok: false, msg: '订单不存在' };
       const supplier = useSupplierStore.getState().suppliers.find((s) => s.id === supplierId);
       if (!supplier) return { ok: false, msg: '合作商不存在或已停用' };
       if (!supplier.types.includes('service')) return { ok: false, msg: '转派-指定仅支持服务商承接' };
       if (!coopMode) return { ok: false, msg: '请选择本单合作模式（扣点 / 差价）' };
+      if (dachaRateSettingOf(order, supplierId) === null) {
+        return { ok: false, msg: `该客户未配置服务商「${supplierName}」的淡茶扣点，请先到「销售 → 客户管理 → 扣点设置」配置` };
+      }
       // coopMode / 手工采购价必须在建采购单前写入，保证采购单取价方式正确
       transfer(id, supplierId, supplierName, 'assign', '运营指定转派', { coopMode, purchasePrices });
       patchOrder(id, { coopMode }, {
@@ -619,6 +628,12 @@ export const useOrderFlowStore = create<OrderFlowState>((set, get) => {
         return !!s?.types.includes('service');
       });
       if (serviceReports.length === 0) return { ok: false, msg: '报备仅服务商可承接，所选报备的合作商不是服务商' };
+      const isNoSupply = serviceReports[0].type === 'order' && serviceReports[0].orderKind === 'no_supply';
+      const firstSupplier = suppliers.find((s) => s.name === serviceReports[0].partnerName);
+      if (!firstSupplier) return { ok: false, msg: '报备合作商档案不存在' };
+      if (!isNoSupply && dachaRateSettingOf(order, firstSupplier.id) === null) {
+        return { ok: false, msg: `该客户未配置服务商「${firstSupplier.name}」的淡茶扣点，请先到「销售 → 客户管理 → 扣点设置」配置` };
+      }
       const matches = serviceReports.map((r) => ({
         reportCode: r.code,
         reportType: r.type,
@@ -756,6 +771,7 @@ export const useOrderFlowStore = create<OrderFlowState>((set, get) => {
         distributeMode: undefined,
         partnerId: undefined,
         partnerName: undefined,
+        dachaRateSnapshot: undefined,
         transferSource: undefined,
         transferTime: undefined,
         partnerStatus: undefined,
@@ -813,6 +829,7 @@ export const useOrderFlowStore = create<OrderFlowState>((set, get) => {
           path: undefined,
           partnerId: undefined,
           partnerName: undefined,
+          dachaRateSnapshot: undefined,
           transferSource: undefined,
           transferTime: undefined,
           partnerStatus: undefined,
@@ -859,6 +876,7 @@ export const useOrderFlowStore = create<OrderFlowState>((set, get) => {
         path: undefined,
         partnerId: undefined,
         partnerName: undefined,
+        dachaRateSnapshot: undefined,
         transferSource: undefined,
         transferTime: undefined,
         partnerStatus: undefined,
@@ -892,6 +910,7 @@ export const useOrderFlowStore = create<OrderFlowState>((set, get) => {
         path: undefined,
         partnerId: undefined,
         partnerName: undefined,
+        dachaRateSnapshot: undefined,
         transferSource: undefined,
         transferTime: undefined,
         partnerStatus: undefined,
@@ -1189,6 +1208,9 @@ export const useOrderFlowStore = create<OrderFlowState>((set, get) => {
     startCompare: (id, floorRule, region) => {
       const order = get().orders.find((o) => o.id === id);
       if (!order) return { ok: false, msg: '订单不存在' };
+      if (dachaRateSettingOf(order) === null) {
+        return { ok: false, msg: '该客户未配置淡茶扣点，请先到「销售 → 客户管理 → 扣点设置」配置后再发起比单' };
+      }
       const minutes = get().settings.compareMinutes;
       const floor = floorAmount(order.totalAmount, floorRule);
       const floorNote = floorRule.type === 'discount'
@@ -1305,6 +1327,13 @@ export const useOrderFlowStore = create<OrderFlowState>((set, get) => {
         byPartner.set(winner.supplierId, grp);
       }
 
+      // 定标前校验中选服务商的淡茶扣点（未配置不允许定标）
+      for (const grp of byPartner.values()) {
+        if (dachaRateSettingOf(order, grp.supplierId) === null) {
+          return { ok: false, msg: `该客户未配置服务商「${grp.supplierName}」的淡茶扣点，请先到「销售 → 客户管理 → 扣点设置」配置后再定标` };
+        }
+      }
+
       // 按中单合作商分拆子订单；未报名商品合并子订单退回分发-待处理（比单未成）
       const rootCode = order.parentCode ?? order.code;
       let seq = get().orders.filter((o) => o.parentCode === rootCode).length;
@@ -1316,6 +1345,7 @@ export const useOrderFlowStore = create<OrderFlowState>((set, get) => {
           partnerId: grp.supplierId, partnerName: grp.supplierName,
           transferSource: 'compare', transferTime: now(),
           coopMode: 'service',
+          dachaRateSnapshot: dachaRateSettingOf(order, grp.supplierId) ?? undefined,
           fulfillment: { stage: 'pending_accept', arriveTime: nowMin() },
           compare: { ...cmp, scored: true, scores, itemAwards },
         }, '比单定标（按商品·积分优先）', `${grp.items.map((i) => i.productName).join('、')} → ${grp.supplierName}（积分排名第一）· 等待合作商接单`));
@@ -1345,7 +1375,7 @@ export const useOrderFlowStore = create<OrderFlowState>((set, get) => {
         if (!child.partnerId || !child.partnerName) continue;
         const winQuote = validQuotes.find((q) => q.supplierId === child.partnerId);
         const childTotal = Math.max(1, child.items.reduce((s, i) => s + i.price * i.quantity, 0));
-        const rate = dachaRateOf(child);
+        const rate = dachaRateOf(child, child.partnerId);
         usePurchaseStore.getState().createFromChild({
           child,
           source: 'distribute',
@@ -1372,6 +1402,9 @@ export const useOrderFlowStore = create<OrderFlowState>((set, get) => {
       }
       const target = order.compare.quotes.find((q) => q.supplierId === supplierId);
       if (!target) return { ok: false, msg: '该合作商尚未报名' };
+      if (dachaRateSettingOf(order, supplierId) === null) {
+        return { ok: false, msg: `该客户未配置服务商「${target.supplierName}」的淡茶扣点，请先到「销售 → 客户管理 → 扣点设置」配置后再定标` };
+      }
       transfer(id, supplierId, target.supplierName, 'compare', `比单直接选定（${reason.trim() || '管理后台综合判断'}）`);
       // 记录定标结果：直接选定按整单中单，供「比单管理」历史列表展示中单合作商
       set((s) => ({

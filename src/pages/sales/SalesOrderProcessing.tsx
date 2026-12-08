@@ -195,7 +195,7 @@ export default function SalesOrderProcessing() {
     const order = orders.find((o) => o.id === reportCtx.orderId);
     if (!order) { setReportCtx(null); return; }
     if (codes.length === 0) { setReportCtx(null); flash('请至少勾选一条报备记录'); return; }
-    // 人工匹配：整单生成一张履约单后直接转出至所选报备合作商（无中间待确认状态）
+    // 人工匹配：整单生成一张履约单后直接转出至所选报备服务商（无中间待确认状态）
     const res = store.getState().splitSalesOrderToFulfillments(order.id, [reportCtx.items]);
     const child = res.created?.[0];
     if (!res.ok || !child) { setReportCtx(null); window.alert(res.msg); return; }
@@ -213,7 +213,7 @@ export default function SalesOrderProcessing() {
         <div style={{ marginBottom: 'var(--space-4)', fontSize: 'var(--text-sm)', color: 'var(--color-neutral-500)', padding: 'var(--space-3) var(--space-4)', background: 'var(--color-module-current-lightest)', borderRadius: 'var(--radius-md)', lineHeight: 1.7 }}>
           销售单处理是销售订单进入系统的<strong>第一站</strong>：<strong>手工录入</strong>与<strong>平台直连推送</strong>的订单一律先进入本页。
           可查看详情、修改（手工单）、取消；<strong>拆单</strong>先预生成履约单 TAB，确认后落库；<strong>分发</strong>可先拆单，再为每张履约单 TAB 预确定分发方式（自营（淡茶半盏）/ 转派-报备 / 转派-比单 / 转派-指定），点击「确认拆单并分发」后生成全部履约单：已预确定的同步分发，未预确定的进入待分发；
-          <strong>匹配报备</strong>由人工处理：打开报备匹配弹窗人工勾选命中的报备记录（订单 / 商品 / 地区），确认后整单直接转出至报备合作商。未送分发的销售单不进入履约单分发。
+          <strong>匹配报备</strong>由人工处理：打开报备匹配弹窗人工勾选命中的报备记录（订单 / 商品 / 地区），确认后整单直接转出至报备服务商。未送分发的销售单不进入履约单分发。
         </div>
 
         {msg && (

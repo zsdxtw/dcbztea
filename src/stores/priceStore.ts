@@ -153,7 +153,9 @@ function seedCustomerQuotes(): CustomerQuoteMap {
   const byId = new Map(useCustomerStore.getState().customers.map((c) => [c.id, c]));
   const platformSkeleton = (customerId: string): CustomerPlatformQuote[] => {
     const c = byId.get(customerId);
-    return (c?.platformIds ?? []).map((pid) => ({ platformId: pid, sku: '' }));
+    return Object.entries(c?.platformDeductions ?? {})
+      .filter(([, setting]) => setting.enabled)
+      .map(([pid]) => ({ platformId: pid, sku: '' }));
   };
   return {
     // 华茗堂茶庄：不经平台，单品价格示例
@@ -257,7 +259,9 @@ export const usePriceStore = create<PriceStore>((set, get) => ({
     const cfg = getQuoteConfig(s.customerQuotes, customerId);
     if (cfg.products[productId]) return s;
     const c = useCustomerStore.getState().customers.find((x) => x.id === customerId);
-    const platforms = c?.platformIds ?? [];
+    const platforms = Object.entries(c?.platformDeductions ?? {})
+      .filter(([, setting]) => setting.enabled)
+      .map(([pid]) => pid);
     return {
       customerQuotes: {
         ...s.customerQuotes,

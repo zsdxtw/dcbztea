@@ -65,7 +65,7 @@ export default function SalesReports() {
   const openReview = (r: PartnerReport, action: 'approved' | 'rejected') => {
     setReviewing(r);
     setReviewAction(action);
-    setNote(action === 'approved' ? '同意报备，命中订单将自动转入合作商名下' : '');
+    setNote(action === 'approved' ? '同意报备，命中订单可在分发 / 匹配报备时人工转出' : '');
   };
 
   /** 确认审批 */
@@ -84,12 +84,12 @@ export default function SalesReports() {
       <ContentHeader title="报备管理" breadcrumbs={['合作商', '报备管理']} />
       <div className="content-body">
         <div style={{ marginBottom: 'var(--space-4)', fontSize: 'var(--text-sm)', color: 'var(--color-neutral-500)', padding: 'var(--space-3) var(--space-4)', background: 'var(--color-module-current-lightest)', borderRadius: 'var(--radius-md)', lineHeight: 1.7 }}>
-          审批合作商终端提交的报备。<strong>订单报备</strong>（自营）：通过后关联订单自动转该合作商履约；<strong>订单报备</strong>（商机）：通过后订单同步至合作商展示、由平台进货发货；<strong>商品报备</strong>：通过后命中的新订单自动转给合作商；<strong>客户报备</strong>：通过后该客户新订单自动转给合作商。
+          审批<strong>服务商</strong>提交的报备（仅服务商可报备，品牌商 / 供应商不参与）。审批通过后进入有效报备池，<strong>不做自动匹配</strong>：命中订单由运营在「销售单处理 → 匹配报备」或分发弹窗「转派-报备」中人工勾选后转出。<strong>订单报备</strong>（有货源）：由该服务商供货履约；<strong>订单报备</strong>（无货源）：确认后退回待分发，由平台自营或转派服务商；<strong>商品报备</strong> / <strong>地区报备</strong>：命中订单人工匹配后转给该服务商。
         </div>
 
         {/* 筛选 */}
         <div style={{ display: 'flex', alignItems: 'center', gap: 'var(--space-2)', marginBottom: 'var(--space-4)' }}>
-          <input className="filter-input" placeholder="搜索报备编号、标题、合作商..." value={keyword} onChange={e => setKeyword(e.target.value)} />
+          <input className="filter-input" placeholder="搜索报备编号、标题、服务商..." value={keyword} onChange={e => setKeyword(e.target.value)} />
           <select className="filter-select" value={filterType} onChange={e => setFilterType(e.target.value)}>
             <option value="">全部类型</option>
             <option value="order">订单报备</option>
@@ -109,7 +109,7 @@ export default function SalesReports() {
 
         <Card style={{ padding: 0 }}>
           <Table
-            headers={['序号', '报备编号', '类型', '合作商', '标题', '报备对象', '预计金额', '状态', '提交时间', '操作']}
+            headers={['序号', '报备编号', '类型', '服务商', '标题', '报备对象', '预计金额', '状态', '提交时间', '操作']}
             rows={pagedRows.map((r, idx) => [
               <span key="idx" className="mono" style={{ color: 'var(--color-neutral-500)' }}>{(page - 1) * pageSize + idx + 1}</span>,
               <span key="code" className="cell-mono-emph">{r.code}</span>,
@@ -175,7 +175,7 @@ export default function SalesReports() {
                   <InfoItem label="报备编号" mono emph>{selected.code}</InfoItem>
                   <InfoItem label="报备类型">{PARTNER_REPORT_TYPE_LABELS[selected.type]}</InfoItem>
                   {selected.type === 'order' && <InfoItem label="报备模式">{PARTNER_ORDER_KIND_LABELS[selected.orderKind ?? 'self']}</InfoItem>}
-                  <InfoItem label="发起合作商" span={2}>{selected.partnerName}</InfoItem>
+                  <InfoItem label="发起服务商" span={2}>{selected.partnerName}</InfoItem>
                   <InfoItem label="提交时间">{selected.submitTime}</InfoItem>
                   <InfoItem label="有效日期" mono>{selected.validUntil ? `${selected.validUntil}（含当日）` : '长期'}</InfoItem>
                   <InfoItem label="审批状态">{STATUS_LABELS[selected.status]}</InfoItem>
@@ -233,14 +233,14 @@ export default function SalesReports() {
                   </table>
                 ) : (
                   <div style={{ fontSize: 'var(--text-sm)', color: 'var(--color-neutral-400)' }}>
-                    当前暂无命中的平台订单，审批通过后新订单命中规则时将自动转给该合作商
+                    当前暂无命中的平台订单；审批通过后进入有效报备池，命中订单由运营人工匹配转出
                   </div>
                 )}
                 <div style={{ marginTop: 'var(--space-2)', fontSize: 'var(--text-xs)', color: 'var(--color-neutral-400)' }}>
-                  {selected.type === 'order' && selected.orderKind === 'self' && '有货源订单报备：审批通过后，命中订单（客户+收件电话/商品/内部单号匹配）自动转入该合作商名下，由合作商供货履约。'}
-                  {selected.type === 'order' && selected.orderKind === 'no_supply' && '无货源订单报备：审批通过后，命中订单进入「报备-匹配待确认」，确认后退回待分发，由平台自营或转派服务商（可指定 / 可比单）履约，合作商终端同步可见。'}
-                  {selected.type === 'product' && '商品报备：审批通过后，该客户在报备地区内命中报备商品的新订单自动转给该合作商履约。'}
-                  {selected.type === 'region' && '地区报备：审批通过后，该客户在报备地区内的新订单（含合作商未经营品牌）自动转给该合作商。'}
+                  {selected.type === 'order' && selected.orderKind === 'self' && '有货源订单报备：审批通过后进入有效报备池；命中订单（客户 + 收件电话 / 商品 / 内部单号匹配）由运营人工匹配后转给该服务商履约。'}
+                  {selected.type === 'order' && selected.orderKind === 'no_supply' && '无货源订单报备：审批通过后进入有效报备池；人工匹配确认后订单退回待分发，由平台自营或转派服务商（可指定 / 可比单）履约，服务商终端同步可见。'}
+                  {selected.type === 'product' && '商品报备：审批通过后，命中报备商品的新订单由运营人工匹配后转给该服务商履约。'}
+                  {selected.type === 'region' && '地区报备：审批通过后，该客户在报备地区内的新订单（含服务商未经营品牌）由运营人工匹配后转给该服务商。'}
                   匹配优先级：订单报备 &gt; 商品报备 &gt; 地区报备。
                 </div>
               </DrawerSection>

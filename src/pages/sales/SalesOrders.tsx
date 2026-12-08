@@ -30,7 +30,7 @@ const pill = (text: string) => {
   );
 };
 
-/** 单笔分发状态药丸（5 态：待分发 / 自营待接单 / 转派比单中 / 转派待接单 / 分发已完成） */
+/** 单笔分发状态药丸（5 态：待分发 / 自营待安排 / 转派比单中 / 转派待接单 / 分发已完成） */
 const orderDistributePill = (o: ExternalOrder) => pill(distributeStateOf(o));
 
 /** 路径标签（与销售单分发页口径一致） */

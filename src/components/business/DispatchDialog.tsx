@@ -6,11 +6,11 @@ import { ReportMatchPicker } from './ReportMatchDialog';
 import { useOrderFlowStore } from '../../stores/orderFlowStore';
 import { usePriceStore } from '../../stores/priceStore';
 import { useSupplierStore } from '../../stores/supplierStore';
-import { useCustomerStore, customerRateOf, orderPlatformRate } from '../../stores/customerStore';
+import { customerRateOf, orderPlatformRate } from '../../stores/customerStore';
 import { useScoreStore, getScoreSummary } from '../../stores/scoreStore';
 import { PROVINCE_NAMES, getCities, getDistricts, regionTextOf } from '../../data/regions';
 import { useInventoryStore } from '../../stores/inventoryStore';
-import { commissionPriceOf, dachaRateOf, profitOfCommission } from '../../utils/purchasePricing';
+import { commissionPriceOf, dachaRateSettingOf, profitOfCommission } from '../../utils/purchasePricing';
 import type { ExternalOrder, ExternalOrderItem, RegionScope, SupplierItem } from '../../types';
 
 const money = (n: number) => `¥${n.toLocaleString()}`;
@@ -56,7 +56,6 @@ const partnerTypeLabel = (s: SupplierItem) => (s.types.includes('service') ? '�
 export default function DispatchDialog({ order, mode, onClose, onDone, onGoSplit }: Props) {
   const products = usePriceStore((s) => s.products);
   const suppliers = useSupplierStore((s) => s.suppliers);
-  const customers = useCustomerStore((s) => s.customers);
   const scoreEntries = useScoreStore((s) => s.entries);
   const settings = useOrderFlowStore((s) => s.settings);
   const invBatches = useInventoryStore((s) => s.batches);
@@ -217,15 +216,13 @@ export default function DispatchDialog({ order, mode, onClose, onDone, onGoSplit
 
   /* ── 指定转派：仅服务商，合作模式由用户选择扣点 / 差价 ── */
   const selSupplier = suppliers.find((s) => s.id === supplierId);
-  /** 淡茶扣点 = 客户扣点 + 平台扣点 */
-  const dachaRate = order ? dachaRateOf(order) : 0;
-  const custRate = order ? customerRateOf(order.customerCode, order.customerName) : 0;
+  /** 淡茶扣点 = 服务商淡茶扣点 + 平台扣点；未配置时为空 */
   const platRate = order ? orderPlatformRate(order) : 0;
-  const hasCustomerRate = useMemo(() => {
-    if (!order) return true;
-    const c = customers.find((x) => (order.customerCode && x.customerCode === order.customerCode) || x.name === order.customerName);
-    return typeof c?.customerRate === 'number';
-  }, [customers, order]);
+  const defaultDachaRate = order ? dachaRateSettingOf(order) : null;
+  const selectedDachaRate = selSupplier ? (order ? dachaRateSettingOf(order, selSupplier.id) : null) : defaultDachaRate;
+  const dachaRate = selectedDachaRate ?? 0;
+  const custRate = order ? customerRateOf(order.customerCode, order.customerName, selSupplier?.id) : 0;
+  const hasCustomerRate = selectedDachaRate !== null;
 
   /** 单行采购价 / 淡茶利润：扣点模式按淡茶扣点计算；差价模式手工输入 */
   const priceRowOf = (it: ExternalOrderItem) => {
@@ -273,12 +270,14 @@ export default function DispatchDialog({ order, mode, onClose, onDone, onGoSplit
     if (direction === 'assign') {
       if (!supplierId) return '请选择服务商（转派-指定仅支持服务商）';
       if (!supplierMode) return '请选择本单合作模式（扣点 / 差价）';
+      if (selectedDachaRate === null) return '该客户未配置所选服务商的淡茶扣点，请先到「客户管理 → 扣点设置」配置';
       for (const it of unitItems) {
         const row = priceRowOf(it);
         if (row.manualRequired && !(row.purchase > 0)) return `请填写「${it.productName}」的采购价`;
       }
     }
     if (direction === 'compare') {
+      if (defaultDachaRate === null) return '该客户未配置淡茶扣点，请先到「客户管理 → 扣点设置」配置后再发起比单';
       if (!(Number(floorValue) > 0)) return '请填写有效底价';
     }
     return '';
@@ -511,7 +510,7 @@ export default function DispatchDialog({ order, mode, onClose, onDone, onGoSplit
             {direction === 'self' && (
               <div>
                 <div style={{ fontSize: 'var(--text-sm)', color: 'var(--color-neutral-500)', marginBottom: 'var(--space-2)', lineHeight: 1.7 }}>
-                  自营仓优先发货，库存不足部分按以销定采生成采购需求。
+                  自营仓优先发货，库存不足部分按以销定采生成采购需求（供货方仅限品牌商 / 供应商，服务商不参与自营采购）。
                 </div>
                 <table className="detail-inline-table">
                   <thead><tr><th>商品名称</th><th>订单数量</th><th>当前库存</th><th>仓库分布</th><th>需采购</th><th>市场价</th></tr></thead>
@@ -613,8 +612,8 @@ export default function DispatchDialog({ order, mode, onClose, onDone, onGoSplit
 
                     {supplierMode === 'service' && (
                       <div style={{ fontSize: 'var(--text-xs)', color: 'var(--color-neutral-500)', marginBottom: 'var(--space-2)' }}>
-                        客户扣点 {custRate}% · 平台扣点 {platRate}% · 淡茶扣点 {dachaRate}% · 采购价 = 销售实价 ×（1 − 淡茶扣点）
-                        {!hasCustomerRate && <span style={{ color: '#B26A00' }}>（该客户未设置客户扣点，采购价暂无扣点空间）</span>}
+                        服务商淡茶扣点 {custRate}% · 平台扣点 {platRate}% · 合计淡茶扣点 {selectedDachaRate !== null ? `${dachaRate}%` : '未配置'} · 采购价 = 销售实价 ×（1 − 淡茶扣点）
+                        {!hasCustomerRate && <span style={{ color: '#B26A00' }}>（该客户未配置所选服务商的淡茶扣点，请先到扣点设置配置）</span>}
                       </div>
                     )}
                     {supplierMode === 'supplier' && (
@@ -668,7 +667,7 @@ export default function DispatchDialog({ order, mode, onClose, onDone, onGoSplit
             {direction === 'compare' && (
               <div>
                 <div style={{ padding: 'var(--space-2) var(--space-3)', background: 'var(--color-module-current-lightest)', borderRadius: 'var(--radius-md)', fontSize: 'var(--text-sm)', color: 'var(--color-neutral-600)', marginBottom: 'var(--space-3)' }}>
-                  比单固定：<strong>仅服务商参加 · 扣点模式</strong>。采购价 = 比单报价 ×（1 − 淡茶扣点），淡茶扣点 = 客户扣点 + 平台扣点（直接销售平台扣点为 0）。
+                  比单固定：<strong>仅服务商参加 · 扣点模式</strong>。采购价 = 比单报价 ×（1 − 淡茶扣点），淡茶扣点 = 中选服务商淡茶扣点 + 平台扣点（直接销售平台扣点为 0）；定标后按中选服务商扣点执行。
                 </div>
                 <div style={{ display: 'flex', gap: 'var(--space-3)', alignItems: 'flex-end', flexWrap: 'wrap', marginBottom: 'var(--space-3)' }}>
                   <div>
@@ -736,8 +735,8 @@ export default function DispatchDialog({ order, mode, onClose, onDone, onGoSplit
                 <div style={{ padding: 'var(--space-3) var(--space-4)', background: 'var(--color-module-current-lightest)', borderRadius: 'var(--radius-md)', fontSize: 'var(--text-sm)', color: 'var(--color-neutral-600)', lineHeight: 1.8, marginBottom: 'var(--space-3)' }}>
                   报备匹配由<strong>人工处理</strong>：下方直接展示全部已通过的报备记录（订单报备 / 商品报备 / 地区报备），请人工勾选命中的报备。
                   {mode === 'sales'
-                    ? '勾选报备后点击「预确定」锁定该履约单 TAB；确认拆单时同步转出报备合作商。'
-                    : '点击底部「确认分发」后整单直接转出至所选报备合作商。'}
+                    ? '勾选报备后点击「预确定」锁定该履约单 TAB；确认拆单时同步转出报备服务商。'
+                    : '点击底部「确认分发」后整单直接转出至所选报备服务商。'}
                   无货源订单报备确认后订单退回待分发，由平台自营或转派服务商。
                 </div>
                 <ReportMatchPicker

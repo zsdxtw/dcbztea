@@ -117,7 +117,7 @@ export default function SalesFulfillment() {
         <div style={{ marginBottom: 'var(--space-4)', fontSize: 'var(--text-sm)', color: 'var(--color-neutral-500)', padding: 'var(--space-3) var(--space-4)', background: 'var(--color-module-current-lightest)', borderRadius: 'var(--radius-md)', lineHeight: 1.7 }}>
           按<strong>子履约单 / 未拆分的母销售单</strong>维度跟踪每一张销售单的履约进度（未拆分时母销售单即履约单）：
           待接单 → 已接单 → 运输中 / 妥投 → 已确收，并记录<strong>来单 / 接单 / 发货 / 妥投 / 确收</strong>五个时间节点。
-          已拆分的母销售单由其子履约单各自呈现；包裹物流与合作商发货登记实时联动。
+          已拆分的母销售单由其子履约单各自呈现；包裹物流与服务商发货登记实时联动。
         </div>
 
         {actionMsg && (

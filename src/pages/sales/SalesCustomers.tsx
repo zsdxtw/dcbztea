@@ -192,7 +192,7 @@ export default function SalesCustomers() {
   const [showDeleteConfirm, setShowDeleteConfirm] = useState(false);
   const [detailCustomer, setDetailCustomer] = useState<CustomerItem | null>(null);
   /** 详情抽屉当前 Tab（参照合作商档案的分页设计） */
-  const [detailTab, setDetailTab] = useState<'basic' | 'finance' | 'viaPlatform' | 'procurement' | 'contacts' | 'suborg' | 'ops' | 'pool'>('basic');
+  const [detailTab, setDetailTab] = useState<'basic' | 'finance' | 'procurement' | 'contacts' | 'suborg' | 'ops' | 'pool'>('basic');
   /** 列表筛选：等级 / 结算方式 / 采买平台 / 是否入合作池（直营）/ 合作状态 */
   const [filterLevel, setFilterLevel] = useState('');
   const [filterSettlement, setFilterSettlement] = useState('');
@@ -219,8 +219,6 @@ export default function SalesCustomers() {
   /** 基本信息 / 结算开票 编辑态 */
   const [editBasic, setEditBasic] = useState<Record<string, string> | null>(null);
   const [editFinance, setEditFinance] = useState<Record<string, string | undefined> | null>(null);
-  /** 经平台销售：新增/修改平台关联表单 */
-  const [platformForm, setPlatformForm] = useState<{ editingId: string | null; platformId: string; rate: string } | null>(null);
   /** 采购端管理：开通表单 */
   const [procOpenForm, setProcOpenForm] = useState<{ username: string; password: string; name: string; phone: string } | null>(null);
   /** 入合作池设置弹窗：滑动开关选「是」时打开（入合作池范围 + 合作规则） */
@@ -337,26 +335,6 @@ export default function SalesCustomers() {
     </span>
   );
 
-  const viaPlatformTag = (viaPlatform: boolean) => (
-    <span style={{ padding: '1px 8px', borderRadius: 'var(--radius-sm)', fontSize: 'var(--text-xs)', fontWeight: 'var(--font-medium)', background: viaPlatform ? `${SECONDARY}15` : `${PRIMARY}15`, color: viaPlatform ? SECONDARY : PRIMARY, border: `1px solid ${viaPlatform ? `${SECONDARY}30` : `${PRIMARY}30`}` }}>
-      {viaPlatform ? '经平台' : '无平台'}
-    </span>
-  );
-
-  const quickAddPlatform = (shortName: string): string => {
-    const id = `p_${Date.now()}`;
-    const sequence = platforms.length + 1;
-    const newPlatform: PlatformItem = {
-      id, name: shortName, shortName, code: generateCustomerCode('platform', shortName, sequence),
-      contactPerson: '', contactPosition: '', contactPhone: '', contactAddress: '',
-      province: '', city: '', district: '',
-      cooperationDate: new Date().toISOString().slice(0, 10),
-      bankAccounts: [], invoiceInfos: [], status: 'active',
-    };
-    setPlatforms(prev => [...prev, newPlatform]);
-    return id;
-  };
-
   const filteredPlatforms = useMemo(() => {
     let result = platforms;
     if (keyword) {
@@ -424,7 +402,7 @@ export default function SalesCustomers() {
 
   /** 重置详情抽屉的全部编辑态（防止上一客户的草稿写入下一客户） */
   const resetDetailDrafts = () => {
-    setEditBasic(null); setEditFinance(null); setPlatformForm(null);
+    setEditBasic(null); setEditFinance(null);
     setProcOpenForm(null); setRuleText(null);
     setEditingPlatform(false); setEditPlatformForm(null); setPlatTermForm(null);
     setExpandedProv(''); setExpandedCity('');
@@ -673,7 +651,6 @@ export default function SalesCustomers() {
                   ...(deleteMode ? ['选择'] : ['序号']),
                   '客户',
                   '等级',
-                  ...(activeTab === 'direct' ? ['销售路径'] : []),
                   '所在地区',
                   '联系人 / 电话',
                   ...(activeTab !== 'personal' ? ['结算方式'] : []),
@@ -697,9 +674,6 @@ export default function SalesCustomers() {
                     </span>,
                     <span key="lv">{levelTag(c.level)}</span>,
                   ];
-                  if (activeTab === 'direct') {
-                    cells.push(<span key="via">{viaPlatformTag(c.viaPlatform ?? false)}</span>);
-                  }
                   cells.push(
                     <span key="region" style={{ fontSize: 'var(--text-sm)' }}>{[c.province, c.city, c.district].filter(Boolean).join(' / ') || c.region}</span>,
                     <span key="cp" style={{ display: 'block' }}>
@@ -869,7 +843,7 @@ export default function SalesCustomers() {
           badge="CU"
           title={detailCustomer?.name}
           statusTag={detailCustomer && <>{levelTag(detailCustomer.level)}{statusTag(detailCustomer.status)}</>}
-          subtitle={detailCustomer && `${CUSTOMER_TYPE_LABELS[detailCustomer.type]}${detailCustomer.viaPlatform ? ' · 经平台' : ''} · ${detailCustomer.region} · ${detailCustomer.contactPerson} ${detailCustomer.contactPhone}`}
+          subtitle={detailCustomer && `${CUSTOMER_TYPE_LABELS[detailCustomer.type]} · ${detailCustomer.region} · ${detailCustomer.contactPerson} ${detailCustomer.contactPhone}`}
           mode="view"
           footer={detailCustomer ? (
             <>
@@ -918,22 +892,12 @@ export default function SalesCustomers() {
                   paymentTermDays: detailCustomer.paymentTermDays !== undefined ? String(detailCustomer.paymentTermDays) : '',
                   creditLimit: detailCustomer.creditLimit !== undefined ? String(detailCustomer.creditLimit) : '',
                   taxNo: detailCustomer.taxNo ?? '',
-                  customerRate: detailCustomer.customerRate !== undefined ? String(detailCustomer.customerRate) : '',
                 })}>编辑结算信息</Button>
               ) : (
                 <>
                   <Button variant="ghost" onClick={() => setEditFinance(null)}>关闭</Button>
                   <Button onClick={() => {
                     if (!editFinance) return;
-                    const rateRaw = (editFinance.customerRate ?? '').trim();
-                    let customerRate = detailCustomer.customerRate;
-                    if (rateRaw !== '') {
-                      const n = Number(rateRaw);
-                      if (!Number.isFinite(n) || n < 0 || n > 100) { window.alert('客户扣点请输入 0-100 之间的数字'); return; }
-                      customerRate = Math.round(n);
-                    } else {
-                      customerRate = undefined;
-                    }
                     const termRaw = (editFinance.paymentTermDays ?? '').trim();
                     const paymentTermDays = termRaw === '' ? undefined : Math.max(0, Math.round(Number(termRaw) || 0));
                     const creditRaw = (editFinance.creditLimit ?? '').trim();
@@ -944,54 +908,16 @@ export default function SalesCustomers() {
                       paymentTermDays,
                       creditLimit,
                       taxNo: editFinance.taxNo?.trim() || undefined,
-                      customerRate,
                     };
                     setData(prev => prev.map(c => c.id === updated.id ? updated : c));
                     setDetailCustomer(updated);
                     setEditFinance(null);
-                    addOpRecord(updated.customerCode || '—', '修改结算与资金', `结算方式：${updated.settlementMethod || '—'} · 账期：${paymentTermDays ?? '—'}天 · 授信：${creditLimit != null ? '¥' + creditLimit.toLocaleString() : '—'} · 客户扣点：${customerRate !== undefined ? `${customerRate}%` : '未设置'}`);
+                    addOpRecord(updated.customerCode || '—', '修改结算与资金', `结算方式：${updated.settlementMethod || '—'} · 账期：${paymentTermDays ?? '—'}天 · 授信：${creditLimit != null ? '¥' + creditLimit.toLocaleString() : '—'}`);
                   }}>保存</Button>
                 </>
               ))}
 
-              {/* 经平台销售：新增平台 / 取消+保存 */}
-              {detailTab === 'viaPlatform' && detailCustomer.type !== 'personal' && (platformForm === null ? (
-                <Button onClick={() => setPlatformForm({ editingId: null, platformId: '', rate: '' })}>+ 新增平台</Button>
-              ) : (
-                <>
-                  <Button variant="ghost" onClick={() => setPlatformForm(null)}>关闭</Button>
-                  <Button
-                    disabled={!platformForm.platformId}
-                    onClick={() => {
-                      const p = platforms.find(x => x.id === platformForm.platformId);
-                      if (!p) return;
-                      const rateRaw = platformForm.rate.trim();
-                      if (rateRaw) {
-                        const n = parseFloat(rateRaw.replace('%', ''));
-                        if (!Number.isFinite(n) || n < 0 || n > 100) { window.alert('平台扣点请输入 0-100 的数字（可带 %）'); return; }
-                      }
-                      if (platformForm.editingId) {
-                        const ids = detailCustomer.platformIds.map(id => id === platformForm.editingId ? p.id : id);
-                        const rates = { ...(detailCustomer.platformCommissionRates ?? {}) };
-                        delete rates[platformForm.editingId];
-                        if (platformForm.rate.trim()) rates[p.id] = platformForm.rate.trim();
-                        const updated = { ...detailCustomer, platformIds: ids, platformCommissionRates: rates, viaPlatform: ids.length > 0 };
-                        setData(prev => prev.map(c => c.id === updated.id ? updated : c));
-                        setDetailCustomer(updated);
-                        addOpRecord(updated.customerCode || '—', '修改经平台销售', `平台改为 ${p.name}${platformForm.rate.trim() ? `（扣点 ${platformForm.rate.trim()}）` : ''}`);
-                      } else {
-                        const rates = { ...(detailCustomer.platformCommissionRates ?? {}) };
-                        if (platformForm.rate.trim()) rates[p.id] = platformForm.rate.trim();
-                        const updated = { ...detailCustomer, platformIds: [...detailCustomer.platformIds, p.id], platformCommissionRates: rates, viaPlatform: true };
-                        setData(prev => prev.map(c => c.id === updated.id ? updated : c));
-                        setDetailCustomer(updated);
-                        addOpRecord(updated.customerCode || '—', '新增经平台销售', `关联平台：${p.name}${platformForm.rate.trim() ? `（扣点 ${platformForm.rate.trim()}）` : ''}`);
-                      }
-                      setPlatformForm(null);
-                    }}
-                  >保存</Button>
-                </>
-              ))}
+              {/* 扣点统一在「客户管理 → 扣点设置」维护 */}
 
               {/* 采购端管理：开通 / 取消+确认开通 / 重置密码+停用（启用） */}
               {detailTab === 'procurement' && (
@@ -1071,16 +997,14 @@ export default function SalesCustomers() {
               {([
                 ['basic', '基本信息', true],
                 ['finance', '结算与资金', true],
-                ['viaPlatform', '经平台销售', detailCustomer.type !== 'personal'],
                 ['procurement', '采买平台管理', true],
                 ['contacts', '下单人', detailCustomer.type === 'direct'],
                 ['suborg', '分子机构', detailCustomer.type === 'direct'],
                 ['pool', '入合作池管理', detailCustomer.type === 'direct'],
                 ['ops', '操作记录', true],
-              ] as ['basic' | 'finance' | 'viaPlatform' | 'procurement' | 'contacts' | 'suborg' | 'ops' | 'pool', string, boolean][]).map(([key, label, show]) => show ? (
+              ] as ['basic' | 'finance' | 'procurement' | 'contacts' | 'suborg' | 'ops' | 'pool', string, boolean][]).map(([key, label, show]) => show ? (
                 <button key={key} type="button" className={`drawer-tab${detailTab === key ? ' active' : ''}`} onClick={() => setDetailTab(key)}>
                   {label}
-                  {key === 'viaPlatform' && detailCustomer.platformIds.length > 0 && <span className="drawer-tab-count">{detailCustomer.platformIds.length}</span>}
                   {key === 'contacts' && <span className="drawer-tab-count">{detailCustomer.orderContacts?.length || 0}</span>}
                   {key === 'suborg' && <span className="drawer-tab-count">{detailCustomer.subOrganizations?.length || 0}</span>}
                 </button>
@@ -1154,88 +1078,12 @@ export default function SalesCustomers() {
                     paymentTermDays: editFinance.paymentTermDays ?? '',
                     creditLimit: editFinance.creditLimit ?? '',
                     taxNo: editFinance.taxNo ?? '',
-                    customerRate: editFinance.customerRate ?? '',
                   } : null}
                   setEditFinance={(v) => setEditFinance(v ? { ...v } : null)}
                 />
               )}
 
-              {detailTab === 'viaPlatform' && detailCustomer.type !== 'personal' && (
-                <DrawerSection title={`经平台销售（${detailCustomer.platformIds.length}）`}>
-                  <div style={{ fontSize: 'var(--text-xs)', color: 'var(--color-neutral-500)', marginBottom: 'var(--space-3)', lineHeight: 1.7 }}>
-                    已设置平台的客户既可<strong>经平台销售</strong>，也可<strong>直接销售</strong>；未设置平台则仅直接销售。
-                  </div>
-                  {platformForm !== null ? (
-                    <div style={{ padding: 'var(--space-3)', border: '1px solid var(--color-module-current-light)', borderRadius: 'var(--radius-md)', marginBottom: 'var(--space-3)' }}>
-                      <div style={{ display: 'grid', gridTemplateColumns: '2fr 1fr', gap: 'var(--space-3)' }}>
-                        <div>
-                          <label className="drawer-label">选择平台 *</label>
-                          <select className="filter-input" style={{ width: '100%' }} value={platformForm.platformId} onChange={e => setPlatformForm(f => f ? { ...f, platformId: e.target.value } : f)}>
-                            <option value="">请选择平台</option>
-                            {platforms.filter(p => platformForm.editingId === p.id || !detailCustomer.platformIds.includes(p.id)).map(p => (
-                              <option key={p.id} value={p.id}>{p.name}（{p.code}）</option>
-                            ))}
-                          </select>
-                        </div>
-                        <div>
-                          <label className="drawer-label">平台扣点</label>
-                          <input className="filter-input mono" placeholder="如 8%" style={{ width: '100%' }} value={platformForm.rate} onChange={e => setPlatformForm(f => f ? { ...f, rate: e.target.value } : f)} />
-                        </div>
-                      </div>
-                    </div>
-                  ) : (detailCustomer.platformIds ?? []).length === 0 ? (
-                    <EmptyText>暂未设置经平台销售，点击右下角「+ 新增平台」关联平台后，该客户即可经平台销售</EmptyText>
-                  ) : (
-                    <table className="detail-inline-table">
-                      <thead>
-                        <tr>
-                          <th>平台名称</th>
-                          <th>编码</th>
-                          <th>简称</th>
-                          <th>扣点</th>
-                          <th>联系人</th>
-                          <th>联系电话</th>
-                          <th style={{ width: 120 }}>操作</th>
-                        </tr>
-                      </thead>
-                      <tbody>
-                        {detailCustomer.platformIds.map(id => {
-                          const p = platforms.find(x => x.id === id);
-                          const rate = detailCustomer.platformCommissionRates?.[id];
-                          return p ? (
-                            <tr key={id}>
-                              <td style={{ fontWeight: 'var(--font-medium)' }}>{p.name}</td>
-                              <td className="mono">{p.code}</td>
-                              <td>{p.shortName}</td>
-                              <td style={{ color: SECONDARY, fontWeight: 'var(--font-medium)' }}>{rate || '—'}</td>
-                              <td>{p.contactPerson}</td>
-                              <td className="mono">{p.contactPhone}</td>
-                              <td>
-                                <div style={{ display: 'flex', gap: 'var(--space-2)' }}>
-                                  <Button size="sm" variant="ghost" onClick={() => setPlatformForm({ editingId: id, platformId: id, rate: rate || '' })}>修改</Button>
-                                  <Button size="sm" variant="ghost" style={{ color: 'var(--color-module-current-secondary)' }} onClick={() => {
-                                    const updated = {
-                                      ...detailCustomer,
-                                      platformIds: detailCustomer.platformIds.filter(x => x !== id),
-                                      platformCommissionRates: Object.fromEntries(Object.entries(detailCustomer.platformCommissionRates ?? {}).filter(([k]) => k !== id)),
-                                      viaPlatform: detailCustomer.platformIds.filter(x => x !== id).length > 0,
-                                    };
-                                    setData(prev => prev.map(c => c.id === updated.id ? updated : c));
-                                    setDetailCustomer(updated);
-                                    addOpRecord(updated.customerCode || '—', '删除经平台销售', `移除平台：${p.name}`);
-                                  }}>删除</Button>
-                                </div>
-                              </td>
-                            </tr>
-                          ) : (
-                            <tr key={id}><td>未知平台</td></tr>
-                          );
-                        })}
-                      </tbody>
-                    </table>
-                  )}
-                </DrawerSection>
-              )}
+              {/* 平台扣点已迁移至「客户管理 → 扣点设置」 */}
 
               {detailTab === 'procurement' && (
                   <DrawerSection title="采购端管理">
@@ -1710,13 +1558,12 @@ export default function SalesCustomers() {
         </DetailDrawer>
 
         {showAddDrawer && (
-          <CreateDrawer customerType={activeTab} platforms={platforms} onCancel={() => setShowAddDrawer(false)}
+          <CreateDrawer customerType={activeTab} onCancel={() => setShowAddDrawer(false)}
             onSave={item => {
               const res = storeAddCustomer(item);
               if (!res.ok) { window.alert(res.msg); return; }
               setShowAddDrawer(false);
             }}
-            onQuickAddPlatform={quickAddPlatform}
           />
         )}
 
@@ -1839,21 +1686,18 @@ function OrderContactDrawer({ customer, onClose, onSave, onDelete }: {
   );
 }
 
-function CreateDrawer({ customerType, platforms, onCancel, onSave, onQuickAddPlatform }: {
+function CreateDrawer({ customerType, onCancel, onSave }: {
   customerType: CustomerType;
-  platforms: { id: string; shortName: string; code: string; name: string; contactPerson: string; contactPhone: string }[];
   onCancel: () => void;
   onSave: (item: CustomerItem) => void;
-  onQuickAddPlatform: (shortName: string) => string;
 }) {
   const [form, setForm] = useState<CustomerItem>({
-    id: `c_${Date.now()}`, name: '', shortName: '', customerCode: '', type: customerType, viaPlatform: false, region: '', province: '', city: '', district: '',
-    contactPerson: '', contactPhone: '', contactEmail: '', contactAddress: '', level: 'B级', orders: 0, totalAmount: 0, platformIds: [],
+    id: `c_${Date.now()}`, name: '', shortName: '', customerCode: '', type: customerType, region: '', province: '', city: '', district: '',
+    contactPerson: '', contactPhone: '', contactEmail: '', contactAddress: '', level: 'B级', orders: 0, totalAmount: 0,
     cooperationDate: new Date().toISOString().slice(0, 10), status: 'active', settlementMethod: '月结', taxNo: '', source: '', remark: '',
-    bankAccounts: [], invoiceInfos: [], platformCommissionRates: {},
+    bankAccounts: [], invoiceInfos: [],
     subOrganizations: [],
   });
-  const [quickPlatformName, setQuickPlatformName] = useState('');
   const [bankAccounts, setBankAccounts] = useState<CustomerBankAccount[]>([]);
   const [invoiceInfos, setInvoiceInfos] = useState<CustomerInvoiceInfo[]>([]);
   const [newBank, setNewBank] = useState<CustomerBankAccount>({ accountName: '', accountNo: '', bankName: '', bankNo: '' });
@@ -1861,27 +1705,11 @@ function CreateDrawer({ customerType, platforms, onCancel, onSave, onQuickAddPla
 
 
   const update = <K extends keyof CustomerItem>(k: K, v: CustomerItem[K]) => setForm(prev => ({ ...prev, [k]: v }));
-  const togglePlatform = (id: string) => setForm(prev => {
-    if (prev.platformIds.includes(id)) {
-      const nextRates = { ...(prev.platformCommissionRates ?? {}) };
-      delete nextRates[id];
-      return { ...prev, platformIds: prev.platformIds.filter(x => x !== id), platformCommissionRates: nextRates };
-    }
-    return { ...prev, platformIds: [...prev.platformIds, id] };
-  });
-  const setPlatformRate = (id: string, rate: string) => setForm(prev => ({ ...prev, platformCommissionRates: { ...(prev.platformCommissionRates ?? {}), [id]: rate } }));
   const canSave = form.name.trim().length > 0 && (form.shortName ?? '').trim().length > 0 && form.contactPerson.trim().length > 0;
 
   const handleProvinceChange = (p: string) => setForm(prev => ({ ...prev, province: p, city: '', district: '' }));
   const handleCityChange = (c: string) => setForm(prev => ({ ...prev, city: c, district: '' }));
   const handleDistrictChange = (d: string) => setForm(prev => ({ ...prev, district: d }));
-
-  const handleQuickAdd = () => {
-    if (!quickPlatformName.trim()) return;
-    const newId = onQuickAddPlatform(quickPlatformName.trim());
-    setForm(prev => ({ ...prev, platformIds: [...prev.platformIds, newId] }));
-    setQuickPlatformName('');
-  };
 
   const addBankAccount = () => {
     if (bankAccounts.length >= 5 || !newBank.accountName) return;
@@ -1917,9 +1745,6 @@ function CreateDrawer({ customerType, platforms, onCancel, onSave, onQuickAddPla
           </div>
           <div className="drawer-form-row">
             <div className="drawer-form-field" style={{ flex: 1 }}><label className="drawer-label">客户编号（保存后按 KHZY 系列规则自动生成）</label><input className="filter-input" style={{ width: '100%' }} value="—" readOnly /></div>
-            {customerType === 'direct' && (
-              <div className="drawer-form-field"><label className="drawer-label">是否经平台</label><select className="filter-select" style={{ width: '100%' }} value={form.viaPlatform ? 'true' : 'false'} onChange={(e) => { update('viaPlatform', e.target.value === 'true'); if (e.target.value !== 'true') { update('platformIds', []); update('platformCommissionRates', {}); } }}><option value="false">否（无平台）</option><option value="true">是（经平台）</option></select></div>
-            )}
           </div>
           <div className="drawer-form-row">
             <div className="drawer-form-field"><label className="drawer-label">联系人 *</label><input className="filter-input" style={{ width: '100%' }} value={form.contactPerson} onChange={e => update('contactPerson', e.target.value)} /></div>
@@ -1987,50 +1812,6 @@ function CreateDrawer({ customerType, platforms, onCancel, onSave, onQuickAddPla
             </>
           )}
 
-          {customerType === 'direct' && form.viaPlatform && (
-            <>
-              <div className="drawer-section-title">关联平台（可多选，每个平台单独设置扣点）</div>
-              {form.platformIds.length > 0 && (
-                <div style={{ display: 'flex', flexWrap: 'wrap', gap: 8, marginBottom: 'var(--space-3)' }}>
-                  {form.platformIds.map(id => {
-                    const p = platforms.find(x => x.id === id);
-                    const rate = form.platformCommissionRates?.[id];
-                    return p ? (
-                      <div key={id} style={{ display: 'inline-flex', alignItems: 'center', gap: 6, padding: '4px 10px', background: `${SECONDARY}15`, color: SECONDARY, borderRadius: 'var(--radius-sm)', fontSize: 'var(--text-xs)', border: `1px solid ${SECONDARY}30`, fontWeight: 'var(--font-medium)' }}>
-                        {p.shortName}
-                        {rate ? <span style={{ color: 'var(--color-neutral-500)', fontWeight: 'normal' }}>扣{rate}</span> : null}
-                        <span className="mono" style={{ color: 'var(--color-neutral-500)', fontWeight: 'normal' }}>({p.code})</span>
-                        <button onClick={() => togglePlatform(id)} style={{ cursor: 'pointer', border: 'none', background: 'transparent', color: SECONDARY, fontSize: 14, lineHeight: 1, padding: 0 }}>×</button>
-                      </div>
-                    ) : null;
-                  })}
-                </div>
-              )}
-              <div style={{ background: 'var(--color-neutral-50)', borderRadius: 'var(--radius-md)', padding: 'var(--space-3)', marginBottom: 'var(--space-3)' }}>
-                <Table headers={['选择', '平台名称', '编码', '简称', '扣点', '联系人']}
-                  rows={platforms.map(p => {
-                    const checked = form.platformIds.includes(p.id);
-                    const rate = form.platformCommissionRates?.[p.id] ?? '';
-                    return [
-                      <input key="chk" type="checkbox" checked={checked} onChange={() => togglePlatform(p.id)} />,
-                      <span key="n" style={{ fontWeight: 'var(--font-medium)' }}>{p.name}</span>,
-                      <span key="c" className="mono">{p.code}</span>,
-                      <span key="s">{p.shortName}</span>,
-                      checked
-                        ? <input key="r" className="filter-input" style={{ width: 90, height: 30 }} value={rate} onChange={e => setPlatformRate(p.id, e.target.value)} placeholder="如8%" />
-                        : <span key="r" style={{ color: 'var(--color-neutral-300)' }}>—</span>,
-                      <span key="cp">{p.contactPerson}</span>,
-                    ];
-                  })}
-                />
-              </div>
-              <div style={{ display: 'flex', alignItems: 'center', gap: 'var(--space-2)', padding: 'var(--space-3)', background: SECONDARY_LIGHT, borderRadius: 'var(--radius-md)', border: `1px dashed ${SECONDARY}40` }}>
-                <span style={{ fontSize: 'var(--text-xs)', color: 'var(--color-neutral-500)', flexShrink: 0 }}>快速新增平台：</span>
-                <input className="filter-input" style={{ flex: 1 }} placeholder="输入平台简称，回车新增" value={quickPlatformName} onChange={e => setQuickPlatformName(e.target.value)} onKeyDown={e => { if (e.key === 'Enter') handleQuickAdd(); }} />
-                <Button size="sm" onClick={handleQuickAdd} disabled={!quickPlatformName.trim()}>新增</Button>
-              </div>
-            </>
-          )}
         </div>
         <div className="drawer-footer">
           <Button variant="ghost" onClick={onCancel}>关闭</Button>

@@ -1,6 +1,6 @@
 /**
  * 客户详情抽屉 · 「结算与资金」TAB
- * 聚合展示：资金概览（预存余额 / 应收未收 / 待开票 / 退货处理中）+ 结算信息（含账期天数、授信额度、客户扣点、税号）
+ * 聚合展示：资金概览（预存余额 / 应收未收 / 待开票 / 退货处理中）+ 结算信息（含账期天数、授信额度、税号）
  * + 预存余额与流水（跳转收款管理预收款登记）+ 应收与结算单（跳转销售结算 / 收款管理）+ 退货记录（跳转销售退货）
  * + 结算账户 + 开票信息。
  */
@@ -31,7 +31,6 @@ interface EditFinanceDraft {
   paymentTermDays: string;
   creditLimit: string;
   taxNo: string;
-  customerRate: string;
 }
 
 interface Props {
@@ -67,7 +66,7 @@ export default function CustomerFinanceTab({ customer, fin, editFinance, setEdit
         )}
       </DrawerSection>
 
-      {/* 2. 结算信息（可编辑：结算方式 / 账期天数 / 授信额度 / 客户扣点 / 税号） */}
+      {/* 2. 结算信息（可编辑：结算方式 / 账期天数 / 授信额度 / 税号；扣点在扣点设置维护） */}
       {customer.type !== 'personal' && (
         <DrawerSection title="结算信息">
           {editFinance ? (
@@ -113,19 +112,6 @@ export default function CustomerFinanceTab({ customer, fin, editFinance, setEdit
                   onChange={(e) => setEditFinance({ ...editFinance, creditLimit: e.target.value })}
                 />
               </div>
-              <div>
-                <label className="drawer-label">客户扣点（%，0-100）</label>
-                <input
-                  className="filter-input mono"
-                  type="number"
-                  min={0}
-                  max={100}
-                  placeholder="留空=未设置"
-                  style={{ width: '100%', minWidth: 0 }}
-                  value={editFinance.customerRate}
-                  onChange={(e) => setEditFinance({ ...editFinance, customerRate: e.target.value })}
-                />
-              </div>
               <div style={{ gridColumn: 'span 2' }}>
                 <label className="drawer-label">税号</label>
                 <input
@@ -141,7 +127,7 @@ export default function CustomerFinanceTab({ customer, fin, editFinance, setEdit
               <InfoItem label="结算方式" emph>{customer.settlementMethod || '—'}</InfoItem>
               <InfoItem label="账期天数" mono>{customer.paymentTermDays != null ? `${customer.paymentTermDays} 天` : '—'}</InfoItem>
               <InfoItem label="授信额度" mono>{customer.creditLimit != null ? money(customer.creditLimit) : '—'}</InfoItem>
-              <InfoItem label="客户扣点" mono emph>{customer.customerRate != null ? `${customer.customerRate}%` : '—'}</InfoItem>
+              <InfoItem label="淡茶扣点（默认）" mono emph>{customer.dachaRate != null ? `${customer.dachaRate}%` : '未设置'}</InfoItem>
               <InfoItem label="税号" span={2} mono>{customer.taxNo || '—'}</InfoItem>
             </InfoGrid>
           )}

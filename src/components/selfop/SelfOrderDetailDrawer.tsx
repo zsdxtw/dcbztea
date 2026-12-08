@@ -123,6 +123,11 @@ export default function SelfOrderDetailDrawer({ orderId, onClose }: { orderId: s
     const purchaseRows = planRows.filter((x) => Number(x.purchaseQty) > 0);
     for (const r of purchaseRows) {
       if (!r.supplierId) { setPlanError(`请为「${r.productName}」选择供货方`); return; }
+      const sp = suppliers.find((s) => s.id === r.supplierId);
+      if (!sp || (!sp.types.includes('brand') && !sp.types.includes('supplier'))) {
+        setPlanError(`「${r.productName}」供货方仅限品牌商 / 供应商（服务商不参与自营采购）`);
+        return;
+      }
       if (r.purchaseType === 'inbound' && !r.purchaseWarehouseId) { setPlanError(`请为「${r.productName}」选择入仓仓`); return; }
     }
     const groups = new Map<string, { purchaseType: 'inbound' | 'direct'; supplierId: string; rows: PlanRow[] }>();
@@ -304,7 +309,7 @@ export default function SelfOrderDetailDrawer({ orderId, onClose }: { orderId: s
             <div style={{ padding: 'var(--space-3)', border: '1px solid var(--color-neutral-100)', borderRadius: 'var(--radius-md)' }}>
               <div style={{ fontSize: 'var(--text-sm)', fontWeight: 600, marginBottom: 4 }}>供应方案 · {current.code}</div>
               <div style={{ fontSize: 'var(--text-xs)', color: 'var(--color-neutral-400)', marginBottom: 'var(--space-2)' }}>
-                库存发货可选自有仓、合作仓寄售；以销定采需选择<strong>采购类型</strong>（直发采购 / 入库采购）和<strong>供货方</strong>，入库采购再选入仓仓。提交后按「类型 + 供货方」生成采购申请；实际采购数量、箱规取整与尾货去向由采购员生成采购单时确认。
+                库存发货可选自有仓、合作仓寄售；以销定采需选择<strong>采购类型</strong>（直发采购 / 入库采购）和<strong>供货方</strong>（仅品牌商 / 供应商，服务商只承接转派、不参与自营采购），入库采购再选入仓仓。提交后按「类型 + 供货方」生成采购申请；实际采购数量、箱规取整与尾货去向由采购员生成采购单时确认。
               </div>
               <table className="detail-inline-table" style={{ marginBottom: 'var(--space-2)' }}>
                 <thead><tr><th>商品</th><th>订单数量</th><th>自有仓可用</th><th>自有仓发货</th><th>寄售可用</th><th>寄售发货</th><th>需采购数量</th><th>采购类型</th><th>供货方</th><th>入仓仓</th></tr></thead>
