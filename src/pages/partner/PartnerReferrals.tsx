@@ -337,7 +337,7 @@ export default function PartnerReferrals() {
       {/* 新增推介弹窗 */}
       {creating && (
         <div className="category-dialog-overlay" onClick={() => setCreating(false)}>
-          <div className="category-dialog" onClick={(e) => e.stopPropagation()} style={{ width: 800, maxWidth: '94vw' }}>
+          <div className="category-dialog" onClick={(e) => e.stopPropagation()} style={{ width: 800, maxWidth: '94vw', height: '78vh', maxHeight: 'calc(100vh - 48px)', overflowY: 'auto' }}>
             <h3 style={{ fontSize: 'var(--text-lg)', fontWeight: 'var(--font-semibold)', marginBottom: 4 }}>新增业务推介</h3>
             <div style={{ fontSize: 12, color: 'var(--pk-ink3)', marginBottom: 14, lineHeight: 1.7 }}>
               {bizType === 'join'

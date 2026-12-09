@@ -180,7 +180,7 @@ export default function SalesReturnCreateDialog({ open, onClose, onCreated, init
       <div
         className="category-dialog"
         onClick={(e) => e.stopPropagation()}
-        style={{ width: 920, maxWidth: '94vw', maxHeight: '88vh', padding: 0, display: 'flex', flexDirection: 'column', overflow: 'hidden' }}
+        style={{ width: 920, maxWidth: '94vw', height: '88vh', maxHeight: 'calc(100vh - 48px)', padding: 0, display: 'flex', flexDirection: 'column', overflow: 'hidden' }}
       >
         {/* 标题栏（对齐新建销售单弹窗） */}
         <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', padding: '16px 24px', borderBottom: '1px solid var(--color-border-primary)', flexShrink: 0 }}>

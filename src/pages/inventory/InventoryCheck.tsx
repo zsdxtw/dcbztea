@@ -107,7 +107,7 @@ export default function InventoryCheck() {
 
       {editing && (
         <div className="category-dialog-overlay" onClick={() => setEditing(null)}>
-          <div className="category-dialog" onClick={(e) => e.stopPropagation()} style={{ width: 760, maxWidth: '94vw', maxHeight: '90vh', overflowY: 'auto' }}>
+          <div className="category-dialog" onClick={(e) => e.stopPropagation()} style={{ width: 760, maxWidth: '94vw', height: '90vh', maxHeight: 'calc(100vh - 48px)', overflowY: 'auto' }}>
             <div style={{ fontSize: 'var(--text-lg)', fontWeight: 'var(--font-semibold)', marginBottom: 4 }}>盘点录入 · {editing.code}</div>
             <div style={{ fontSize: 'var(--text-sm)', color: 'var(--color-neutral-500)', marginBottom: 'var(--space-3)' }}>{editing.warehouseName} · 实盘数量与账面不一致时提交差异</div>
             <table className="detail-inline-table" style={{ marginBottom: 'var(--space-3)' }}>

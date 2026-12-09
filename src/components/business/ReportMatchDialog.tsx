@@ -195,23 +195,29 @@ export default function ReportMatchDialog({ open, order, items, onClose, onConfi
 
   return (
     <div className="category-dialog-overlay" onClick={onClose}>
-      <div className="category-dialog" onClick={(e) => e.stopPropagation()} style={{ width: 900, maxWidth: '94vw' }}>
-        <div style={{ fontSize: 'var(--text-lg)', fontWeight: 'var(--font-semibold)', marginBottom: 'var(--space-2)' }}>
+      <div
+        className="category-dialog category-dialog--fixed"
+        onClick={(e) => e.stopPropagation()}
+        style={{ width: 900, maxWidth: '94vw', height: '80vh', maxHeight: 'calc(100vh - 48px)' }}
+      >
+        <div style={{ fontSize: 'var(--text-lg)', fontWeight: 'var(--font-semibold)', marginBottom: 'var(--space-2)', flexShrink: 0 }}>
           匹配报备 · {order.code}
         </div>
-        <div style={{ fontSize: 'var(--text-sm)', color: 'var(--color-neutral-500)', marginBottom: 'var(--space-3)', lineHeight: 1.7 }}>
+        <div style={{ fontSize: 'var(--text-sm)', color: 'var(--color-neutral-500)', marginBottom: 'var(--space-3)', lineHeight: 1.7, flexShrink: 0 }}>
           {order.customerName} · {order.customerRegion} · {money(order.totalAmount)} · 共 {items.length} 种商品。
           报备匹配由人工处理：请查看报备列表并勾选命中的报备记录（「命中提示」仅作参考），确认后整单直接转出至所选报备服务商。
         </div>
 
-        <ReportMatchPicker order={order} items={items} checked={checked} onCheckedChange={setChecked} />
+        <div className="category-dialog__body">
+          <ReportMatchPicker order={order} items={items} checked={checked} onCheckedChange={setChecked} />
+        </div>
 
-        <div style={{ marginTop: 'var(--space-2)', fontSize: 'var(--text-xs)', color: 'var(--color-neutral-400)', lineHeight: 1.7 }}>
+        <div style={{ marginTop: 'var(--space-2)', fontSize: 'var(--text-xs)', color: 'var(--color-neutral-400)', lineHeight: 1.7, flexShrink: 0 }}>
           {firstReport ? `确认后整单直接转出至「${firstReport.partnerName}」，等待合作商接单；多选时全部勾选报备记录为匹配信息。` : '请至少勾选一条报备记录后确认。'}
           无货源订单报备确认后订单退回待分发，由平台自营或转派服务商。
         </div>
 
-        <div style={{ display: 'flex', justifyContent: 'flex-end', gap: 'var(--space-3)', marginTop: 'var(--space-3)' }}>
+        <div className="category-dialog__footer" style={{ display: 'flex', justifyContent: 'flex-end', gap: 'var(--space-3)', paddingTop: 'var(--space-3)' }}>
           <Button variant="ghost" onClick={onClose}>关闭</Button>
           <Button disabled={checked.length === 0} onClick={() => onConfirm(checked)}>{confirmLabel}</Button>
         </div>

@@ -95,7 +95,7 @@ export default function InventorySalesOutbound() {
 
       {picking && (
         <div className="category-dialog-overlay" onClick={() => setPicking(null)}>
-          <div className="category-dialog" onClick={(e) => e.stopPropagation()} style={{ width: 900, maxWidth: '94vw', maxHeight: '90vh', overflowY: 'auto' }}>
+          <div className="category-dialog" onClick={(e) => e.stopPropagation()} style={{ width: 900, maxWidth: '94vw', height: '90vh', maxHeight: 'calc(100vh - 48px)', overflowY: 'auto' }}>
             <div style={{ fontSize: 'var(--text-lg)', fontWeight: 'var(--font-semibold)', marginBottom: 4 }}>{picking.consign ? '寄售发货登记' : '拣货出库'} · {picking.code}</div>
             <div style={{ fontSize: 'var(--text-sm)', color: 'var(--color-neutral-500)', marginBottom: 'var(--space-3)' }}>
               发货仓：<strong>{picking.warehouseName}</strong>{picking.consign ? '（合作仓 · 寄售库存）' : ''} · 履约单 {picking.orderCode ?? '—'}

@@ -92,7 +92,7 @@ interface ShipDialogState {
 function CompareMgmtDialog({ orders, onClose }: { orders: PartnerOrder[]; onClose: () => void }) {
   return (
     <div className="category-dialog-overlay" onClick={onClose}>
-      <div className="category-dialog" onClick={(e) => e.stopPropagation()} style={{ width: 860, maxWidth: '94vw', maxHeight: '82vh', display: 'flex', flexDirection: 'column' }}>
+      <div className="category-dialog" onClick={(e) => e.stopPropagation()} style={{ width: 860, maxWidth: '94vw', height: '82vh', maxHeight: 'calc(100vh - 48px)', display: 'flex', flexDirection: 'column', overflow: 'hidden' }}>
         <div style={{ fontSize: 'var(--text-lg)', fontWeight: 'var(--font-semibold)', marginBottom: 6 }}>比单管理</div>
         <div style={{ fontSize: 'var(--text-xs)', color: 'var(--color-text-tertiary)', marginBottom: 'var(--space-3)' }}>
           我报名过或中单的全部比单订单：查看报名报价、中单结果与履约进度。
@@ -158,7 +158,7 @@ function SignUpDialog({ state, tick, myId, myName, onClose, onDone }: {
   };
   return (
     <div className="category-dialog-overlay" onClick={onClose}>
-      <div className="category-dialog" onClick={(e) => e.stopPropagation()} style={{ width: 800, maxWidth: '94vw', maxHeight: '85vh', display: 'flex', flexDirection: 'column' }}>
+      <div className="category-dialog" onClick={(e) => e.stopPropagation()} style={{ width: 800, maxWidth: '94vw', height: '85vh', maxHeight: 'calc(100vh - 48px)', display: 'flex', flexDirection: 'column', overflow: 'hidden' }}>
         <div style={{ fontSize: 'var(--text-lg)', fontWeight: 'var(--font-semibold)', marginBottom: 4 }}>比单报名 · {o.code}</div>
         <div style={{ fontSize: 'var(--text-xs)', color: 'var(--color-text-tertiary)', marginBottom: 'var(--space-3)', lineHeight: 1.7 }}>
           客户 {o.customerName} · 订单金额 {money(o.totalAmount)}
@@ -253,7 +253,7 @@ function ShipDialog({ state, onClose, onDone }: {
 
   return (
     <div className="category-dialog-overlay" onClick={onClose}>
-      <div className="category-dialog" onClick={(e) => e.stopPropagation()} style={{ width: 800, maxWidth: '94vw', maxHeight: '85vh', display: 'flex', flexDirection: 'column' }}>
+      <div className="category-dialog" onClick={(e) => e.stopPropagation()} style={{ width: 800, maxWidth: '94vw', height: '85vh', maxHeight: 'calc(100vh - 48px)', display: 'flex', flexDirection: 'column', overflow: 'hidden' }}>
         <div style={{ fontSize: 'var(--text-lg)', fontWeight: 'var(--font-semibold)', marginBottom: 4 }}>发货 · {o.code}</div>
         <div style={{ fontSize: 'var(--text-xs)', color: 'var(--color-text-tertiary)', marginBottom: 'var(--space-3)' }}>
           客户 {o.customerName} · 收货 {o.receiver}（{o.receiverPhone}）· {o.receiverAddress}
@@ -847,7 +847,7 @@ export default function PartnerOrders() {
       {shipOf && <ShipDialog state={shipOf} onClose={() => setShipOf(null)} onDone={flash} />}
       {returnsOpen && (
         <div className="category-dialog-overlay" onClick={() => setReturnsOpen(false)}>
-          <div className="category-dialog" onClick={(e) => e.stopPropagation()} style={{ width: 1100, maxWidth: '94vw', maxHeight: '86vh', overflowY: 'auto' }}>
+          <div className="category-dialog" onClick={(e) => e.stopPropagation()} style={{ width: 1100, maxWidth: '94vw', height: '86vh', maxHeight: 'calc(100vh - 48px)', overflowY: 'auto' }}>
             <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', marginBottom: 8 }}>
               <div style={{ fontSize: 'var(--text-lg)', fontWeight: 'var(--font-semibold)' }}>退货管理</div>
               <Button variant="ghost" onClick={() => setReturnsOpen(false)}>关闭</Button>

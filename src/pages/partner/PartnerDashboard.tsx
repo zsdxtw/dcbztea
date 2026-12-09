@@ -198,7 +198,7 @@ export default function PartnerDashboard() {
       {/* 公告详情弹窗 */}
       {noticeDetail && (
         <div className="category-dialog-overlay" onClick={() => setNoticeDetail(null)}>
-          <div className="category-dialog" onClick={e => e.stopPropagation()} style={{ width: 800, maxWidth: '94vw', maxHeight: '80vh', display: 'flex', flexDirection: 'column' }}>
+          <div className="category-dialog" onClick={e => e.stopPropagation()} style={{ width: 800, maxWidth: '94vw', height: '80vh', maxHeight: 'calc(100vh - 48px)', display: 'flex', flexDirection: 'column', overflow: 'hidden' }}>
             <h3 style={{ fontSize: 17, fontWeight: 600, marginBottom: 6 }}>
               {noticeDetail.pinned && <span style={{ color: '#01795D', marginRight: 4 }}>[置顶]</span>}
               {noticeDetail.title}

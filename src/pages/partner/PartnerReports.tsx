@@ -481,7 +481,7 @@ export default function PartnerReports() {
       {/* 新增报备弹窗 */}
       {showAdd && (
         <div className="category-dialog-overlay" onClick={() => setShowAdd(false)}>
-          <div className="category-dialog" onClick={e => e.stopPropagation()} style={{ width: 860, maxWidth: '94vw', maxHeight: '88vh', display: 'flex', flexDirection: 'column' }}>
+          <div className="category-dialog" onClick={e => e.stopPropagation()} style={{ width: 860, maxWidth: '94vw', height: '88vh', maxHeight: 'calc(100vh - 48px)', display: 'flex', flexDirection: 'column', overflow: 'hidden' }}>
             <div className="pk-dialog-title">新增报备</div>
             <div style={{ flex: 1, minHeight: 0, overflowY: 'auto' }}>
 

@@ -545,7 +545,7 @@ export default function ExternalOrders() {
         const minQuote = cmp.quotes.length > 0 ? Math.min(...cmp.quotes.map((q) => q.amount)) : 0;
         return (
           <div className="category-dialog-overlay" onClick={() => setEnrollOf(null)}>
-            <div className="category-dialog" onClick={(e) => e.stopPropagation()} style={{ width: 880, maxWidth: '94vw', maxHeight: '85vh', overflowY: 'auto' }}>
+            <div className="category-dialog" onClick={(e) => e.stopPropagation()} style={{ width: 880, maxWidth: '94vw', height: '85vh', maxHeight: 'calc(100vh - 48px)', overflowY: 'auto' }}>
               <div style={{ fontSize: 'var(--text-lg)', fontWeight: 'var(--font-semibold)', marginBottom: 'var(--space-2)' }}>报名处理 · {enrollOrder.code}</div>
               <div style={{ fontSize: 'var(--text-sm)', color: 'var(--color-neutral-500)', marginBottom: 'var(--space-3)', lineHeight: 1.7 }}>
                 该笔<strong>转派比单中</strong>订单的公开报名情况（仅服务商参加·扣点模式，报价不得低于底价），支持<strong>延长报名</strong>、<strong>评分定标</strong>
@@ -663,7 +663,7 @@ export default function ExternalOrders() {
       {/* ── 拆单弹窗（预生成，与销售单处理一致） ── */}
       {splitting && (
         <div className="category-dialog-overlay" onClick={() => setSplitting(null)}>
-          <div className="category-dialog" onClick={(e) => e.stopPropagation()} style={{ width: 980, maxWidth: '94vw', maxHeight: '90vh', display: 'flex', flexDirection: 'column' }}>
+          <div className="category-dialog" onClick={(e) => e.stopPropagation()} style={{ width: 980, maxWidth: '94vw', height: '90vh', maxHeight: 'calc(100vh - 48px)', display: 'flex', flexDirection: 'column', overflow: 'hidden' }}>
             <div style={{ fontSize: 'var(--text-lg)', fontWeight: 'var(--font-semibold)', marginBottom: 'var(--space-2)', flexShrink: 0 }}>拆单 · {splitting.code}</div>
             <div style={{ fontSize: 'var(--text-sm)', color: 'var(--color-neutral-500)', marginBottom: 'var(--space-3)', lineHeight: 1.7, flexShrink: 0 }}>
               填写拆出数量后点击「拆出」预生成履约单 TAB；可生成多张、删除后数量归还。未拆出的剩余数量作为末尾虚线「剩余部分」TAB，随确认一并生成履约单；无剩余数量时不显示该虚线 TAB。

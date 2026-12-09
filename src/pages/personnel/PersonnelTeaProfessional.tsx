@@ -222,7 +222,7 @@ export default function PersonnelTeaProfessional() {
       {/* 详情/新增抽屉 */}
       {showDrawer && drawerMode === 'view' && selectedPerson && (
         <div className="category-dialog-overlay" onClick={() => setShowDrawer(false)}>
-          <div className="category-dialog" onClick={e => e.stopPropagation()} style={{ maxWidth: 720, maxHeight: '90vh', overflow: 'auto' }}>
+          <div className="category-dialog" onClick={e => e.stopPropagation()} style={{ maxWidth: 720, height: '90vh', maxHeight: 'calc(100vh - 48px)', overflow: 'auto' }}>
             {/* 头部 */}
             <div style={{ display: 'flex', alignItems: 'center', gap: 'var(--space-4)', marginBottom: 'var(--space-5)' }}>
               <div style={{
@@ -379,7 +379,7 @@ export default function PersonnelTeaProfessional() {
       {/* 新增抽屉 */}
       {showDrawer && drawerMode === 'add' && (
         <div className="category-dialog-overlay" onClick={() => setShowDrawer(false)}>
-          <div className="category-dialog" onClick={e => e.stopPropagation()} style={{ maxWidth: 640, maxHeight: '90vh', overflow: 'auto' }}>
+          <div className="category-dialog" onClick={e => e.stopPropagation()} style={{ maxWidth: 640, height: '90vh', maxHeight: 'calc(100vh - 48px)', overflow: 'auto' }}>
             <h3 style={{ marginBottom: 'var(--space-4)' }}>新增茶人</h3>
             <p style={{ color: 'var(--color-text-tertiary)', fontSize: 'var(--text-sm)', marginBottom: 'var(--space-4)' }}>请填写茶人基本信息，保存后可补充证书、获奖、报价等详细信息。</p>
 

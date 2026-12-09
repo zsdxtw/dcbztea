@@ -45,7 +45,7 @@ export default function TakebackDialog({ order, onClose, onDone }: {
 
   return (
     <div className="category-dialog-overlay" onClick={onClose}>
-      <div className="category-dialog" style={{ width: 640 }} onClick={(e) => e.stopPropagation()}>
+      <div className="category-dialog" style={{ width: 640, height: '70vh', maxHeight: 'calc(100vh - 48px)', overflowY: 'auto' }} onClick={(e) => e.stopPropagation()}>
         <div style={{ fontSize: 'var(--text-lg)', fontWeight: 'var(--font-semibold)', marginBottom: 4 }}>取回订单 · {order.code}</div>
         <div style={{ fontSize: 'var(--text-sm)', color: 'var(--color-neutral-500)', lineHeight: 1.7, marginBottom: 'var(--space-4)' }}>
           从 <strong>{order.path === 'self' ? '自营' : (order.partnerName ?? '合作商')}</strong> 取回，取回后进入履约单分发。

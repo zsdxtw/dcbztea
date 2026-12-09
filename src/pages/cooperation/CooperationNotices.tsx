@@ -154,7 +154,7 @@ export default function CooperationNotices() {
       {/* 新增/编辑弹窗 */}
       {dialogOpen && (
         <div className="category-dialog-overlay" onClick={() => setDialogOpen(false)}>
-          <div className="category-dialog" onClick={(e) => e.stopPropagation()} style={{ width: 560, maxWidth: '94vw', maxHeight: '85vh', display: 'flex', flexDirection: 'column' }}>
+          <div className="category-dialog" onClick={(e) => e.stopPropagation()} style={{ width: 560, maxWidth: '94vw', height: '85vh', maxHeight: 'calc(100vh - 48px)', display: 'flex', flexDirection: 'column', overflow: 'hidden' }}>
             <h3 style={{ fontSize: 'var(--text-lg)', fontWeight: 'var(--font-semibold)', marginBottom: 'var(--space-4)' }}>{editingId ? '编辑公告' : '新增公告'}</h3>
             <div style={{ flex: 1, minHeight: 0, overflowY: 'auto', display: 'flex', flexDirection: 'column', gap: 'var(--space-3)' }}>
               <div>
@@ -194,7 +194,7 @@ export default function CooperationNotices() {
       {/* 预览弹窗（工作台所见样式） */}
       {previewing && (
         <div className="category-dialog-overlay" onClick={() => setPreviewing(null)}>
-          <div className="category-dialog" onClick={(e) => e.stopPropagation()} style={{ width: 560, maxWidth: '94vw', maxHeight: '80vh', display: 'flex', flexDirection: 'column' }}>
+          <div className="category-dialog" onClick={(e) => e.stopPropagation()} style={{ width: 560, maxWidth: '94vw', height: '80vh', maxHeight: 'calc(100vh - 48px)', display: 'flex', flexDirection: 'column', overflow: 'hidden' }}>
             <h3 style={{ fontSize: 'var(--text-lg)', fontWeight: 'var(--font-semibold)', marginBottom: 6 }}>
               {previewing.pinned && previewing.status === 'published' && <span style={{ color: 'var(--color-module-current-base)', marginRight: 4 }}>[置顶]</span>}
               {previewing.title}

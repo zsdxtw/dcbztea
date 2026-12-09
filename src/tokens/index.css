@@ -797,6 +797,10 @@ tbody tr:last-child td { border-bottom: none; }
 /* ── 新增弹窗 ── */
 .category-dialog-overlay { position: fixed; inset: 0; background: rgba(0,0,0,0.3); display: flex; align-items: center; justify-content: center; z-index: 1000; padding: 24px; }
 .category-dialog { background: var(--color-neutral-0); border-radius: var(--radius-xl); padding: var(--space-6); width: 400px; max-width: 94vw; max-height: calc(100vh - 48px); overflow-y: auto; box-shadow: var(--shadow-lg); }
+/* 固定高度弹窗：高度不随内容多少或 Tab 切换变化，仅内容区滚动，底部按钮固定 */
+.category-dialog.category-dialog--fixed { display: flex; flex-direction: column; overflow: hidden; }
+.category-dialog--fixed > .category-dialog__body { flex: 1 1 auto; min-height: 0; overflow-y: auto; overscroll-behavior: contain; }
+.category-dialog--fixed > .category-dialog__footer { flex: 0 0 auto; }
 .category-dialog-title { font-size: var(--text-lg); font-weight: 'var(--font-semibold)'; color: var(--color-neutral-800); margin-bottom: var(--space-5); }
 
 @media (max-width: 1023px) {

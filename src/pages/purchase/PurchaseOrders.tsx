@@ -212,7 +212,7 @@ export default function PurchaseOrders() {
       {/* 新建采购单 */}
       {creating && (
         <div className="category-dialog-overlay" onClick={() => setCreating(false)}>
-          <div className="category-dialog" onClick={(e) => e.stopPropagation()} style={{ width: 900, maxWidth: '94vw', maxHeight: '90vh', overflowY: 'auto' }}>
+          <div className="category-dialog" onClick={(e) => e.stopPropagation()} style={{ width: 900, maxWidth: '94vw', height: '90vh', maxHeight: 'calc(100vh - 48px)', overflowY: 'auto' }}>
             <div style={{ fontSize: 'var(--text-lg)', fontWeight: 'var(--font-semibold)', marginBottom: 'var(--space-2)' }}>新建采购单 · 备货采购</div>
             <div style={{ fontSize: 'var(--text-sm)', color: 'var(--color-neutral-500)', marginBottom: 'var(--space-3)' }}>
               供货方只能是品牌商和供应商；商品只能选「是否供货 = 是」的；带出采购报价，可改成采购实价。每行选择去向和收货仓。
@@ -290,7 +290,7 @@ export default function PurchaseOrders() {
       {/* 代登记发货 */}
       {shipping && (
         <div className="category-dialog-overlay" onClick={() => setShipping(null)}>
-          <div className="category-dialog" onClick={(e) => e.stopPropagation()} style={{ width: 760, maxWidth: '94vw' }}>
+          <div className="category-dialog" onClick={(e) => e.stopPropagation()} style={{ width: 760, maxWidth: '94vw', height: '76vh', maxHeight: 'calc(100vh - 48px)', overflowY: 'auto' }}>
             <div style={{ fontSize: 'var(--text-lg)', fontWeight: 'var(--font-semibold)', marginBottom: 4 }}>代登记发货 · {shipping.code}</div>
             <div style={{ fontSize: 'var(--text-sm)', color: 'var(--color-neutral-500)', marginBottom: 'var(--space-3)' }}>供货方：{shipping.supplierName}。每张采购发货单只填一个去向，可以分多次发。</div>
             <div style={{ display: 'flex', gap: 'var(--space-3)', marginBottom: 'var(--space-3)', flexWrap: 'wrap' }}>
@@ -345,7 +345,7 @@ export default function PurchaseOrders() {
       {/* 申请退货 */}
       {returning && (
         <div className="category-dialog-overlay" onClick={() => setReturning(null)}>
-          <div className="category-dialog" onClick={(e) => e.stopPropagation()} style={{ width: 640 }}>
+          <div className="category-dialog" onClick={(e) => e.stopPropagation()} style={{ width: 640, height: '70vh', maxHeight: 'calc(100vh - 48px)', overflowY: 'auto' }}>
             <div style={{ fontSize: 'var(--text-lg)', fontWeight: 'var(--font-semibold)', marginBottom: 'var(--space-3)' }}>申请退货 · {returning.code}</div>
             <table className="detail-inline-table" style={{ marginBottom: 'var(--space-3)' }}>
               <thead><tr><th>商品</th><th>可退数量</th><th>退货数量</th></tr></thead>

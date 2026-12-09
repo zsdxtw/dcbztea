@@ -121,7 +121,7 @@ export default function DirectDeliveryConfirm() {
 
       {consign && (
         <div className="category-dialog-overlay" onClick={() => setConsign(null)}>
-          <div className="category-dialog" onClick={(e) => e.stopPropagation()} style={{ width: 800, maxWidth: '94vw' }}>
+          <div className="category-dialog" onClick={(e) => e.stopPropagation()} style={{ width: 800, maxWidth: '94vw', height: '72vh', maxHeight: 'calc(100vh - 48px)', overflowY: 'auto' }}>
             <div style={{ fontSize: 'var(--text-lg)', fontWeight: 'var(--font-semibold)', marginBottom: 'var(--space-3)' }}>确认寄存入库 · {consign.shipment.code}</div>
             <div style={{ fontSize: 'var(--text-sm)', color: 'var(--color-neutral-500)', marginBottom: 'var(--space-3)' }}>寄存仓：{consign.shipment.warehouseName}。确认后该合作仓寄售库存增加，在途减少。</div>
             <table className="detail-inline-table" style={{ marginBottom: 'var(--space-3)' }}>

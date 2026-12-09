@@ -285,7 +285,7 @@ export default function PartnerSupplyOrders() {
 
       {shipping && (
         <div className="category-dialog-overlay" onClick={() => setShipping(null)}>
-          <div className="category-dialog" onClick={(e) => e.stopPropagation()} style={{ width: 720 }}>
+          <div className="category-dialog" onClick={(e) => e.stopPropagation()} style={{ width: 720, height: '72vh', maxHeight: 'calc(100vh - 48px)', overflowY: 'auto' }}>
             <div style={{ fontSize: 18, fontWeight: 600, marginBottom: 12 }}>登记发货 · {shipping.code}</div>
             {shipping.type === 'sales' && (() => {
               const requested = shipping.requestedAmount ?? shipping.items.reduce((s, i) => s + (i.requestedQty ?? i.quantity), 0);

@@ -663,9 +663,18 @@ function QuoteConfigurator({ customers, allowPlatformQuotes, selectedId, onSelec
       {/* 单品报价设置弹窗(参照合作商终端:跟随品牌 / 单独折扣 / 单独报价) */}
       {overrideDialog && (
         <div className="category-dialog-overlay" onClick={() => setOverrideDialog(null)}>
-          <div className="category-dialog" onClick={(e) => e.stopPropagation()} style={{ width: allowPlatformQuotes ? 720 : 480, maxWidth: '94vw' }}>
-            <h3 style={{ fontSize: 'var(--text-lg)', fontWeight: 'var(--font-semibold)', marginBottom: 4 }}>报价报编号</h3>
-            <div style={{ fontSize: 'var(--text-xs)', color: 'var(--color-text-tertiary)', marginBottom: 'var(--space-4)', lineHeight: 1.8 }}>
+          <div
+            className="category-dialog category-dialog--fixed"
+            onClick={(e) => e.stopPropagation()}
+            style={{
+              width: allowPlatformQuotes ? 720 : 480,
+              maxWidth: '94vw',
+              height: allowPlatformQuotes ? 560 : 460,
+              maxHeight: 'calc(100vh - 48px)',
+            }}
+          >
+            <h3 style={{ fontSize: 'var(--text-lg)', fontWeight: 'var(--font-semibold)', marginBottom: 4, flexShrink: 0 }}>报价报编号</h3>
+            <div style={{ fontSize: 'var(--text-xs)', color: 'var(--color-text-tertiary)', marginBottom: 'var(--space-4)', lineHeight: 1.8, flexShrink: 0 }}>
               {overrideDialog.product.name} · {overrideDialog.product.brand} · 市场价 {formatMoney(overrideDialog.product.marketPrice)}{cfg.brandDiscounts[overrideDialog.product.brand] !== undefined ? ` · 品牌折扣 ${cfg.brandDiscounts[overrideDialog.product.brand]}%` : ''}
               <br />
               {(() => {
@@ -679,7 +688,7 @@ function QuoteConfigurator({ customers, allowPlatformQuotes, selectedId, onSelec
               {' · '}京东价 {overrideDialog.product.jdPrice ? formatMoney(overrideDialog.product.jdPrice) : '—'} · 天猫价 {overrideDialog.product.tmallPrice ? formatMoney(overrideDialog.product.tmallPrice) : '—'}
             </div>
             {allowPlatformQuotes && (
-              <div style={{ display: 'flex', gap: 4, padding: 2, background: 'var(--color-neutral-100)', borderRadius: 'var(--radius-md)', marginBottom: 'var(--space-4)', width: 'fit-content' }}>
+              <div style={{ display: 'flex', gap: 4, padding: 2, background: 'var(--color-neutral-100)', borderRadius: 'var(--radius-md)', marginBottom: 'var(--space-4)', width: 'fit-content', flexShrink: 0 }}>
                 {([['direct', '直接销售'], ['platform', '经平台销售']] as const).map(([key, label]) => (
                   <button
                     key={key}
@@ -698,6 +707,7 @@ function QuoteConfigurator({ customers, allowPlatformQuotes, selectedId, onSelec
                 ))}
               </div>
             )}
+            <div className="category-dialog__body">
             {overrideDialog.tab === 'direct' && (<>
             {(() => {
               const labels = ([
@@ -791,7 +801,9 @@ function QuoteConfigurator({ customers, allowPlatformQuotes, selectedId, onSelec
               </div>
             )}
 
-            <div style={{ display: 'flex', justifyContent: 'flex-end', gap: 'var(--space-2)' }}>
+            </div>
+
+            <div className="category-dialog__footer" style={{ display: 'flex', justifyContent: 'flex-end', gap: 'var(--space-2)', paddingTop: 'var(--space-3)' }}>
               <Button variant="ghost" onClick={() => setOverrideDialog(null)}>关闭</Button>
               <Button onClick={saveOverride}>保存</Button>
             </div>

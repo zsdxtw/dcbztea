@@ -92,7 +92,7 @@ export default function PurchaseReturn() {
 
       {creating && (
         <div className="category-dialog-overlay" onClick={() => setCreating(false)}>
-          <div className="category-dialog" onClick={(e) => e.stopPropagation()} style={{ width: 680 }}>
+          <div className="category-dialog" onClick={(e) => e.stopPropagation()} style={{ width: 680, height: '72vh', maxHeight: 'calc(100vh - 48px)', overflowY: 'auto' }}>
             <div style={{ fontSize: 'var(--text-lg)', fontWeight: 'var(--font-semibold)', marginBottom: 'var(--space-3)' }}>新建采购退货单</div>
             <div style={{ marginBottom: 'var(--space-3)' }}>
               <label className="drawer-label">原采购单 *</label>

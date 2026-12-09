@@ -247,7 +247,7 @@ export default function PurchaseDemand() {
       {/* 新建申请 */}
       {creating && (
         <div className="category-dialog-overlay" onClick={() => setCreating(false)}>
-          <div className="category-dialog" onClick={(e) => e.stopPropagation()} style={{ width: 1000, maxWidth: '96vw', maxHeight: '92vh', overflowY: 'auto' }}>
+          <div className="category-dialog" onClick={(e) => e.stopPropagation()} style={{ width: 1000, maxWidth: '96vw', height: '88vh', maxHeight: 'calc(100vh - 48px)', overflowY: 'auto' }}>
             <div style={{ fontSize: 'var(--text-lg)', fontWeight: 'var(--font-semibold)', marginBottom: 4 }}>新建备货采购申请</div>
             <div style={{ fontSize: 'var(--text-sm)', color: 'var(--color-neutral-500)', marginBottom: 'var(--space-3)' }}>
               选择商品并填写申请数量、去向与收货仓；提交后生成备货采购申请，由采购员在采购申请列表生成采购单。
@@ -386,7 +386,7 @@ export default function PurchaseDemand() {
       {/* 生成采购单 */}
       {ordering && (
         <div className="category-dialog-overlay" onClick={() => setOrdering(null)}>
-          <div className="category-dialog" onClick={(e) => e.stopPropagation()} style={{ width: ordering.kind === 'sales' ? 900 : 760, maxWidth: '96vw' }}>
+          <div className="category-dialog" onClick={(e) => e.stopPropagation()} style={{ width: ordering.kind === 'sales' ? 900 : 760, maxWidth: '96vw', height: '80vh', maxHeight: 'calc(100vh - 48px)', overflowY: 'auto' }}>
             <div style={{ fontSize: 'var(--text-lg)', fontWeight: 'var(--font-semibold)', marginBottom: 4 }}>生成采购单 · {ordering.code}</div>
             <div style={{ fontSize: 'var(--text-sm)', color: 'var(--color-neutral-500)', marginBottom: 'var(--space-3)' }}>
               {ordering.kind === 'sales'

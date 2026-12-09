@@ -84,7 +84,7 @@ export default function InventoryReturnInbound() {
 
       {current && (
         <div className="category-dialog-overlay" onClick={() => setInspecting(null)}>
-          <div className="category-dialog" onClick={(e) => e.stopPropagation()} style={{ width: 900, maxWidth: '94vw', maxHeight: '90vh', overflowY: 'auto' }}>
+          <div className="category-dialog" onClick={(e) => e.stopPropagation()} style={{ width: 900, maxWidth: '94vw', height: '90vh', maxHeight: 'calc(100vh - 48px)', overflowY: 'auto' }}>
             <div style={{ fontSize: 'var(--text-lg)', fontWeight: 'var(--font-semibold)', marginBottom: 'var(--space-2)' }}>退货质检入库 · {current.code}</div>
             <table className="detail-inline-table" style={{ marginBottom: 'var(--space-3)' }}>
               <thead><tr><th>商品</th><th>退货数量</th><th>良品</th><th>次品</th><th>批次号</th><th>生产日期</th></tr></thead>

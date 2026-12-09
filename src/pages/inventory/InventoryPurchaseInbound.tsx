@@ -126,7 +126,7 @@ export default function InventoryPurchaseInbound() {
 
       {receiving && (
         <div className="category-dialog-overlay" onClick={() => setReceiving(null)}>
-          <div className="category-dialog" onClick={(e) => e.stopPropagation()} style={{ width: 980, maxWidth: '94vw', maxHeight: '90vh', overflowY: 'auto' }}>
+          <div className="category-dialog" onClick={(e) => e.stopPropagation()} style={{ width: 980, maxWidth: '94vw', height: '90vh', maxHeight: 'calc(100vh - 48px)', overflowY: 'auto' }}>
             <div style={{ fontSize: 'var(--text-lg)', fontWeight: 'var(--font-semibold)', marginBottom: 4 }}>收货验收 · {receiving.shipment.code}</div>
             <div style={{ fontSize: 'var(--text-sm)', color: 'var(--color-neutral-500)', marginBottom: 'var(--space-3)' }}>
               收货仓：<strong>{receiving.shipment.warehouseName ?? '—'}</strong> · 采购单 {receiving.doc.code} · 供货方 {receiving.doc.supplierName}
