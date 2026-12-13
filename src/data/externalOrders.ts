@@ -102,11 +102,11 @@ const baseSeeds: ExternalOrder[] = [
     receiver: '浦发银行采购中心', receiverPhone: '021-5888****', receiverAddress: '上海市浦东新区浦东南路500号',
     remark: '走京东慧采平台，需提供随货同行单',
     entryTime: '2026-10-24', operator: '运营老陈', sourceChannel: 'manual',
-    processStatus: 'self_pending',
+    processStatus: 'processed',
     path: 'self',
     history: [
       { time: '2026-10-24', action: '手工录入订单', detail: '天猫平台' },
-      { time: '2026-10-24', action: '选择自营路径', detail: '背对背采购 · 等待管理后台接单（销售订单 → 分发订单）' },
+      { time: '2026-10-24', action: '分发至自营（来单即接单）', detail: '可出库发货、以销定采' },
     ],
   },
 
@@ -544,13 +544,13 @@ function buildDemoOrders(): ExternalOrder[] {
     orders.push(order);
   }
 
-  /* ── 自营待安排 ×4 ── */
+  /* ── 自营已接单 ×4（来单即接单，待出库发货 / 以销定采） ── */
   for (let i = 0; i < 4; i++) {
     const s = next();
     orders.push(buildOne(s, {
       items: pickItems(s),
-      processStatus: 'self_pending',
-      history: [{ time: D(s), action: '选择自营路径', detail: '背对背采购 · 等待管理后台接单（销售订单 → 分发订单）' }],
+      processStatus: 'processed',
+      history: [{ time: D(s), action: '分发至自营（来单即接单）', detail: '可出库发货、以销定采' }],
       extra: { path: 'self' },
     }));
   }
@@ -1043,8 +1043,8 @@ const withSeedFulfillment = (o: ExternalOrder): ExternalOrder => {
     ...(['transit', 'confirmed'].includes(stage) ? { deliverTime: `${d} 18:40` } : {}),
     ...(stage === 'confirmed' ? { confirmTime: `${d} 20:15` } : {}),
   });
-  /* 已分发到履约主体 → 履约状态待接单（自营待安排 / 转派待接单） */
-  if (st === 'self_pending' || st === 'distribute_pending') return { ...o, fulfillment: mk('pending_accept') };
+  /* 已分发到履约主体 → 履约状态待接单（转派待接单；自营来单即已接单，见下方 processed 分支） */
+  if (st === 'distribute_pending') return { ...o, fulfillment: mk('pending_accept') };
   /* 合作商链：partnerStatus 与履约状态同枚举镜像 */
   if (o.partnerStatus && o.partnerStatus !== 'rejected') return { ...o, fulfillment: mk(o.partnerStatus === 'pending' ? 'pending_accept' : o.partnerStatus) };
   /* 自营链：按发货包裹推导（已接单[采购在途/到货待发] → 运输中 → 妥投） */

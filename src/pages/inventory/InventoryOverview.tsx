@@ -127,8 +127,8 @@ export default function InventoryOverview() {
         </Card>
 
         <div style={{ marginTop: 'var(--space-3)', fontSize: 'var(--text-xs)', color: 'var(--color-neutral-400)' }}>
-          已生成 {applications.length} 张采购申请；自营订单缺口请到「销售单自营 → 供应方案」提交采购。
-          {orders.filter((o) => o.path === 'self' && !o.selfPo).length > 0 && ' 当前存在待提交供应方案的自营订单。'}
+          已生成 {applications.length} 张采购申请；自营订单缺口请到「销售 → 自营履约 → 自营订单 → 以销定采」发起。
+          {orders.filter((o) => o.path === 'self').length > 0 && ' 自营订单可随时出库发货或发起以销定采。'}
         </div>
       </div>
     </>

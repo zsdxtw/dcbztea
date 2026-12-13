@@ -1,7 +1,7 @@
 /**
  * 采购 · 采购管理 · 采购申请（设计文档 7.1 / 8.1）
  * 需求池改为申请单（暂不审批）：待下单 → 生成采购单 / 取消。
- * 参考区：「待处理缺口」列出已接单但未提交供应方案的自营订单缺口。
+ * 参考区：「待处理缺口」列出仍有缺口但未发起以销定采的自营订单（缺口统一在自营订单发起）。
  */
 import { useEffect, useMemo, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
@@ -61,9 +61,9 @@ export default function PurchaseDemand() {
   const [supplierId, setSupplierId] = useState('');
   const [prices, setPrices] = useState<Record<string, string>>({});
   const [paymentStage, setPaymentStage] = useState<'prepay' | 'after_receipt'>('after_receipt');
-  /* 以销定采：实际采购数量、发货方式、多余数量去向 */
-  const [actualQty, setActualQty] = useState<Record<string, string>>({});
-  const [deliveryMode, setDeliveryMode] = useState<'warehouse' | 'direct'>('warehouse');
+  /* 以销定采：按商品拆分直发 / 入库数量、多余数量去向 */
+  const [directQty, setDirectQty] = useState<Record<string, string>>({});
+  const [warehouseQty, setWarehouseQty] = useState<Record<string, string>>({});
   const [deliveryWarehouseId, setDeliveryWarehouseId] = useState('');
   const [surplusDestination, setSurplusDestination] = useState<'own_warehouse' | 'consign'>('own_warehouse');
   const [surplusWarehouseId, setSurplusWarehouseId] = useState('');
@@ -71,11 +71,11 @@ export default function PurchaseDemand() {
   const shown = applications.filter((a) => (tab === 'all' ? true : a.status === tab));
   const supplier = suppliers.find((s) => s.id === supplierId);
 
-  /** 参考区：自营已接单未提交供应方案的缺口（已生成以销定采待下单申请的除外） */
+  /** 参考区：自营订单还有缺口、但尚未发起以销定采（缺口在自营订单里发起，采购不直接下单） */
   const selfGaps = useMemo(() => {
     const pendingSalesOrderIds = new Set(applications.filter((a) => a.kind === 'sales' && a.status === 'pending' && a.orderId).map((a) => a.orderId));
     const rows: { code: string; customer: string; items: { productName: string; netQty: number }[] }[] = [];
-    for (const o of orders.filter((x) => x.path === 'self' && ['self_pending', 'self_accepted'].includes(x.processStatus) && !x.selfPo && !pendingSalesOrderIds.has(x.id))) {
+    for (const o of orders.filter((x) => x.path === 'self' && x.processStatus === 'processed' && !pendingSalesOrderIds.has(x.id))) {
       const gap = buildSupplyPlan(o).filter((l) => l.netQty > 0);
       if (gap.length > 0) rows.push({ code: o.code, customer: o.customerName, items: gap.map((g) => ({ productName: g.productName, netQty: g.netQty })) });
     }
@@ -134,28 +134,46 @@ export default function PurchaseDemand() {
     const presetSupplier = a.supplierId ?? '';
     setSupplierId(presetSupplier); setPaymentStage('after_receipt');
     setPrices(Object.fromEntries(a.items.map((it) => [it.productId, String(presetSupplier ? resolveSupplierQuote(presetSupplier, it.productId, it.productName).price : (teaProducts.find((p) => p.id === it.productId)?.marketPrice ?? ''))])));
-    setActualQty(Object.fromEntries(a.items.map((it) => [it.productId, String(it.qty)])));
+    /* 默认全部入库采购；允许直发时由采购按商品改填直发数量 */
+    setDirectQty(Object.fromEntries(a.items.map((it) => [it.productId, '0'])));
+    setWarehouseQty(Object.fromEntries(a.items.map((it) => [it.productId, String(it.qty)])));
     const own = warehouses.find((w) => w.category !== 'partner' && w.defaultInbound) ?? warehouses.find((w) => w.category !== 'partner');
-    setDeliveryMode(a.purchaseType === 'direct' ? 'direct' : 'warehouse');
     setDeliveryWarehouseId(own?.id ?? '');
     setSurplusDestination('own_warehouse');
     setSurplusWarehouseId(own?.id ?? '');
     setNotice('');
   };
+  /** 以销定采每行：直发 + 入库 = 实际采购数量，多余 = 实际 − 申请 */
+  const rowTotalOf = (productId: string, applied: number) =>
+    (Number(directQty[productId] ?? 0) || 0) + (Number(warehouseQty[productId] ?? 0) || 0) || applied;
   const submitOrder = () => {
     if (!ordering || !supplier) { setNotice('请选择供货方（仅品牌商 / 供应商）'); return; }
     const isSales = ordering.kind === 'sales';
-    const actualOf = (productId: string, qty: number) => Number(actualQty[productId] ?? qty) || qty;
-    const hasSurplus = isSales && ordering.items.some((it) => actualOf(it.productId, it.qty) > it.qty);
+    const allowDirect = ordering.allowDirect ?? true;
+    if (isSales && !allowDirect && ordering.items.some((it) => (Number(directQty[it.productId] ?? 0) || 0) > 0)) {
+      setNotice('该申请由自营设定「不允许直发」，直发数量必须为 0'); return;
+    }
+    if (isSales && ordering.items.some((it) => rowTotalOf(it.productId, it.qty) < it.qty)) {
+      setNotice('每个商品的实际采购数量（直发 + 入库）不能小于申请数量'); return;
+    }
+    const hasSurplus = isSales && ordering.items.some((it) => rowTotalOf(it.productId, it.qty) > it.qty);
+    const needWarehouse = isSales && ordering.items.some((it) => (Number(warehouseQty[it.productId] ?? 0) || 0) > 0);
+    if (isSales && needWarehouse && !deliveryWarehouseId) { setNotice('请选择入库采购的入仓仓'); return; }
     const r = usePurchaseStore.getState().createDocFromApplication(ordering.id, {
       supplierId: supplier.id, supplierName: supplier.name, paymentStage,
       items: ordering.items.map((it) => ({
-        productId: it.productId, price: Number(prices[it.productId] ?? 0),
-        quantity: isSales ? actualOf(it.productId, it.qty) : undefined,
+        productId: it.productId,
+        price: Number(prices[it.productId] ?? 0),
+        ...(isSales
+          ? {
+            directQty: Number(directQty[it.productId] ?? 0) || 0,
+            warehouseQty: Number(warehouseQty[it.productId] ?? 0) || 0,
+          }
+          : { quantity: it.qty }),
       })),
-      deliveryMode: isSales ? deliveryMode : undefined,
-      warehouseId: isSales && deliveryMode === 'warehouse' ? deliveryWarehouseId : undefined,
-      warehouseDestination: isSales && deliveryMode === 'warehouse'
+      deliveryMode: undefined,
+      warehouseId: isSales && needWarehouse ? deliveryWarehouseId : undefined,
+      warehouseDestination: isSales && needWarehouse
         ? (warehouses.find((w) => w.id === deliveryWarehouseId)?.category === 'partner' ? 'consign' : 'own_warehouse')
         : undefined,
       surplusDestination: isSales ? surplusDestination : undefined,
@@ -170,9 +188,8 @@ export default function PurchaseDemand() {
       <ContentHeader title="采购申请" breadcrumbs={['采购', '采购管理', '采购申请']} actions={<Button onClick={openCreate}>新建备货采购申请</Button>} />
       <div className="content-body">
         <div style={{ marginBottom: 'var(--space-4)', fontSize: 'var(--text-sm)', color: 'var(--color-neutral-500)', padding: 'var(--space-3) var(--space-4)', background: 'var(--color-module-current-lightest)', borderRadius: 'var(--radius-md)', lineHeight: 1.7 }}>
-          采购申请分两类：<strong>入库采购</strong>（备货 / 以销定采先入仓）与 <strong>直发采购</strong>（以销定采直发客户）。
-          待下单 → 生成采购单：以销定采需填写实际采购数量，确认箱规取整与尾货去向。
-          直接新建采购单时系统会自动补一条已转采购单的申请，保证每张采购单都能查到需求来源。
+          采购申请是<strong>自营订单与采购之间的交接单据</strong>：采购场景分<strong>以销定采</strong>（自营订单发起，含商品与数量、是否允许直发）与<strong>采购备货</strong>（管理后台 / 库存预警发起）。
+          待下单 →「生成采购单」时由采购确定<strong>供货方、采购价、实际采购数量</strong>，并按商品分配<strong>直发客户 / 入库采购</strong>数量；两种类型自动拆成两张采购单。
         </div>
         <div style={{ display: 'flex', gap: 'var(--space-2)', marginBottom: 'var(--space-3)', flexWrap: 'wrap' }}>
           {([['pending', '待下单'], ['ordered', '已转采购单'], ['cancelled', '已取消'], ['all', '全部']] as const).map(([k, label]) => (
@@ -183,19 +200,30 @@ export default function PurchaseDemand() {
         </div>
         <Card style={{ padding: 0, marginBottom: 'var(--space-4)' }}>
           <Table
-            headers={['申请单号', '类型', '来源', '关联履约单', '申请商品', '数量合计', '去向', '期望到货日', '申请人', '申请时间', '状态', '操作']}
+            headers={['申请单号', '采购场景', '采购类型', '关联履约单', '申请商品', '数量合计', '允许直发', '期望到货日', '申请人', '申请时间', '状态', '操作']}
             rows={shown.map((a) => [
               <span key="c" className="cell-mono-emph">{a.code}</span>,
-              <span key="k" style={{ padding: '2px 8px', borderRadius: 'var(--radius-full)', fontSize: 'var(--text-xs)', fontWeight: 500, background: a.purchaseType === 'direct' ? '#E8F0FA' : '#F0F6E4', color: a.purchaseType === 'direct' ? '#0F64B5' : '#5C7A2A', whiteSpace: 'nowrap' }}>
-                {a.purchaseType === 'direct' ? '直发采购' : '入库采购'}
+              <span key="k">
+                <span style={{ padding: '2px 8px', borderRadius: 'var(--radius-full)', fontSize: 'var(--text-xs)', fontWeight: 500, background: a.kind === 'sales' ? '#E8EAF6' : '#F0F6E4', color: a.kind === 'sales' ? '#3949AB' : '#5C7A2A', whiteSpace: 'nowrap' }}>
+                  {a.kind === 'sales' ? '以销定采' : '采购备货'}
+                </span>
+                <span style={{ display: 'block', fontSize: 'var(--text-xs)', color: 'var(--color-neutral-400)', marginTop: 2 }}>{SOURCE_LABELS[a.source]}</span>
               </span>,
-              <span key="s" style={{ fontSize: 'var(--text-sm)' }}>{SOURCE_LABELS[a.source]}</span>,
+              <span key="ty" style={{ fontSize: 'var(--text-sm)' }}>
+                {a.kind === 'sales'
+                  ? (a.purchaseType === 'direct' ? '直发采购' : a.purchaseType === 'inbound' ? '入库采购' : '生成采购单时分配')
+                  : '入库采购'}
+              </span>,
               <span key="o" className="mono" style={{ fontSize: 'var(--text-xs)' }}>{a.orderCode ?? '—'}</span>,
               <span key="i" style={{ fontSize: 'var(--text-sm)' }}>{a.items.map((it) => `${it.productName}×${it.qty}`).join('、')}</span>,
               <span key="q" className="mono">{a.items.reduce((s, it) => s + it.qty, 0)}</span>,
-              <span key="d" style={{ fontSize: 'var(--text-sm)' }}>{a.kind === 'sales'
-                ? '生成采购单时确定'
-                : [...new Set(a.items.map((it) => it.destination === 'customer' ? '直发客户' : it.destination === 'consign' ? '寄存合作仓' : '入自有仓'))].join(' / ')}</span>,
+              <span key="d" style={{ fontSize: 'var(--text-sm)' }}>
+                {a.kind === 'sales'
+                  ? ((a.allowDirect ?? true)
+                    ? <span style={{ color: '#01795D' }}>允许直发客户</span>
+                    : <span style={{ color: '#B26A00' }}>仅入库采购</span>)
+                  : [...new Set(a.items.map((it) => it.destination === 'consign' ? '寄存合作仓' : '入自有仓'))].join(' / ')}
+              </span>,
               <span key="e" className="mono" style={{ fontSize: 'var(--text-sm)' }}>{a.expectedDate ?? '—'}</span>,
               <span key="p" style={{ fontSize: 'var(--text-sm)' }}>{a.applicant}</span>,
               <span key="t" className="mono" style={{ fontSize: 'var(--text-xs)' }}>{a.createTime}</span>,
@@ -212,24 +240,9 @@ export default function PurchaseDemand() {
           {shown.length === 0 && <div style={{ padding: 'var(--space-6)', textAlign: 'center', fontSize: 'var(--text-sm)', color: 'var(--color-neutral-400)' }}>暂无采购申请</div>}
         </Card>
 
-        <Card title={`合并采购建议（按商品）`} style={{ marginBottom: 'var(--space-4)' }}>
-          <div style={{ display: 'flex', gap: 'var(--space-2)', flexWrap: 'wrap' }}>
-            {[...applications.filter((a) => a.status === 'pending').flatMap((a) => a.items).reduce((m, it) => {
-              m.set(it.productId, { name: it.productName, qty: (m.get(it.productId)?.qty ?? 0) + it.qty });
-              return m;
-            }, new Map<string, { name: string; qty: number }>()).values()].map((x) => (
-              <span key={x.name} style={{ padding: '4px 12px', borderRadius: 'var(--radius-full)', border: '1px solid var(--color-neutral-200)', fontSize: 'var(--text-sm)', background: 'var(--color-neutral-50)' }}>
-                {x.name} · <strong className="mono" style={{ color: '#B26A00' }}>{x.qty}</strong> 件
-              </span>
-            ))}
-            {applications.filter((a) => a.status === 'pending').length === 0 && <span style={{ fontSize: 'var(--text-sm)', color: 'var(--color-neutral-400)' }}>暂无待下单申请，无需合并</span>}
-          </div>
-          <div style={{ fontSize: 'var(--text-xs)', color: 'var(--color-neutral-400)', marginTop: 8 }}>同一商品的待下单申请可合并成一张采购单，减少单据和运费；建议同一供货方、同一去向合并。</div>
-        </Card>
-
         <Card title={`参考区 · 待处理缺口（${selfGaps.length}）`}>
           <div style={{ fontSize: 'var(--text-sm)', color: 'var(--color-neutral-500)', marginBottom: 'var(--space-2)' }}>
-            以下自营订单已接单但还没提交供应方案，缺口在自营订单详情里处理，采购菜单不直接下单。
+            以下自营订单仍有待安排数量、但还没发起以销定采；缺口统一在「销售 → 自营履约 → 自营订单」发起，采购菜单不直接下单。
           </div>
           <Table
             headers={['履约单', '客户', '缺口商品', '操作']}
@@ -390,20 +403,20 @@ export default function PurchaseDemand() {
             <div style={{ fontSize: 'var(--text-lg)', fontWeight: 'var(--font-semibold)', marginBottom: 4 }}>生成采购单 · {ordering.code}</div>
             <div style={{ fontSize: 'var(--text-sm)', color: 'var(--color-neutral-500)', marginBottom: 'var(--space-3)' }}>
               {ordering.kind === 'sales'
-                ? '以销定采：填写实际采购数量（可大于申请数量，如整箱进货），确认入库采购 / 直发采购类型与尾货去向。'
+                ? `以销定采：确定供货方后，按商品分别填写「直发客户 / 入库采购」数量（合计可大于申请数量，如整箱进货），两种类型自动拆成两张采购单。${ordering.allowDirect === false ? ' 本申请由自营设定「不允许直发」，只能入库采购。' : ''}`
                 : '选供货方（品牌商 / 供应商），按采购报价带出，可改成采购实价。'}
             </div>
             <div style={{ display: 'flex', gap: 'var(--space-3)', marginBottom: 'var(--space-3)' }}>
               <div style={{ flex: 2 }}>
                 <label className="drawer-label">供货方 *</label>
-                <select className="filter-select" style={{ width: '100%' }} value={supplierId} disabled={!!ordering.supplierId} onChange={(e) => {
+                <select className="filter-select" style={{ width: '100%' }} value={supplierId} onChange={(e) => {
                   const id = e.target.value; setSupplierId(id);
                   setPrices(Object.fromEntries(ordering.items.map((it) => [it.productId, String(resolveSupplierQuote(id, it.productId, it.productName).price)])));
                 }}>
                   <option value="">请选择品牌商 / 供应商</option>
                   {suppliers.filter((s) => s.status === 'active' && (s.types.includes('brand') || s.types.includes('supplier'))).map((s) => <option key={s.id} value={s.id}>{s.name}</option>)}
                 </select>
-                {ordering.supplierId && <div style={{ fontSize: 'var(--text-xs)', color: 'var(--color-neutral-400)', marginTop: 2 }}>供货方由自营供应方案指定，不可替换</div>}
+                <div style={{ fontSize: 'var(--text-xs)', color: 'var(--color-neutral-400)', marginTop: 2 }}>供货方由采购确定（仅品牌商 / 供应商）；自营以销定采只提供商品与数量</div>
               </div>
               <div style={{ flex: 1 }}>
                 <label className="drawer-label">付款节点</label>
@@ -416,24 +429,15 @@ export default function PurchaseDemand() {
             {ordering.kind === 'sales' && (
               <div style={{ display: 'flex', gap: 'var(--space-3)', marginBottom: 'var(--space-3)', flexWrap: 'wrap' }}>
                 <div>
-                  <label className="drawer-label">采购类型 *</label>
-                  <select className="filter-select" value={deliveryMode} disabled={!!ordering.purchaseType} onChange={(e) => setDeliveryMode(e.target.value as typeof deliveryMode)}>
-                    <option value="warehouse">入库采购（先入仓再发货）</option>
-                    <option value="direct">直发采购（直发客户）</option>
+                  <label className="drawer-label">入库采购入仓仓 *</label>
+                  <select className="filter-select" value={deliveryWarehouseId} onChange={(e) => setDeliveryWarehouseId(e.target.value)}>
+                    <option value="">请选择入仓仓</option>
+                    {warehouses.filter((w) => w.category !== 'partner' || (w.acceptsConsignment ?? true)).map((w) => (
+                      <option key={w.id} value={w.id}>{w.name}{w.category === 'partner' ? '（合作仓寄存）' : ''}</option>
+                    ))}
                   </select>
                 </div>
-                {deliveryMode === 'warehouse' && (
-                  <div>
-                    <label className="drawer-label">入仓仓 *</label>
-                    <select className="filter-select" value={deliveryWarehouseId} onChange={(e) => setDeliveryWarehouseId(e.target.value)}>
-                      <option value="">请选择入仓仓</option>
-                      {warehouses.filter((w) => w.category !== 'partner' || (w.acceptsConsignment ?? true)).map((w) => (
-                        <option key={w.id} value={w.id}>{w.name}{w.category === 'partner' ? '（合作仓寄存）' : ''}</option>
-                      ))}
-                    </select>
-                  </div>
-                )}
-                {ordering.items.some((it) => Number(actualQty[it.productId] ?? it.qty) > it.qty) && (
+                {ordering.items.some((it) => rowTotalOf(it.productId, it.qty) > it.qty) && (
                   <>
                     <div>
                       <label className="drawer-label">多余数量去向 *</label>
@@ -464,25 +468,52 @@ export default function PurchaseDemand() {
               <thead>
                 <tr>
                   <th>商品</th><th>申请数量</th>
-                  {ordering.kind === 'sales' && <th>实际采购数量</th>}
+                  {ordering.kind === 'sales' && <th style={{ width: 110 }}>直发客户</th>}
+                  {ordering.kind === 'sales' && <th style={{ width: 110 }}>入库采购</th>}
+                  {ordering.kind === 'sales' && <th>合计</th>}
                   {ordering.kind === 'sales' && <th>多余数量</th>}
-                  <th>采购实价</th>
+                  <th style={{ width: 120 }}>采购实价</th>
                 </tr>
               </thead>
               <tbody>
                 {ordering.items.map((it) => {
-                  const actual = Number(actualQty[it.productId] ?? it.qty) || it.qty;
+                  const direct = Number(directQty[it.productId] ?? 0) || 0;
+                  const warehouseUse = Number(warehouseQty[it.productId] ?? 0) || 0;
+                  const total = ordering.kind === 'sales' ? (direct + warehouseUse || it.qty) : it.qty;
+                  const allowDirect = ordering.allowDirect ?? true;
                   return (
                     <tr key={it.productId}>
                       <td style={{ fontWeight: 500 }}>{it.productName}<span style={{ display: 'block', fontSize: 'var(--text-xs)', color: 'var(--color-neutral-400)' }}>{specOfProduct(it.productId, it.spec)}</span></td>
                       <td className="mono">{it.qty}</td>
                       {ordering.kind === 'sales' && (
-                        <td><input className="filter-input mono" style={{ width: 100, minWidth: 0 }} type="number" min={it.qty} value={actualQty[it.productId] ?? String(it.qty)} onChange={(e) => setActualQty((m) => ({ ...m, [it.productId]: e.target.value }))} /></td>
+                        <td>
+                          <input
+                            className="filter-input mono" type="number" min={0}
+                            disabled={!allowDirect}
+                            placeholder={allowDirect ? '0' : '不允许'}
+                            value={directQty[it.productId] ?? '0'}
+                            onChange={(e) => setDirectQty((m) => ({ ...m, [it.productId]: e.target.value }))}
+                            style={{ width: 90, minWidth: 0 }}
+                          />
+                        </td>
                       )}
                       {ordering.kind === 'sales' && (
-                        <td className="mono" style={{ color: actual > it.qty ? '#B26A00' : 'var(--color-neutral-400)' }}>{Math.max(0, actual - it.qty)}</td>
+                        <td>
+                          <input
+                            className="filter-input mono" type="number" min={0}
+                            value={warehouseQty[it.productId] ?? '0'}
+                            onChange={(e) => setWarehouseQty((m) => ({ ...m, [it.productId]: e.target.value }))}
+                            style={{ width: 90, minWidth: 0 }}
+                          />
+                        </td>
                       )}
-                      <td><input className="filter-input mono" style={{ width: 110, minWidth: 0 }} type="number" min={1} value={prices[it.productId] ?? ''} onChange={(e) => setPrices((m) => ({ ...m, [it.productId]: e.target.value }))} /></td>
+                      {ordering.kind === 'sales' && (
+                        <td className="mono" style={{ fontWeight: 500, color: total < it.qty ? '#C13A54' : undefined }}>{total}</td>
+                      )}
+                      {ordering.kind === 'sales' && (
+                        <td className="mono" style={{ color: total > it.qty ? '#B26A00' : 'var(--color-neutral-400)' }}>{Math.max(0, total - it.qty)}</td>
+                      )}
+                      <td><input className="filter-input mono" style={{ width: 100, minWidth: 0 }} type="number" min={1} value={prices[it.productId] ?? ''} onChange={(e) => setPrices((m) => ({ ...m, [it.productId]: e.target.value }))} /></td>
                     </tr>
                   );
                 })}

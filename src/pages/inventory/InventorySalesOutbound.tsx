@@ -42,10 +42,21 @@ export default function InventorySalesOutbound() {
     if (!company.trim() || !tracking.trim()) { setNotice('请填写快递公司和单号'); return; }
     const r = useInventoryStore.getState().pickOutbound(picking.id, { logisticsCompany: company, trackingNo: tracking, operator: '仓管' });
     if (!r.ok) { setNotice(r.msg); return; }
-    // 联动履约单：有销售发货即进入运输中
+    // 联动履约单：自营订单回写包裹与已发货数量；转派订单推进运输中
     const order = picking.orderId ? orders.find((o) => o.id === picking.orderId) : undefined;
     if (order) {
-      useOrderFlowStore.getState().advancePartner(order.id, 'shipping');
+      if (order.path === 'self') {
+        useOrderFlowStore.getState().selfOutboundCompleted(order.id, {
+          code: picking.code,
+          warehouseId: picking.warehouseId,
+          warehouseName: picking.warehouseName,
+          logisticsCompany: company.trim(),
+          trackingNo: tracking.trim(),
+          items: picking.items.map((it) => ({ productId: it.productId, productName: it.productName, qty: it.qty })),
+        });
+      } else {
+        useOrderFlowStore.getState().advancePartner(order.id, 'shipping');
+      }
     }
     setPicking(null); setNotice('');
   };
@@ -55,8 +66,8 @@ export default function InventorySalesOutbound() {
       <ContentHeader title="销售出库" breadcrumbs={['仓储', '出入库作业', '销售出库']} />
       <div className="content-body">
         <div style={{ marginBottom: 'var(--space-4)', fontSize: 'var(--text-sm)', color: 'var(--color-neutral-500)', padding: 'var(--space-3) var(--space-4)', background: 'var(--color-module-current-lightest)', borderRadius: 'var(--radius-md)', lineHeight: 1.7 }}>
-          出库是一个<strong>共用作业</strong>：仓管在这里操作，自营运营在「销售 → 自营履约 → 自营订单 → 出库发货」操作，两边是同一份数据。
-          自有仓按<strong>先进先出</strong>给批次建议；合作仓的寄售库存由合作商发货，或在这里代登记。确认出库同时生成<strong>销售发货单</strong>（<span className="mono">…FH…</span>）。
+          出库是一个<strong>共用作业</strong>：自营运营在「销售 → 自营履约 → 自营订单 → 出库发货」选仓选商品提交，出库单进入本页由仓管执行。
+          自有仓按<strong>先进先出</strong>给批次建议；合作仓的寄售库存由合作商发货，或在这里代登记。确认出库同时生成<strong>销售发货单</strong>（<span className="mono">…FH…</span>），并回写自营订单的<strong>已发货数量</strong>。
         </div>
         <div style={{ display: 'flex', gap: 'var(--space-2)', marginBottom: 'var(--space-3)', flexWrap: 'wrap' }}>
           {([['pending', '待出库'], ['done', '已出库'], ['all', '全部']] as const).map(([k, label]) => (
@@ -89,7 +100,7 @@ export default function InventorySalesOutbound() {
               ];
             })}
           />
-          {shown.length === 0 && <div style={{ padding: 'var(--space-6)', textAlign: 'center', fontSize: 'var(--text-sm)', color: 'var(--color-neutral-400)' }}>暂无销售出库单。自营供应方案提交后自动生成待出库单。</div>}
+          {shown.length === 0 && <div style={{ padding: 'var(--space-6)', textAlign: 'center', fontSize: 'var(--text-sm)', color: 'var(--color-neutral-400)' }}>暂无销售出库单。自营订单「出库发货」提交后自动生成待出库单。</div>}
         </Card>
       </div>
 

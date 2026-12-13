@@ -1,4 +1,4 @@
-import { useState, useMemo, useEffect, type ReactNode } from 'react';
+import { useState, useMemo, useEffect, Fragment, type ReactNode } from 'react';
 import { specOfProductName } from '../../utils/productSpec';
 import Button from '../../components/common/Button';
 import DetailDrawer, { DrawerSection, InfoGrid, InfoItem } from '../../components/common/DetailDrawer';
@@ -15,6 +15,9 @@ import { useReturnStore } from '../../stores/returnStore';
 import PartnerReturns from './PartnerReturns';
 import { PROVINCE_NAMES, getCities, getDistricts } from '../../data/regions';
 import Pagination from '../../components/common/Pagination';
+import ShipmentRecordsTable from '../../components/business/ShipmentRecordsTable';
+import { packagesOf, progressLabelOf, type PackageRow } from '../../utils/shipmentProgress';
+import { teaProducts } from '../../data/teaProducts';
 import type { PartnerOrder, PartnerOrderStatus } from '../../types';
 import {
   partnerOrders as initialOrders,
@@ -242,10 +245,14 @@ function ShipDialog({ state, onClose, onDone }: {
       });
       if (!res.ok) { setErr(res.msg); return; }
     }
-    // 推进销售订单状态：已接单 → 发货中（比单中单订单底层 partnerStatus 未写入，直接推进）
+    // 回写销售订单：全部数量发出才进入运输中；未发完保持已接单，由进度副标签显示「部分发货」
     const flowOrder = useOrderFlowStore.getState().orders.find((x) => x.id === flowId);
-    if (flowOrder && (flowOrder.partnerStatus === 'accepted' || !flowOrder.partnerStatus)) {
-      useOrderFlowStore.getState().advancePartner(flowId, 'shipping');
+    if (flowOrder) {
+      if (hasDoc && items.length > 0) {
+        useOrderFlowStore.getState().shipmentRegistered(flowId);
+      } else if (flowOrder.partnerStatus === 'accepted' || !flowOrder.partnerStatus) {
+        useOrderFlowStore.getState().advancePartner(flowId, 'shipping');
+      }
     }
     onDone(mode === 'self' ? '已登记自行配送发货' : `已发货：${company.trim()} ${trackingNo.trim()}${items.length > 0 ? `（${items.length} 种商品）` : ''}`);
     onClose();
@@ -451,6 +458,24 @@ export default function PartnerOrders() {
     [baseOrders, filterStatus],
   );
   const pagedRows = filtered.slice((page - 1) * pageSize, page * pageSize);
+  /** 采购单版本：发货单登记后列表同步刷新 */
+  const purchaseDocs = usePurchaseStore((st) => st.docs);
+  /** 行内展开的发货记录（按订单编号） */
+  const [expanded, setExpanded] = useState<string | null>(null);
+  /** 平台转派订单的发货单（合作商登记发货生成，按发货单跟踪物流） */
+  const packagesOfOrder = (o: PartnerOrder): PackageRow[] =>
+    o.id.startsWith('ext_') ? packagesOf({ selfShipments: undefined }, purchaseDocs.filter((d) => d.childOrderCode === o.code)) : [];
+  /** 发货进度：已发数量 / 订单数量，以及发货单的妥投、确收个数 */
+  const progressOf = (o: PartnerOrder) => {
+    const pkgs = packagesOfOrder(o);
+    const ordered = o.items.reduce((sum, it) => sum + it.quantity, 0);
+    const shipped = pkgs.reduce((sum, pk) => sum + pk.items.reduce((a, i) => a + i.qty, 0), 0);
+    return {
+      packages: pkgs, ordered, shipped, fullyShipped: ordered > 0 && shipped >= ordered,
+      delivered: pkgs.filter((pk) => pk.status !== 'shipped').length,
+      confirmed: pkgs.filter((pk) => pk.status === 'confirmed').length,
+    };
+  };
   useEffect(() => { setPage(1); }, [keyword, filterDelivery, filterCoop, filterStatus, pageSize, filterCustomer, filterProv, filterCity, filterDist, dateFrom, dateTo]);
 
   const transferCount = transferred.length;
@@ -487,6 +512,12 @@ export default function PartnerOrders() {
 
   const statusPill = (status: PartnerOrderStatus) => statusPillOf(status);
 
+  /** 确认妥投：平台转派订单回写履约单（全部发出且全部发货单妥投才进入已妥投）；其余订单本地推进 */
+  const confirmDelivered = (o: PartnerOrder) => {
+    if (o.id.startsWith('ext_')) useOrderFlowStore.getState().deliverSelfShipment(o.id.replace('ext_', ''));
+    else updateStatus(o.id, 'transit');
+  };
+
   /** 操作按钮（待接单/已接单/已发货/妥投） */
   const rowActions = (o: PartnerOrder) => {
     const platformHandled = o.transferKind === 'order-opportunity';
@@ -520,6 +551,7 @@ export default function PartnerOrders() {
       return (
         <>
           <Button size="sm" onClick={() => setShipOf({ order: o, mode: 'logistics', company: '', trackingNo: '', qty: {}, err: '' })}>发货</Button>
+          {packagesOfOrder(o).some((pk) => pk.status === 'shipped') && <Button size="sm" variant="ghost" onClick={() => confirmDelivered(o)}>确认妥投</Button>}
           <Button size="sm" variant="ghost" onClick={() => setSelected(o)}>查看</Button>
         </>
       );
@@ -527,7 +559,7 @@ export default function PartnerOrders() {
     if (o.status === 'shipping') {
       return (
         <>
-          <Button size="sm" variant="ghost" onClick={() => updateStatus(o.id, 'transit')}>确认妥投</Button>
+          <Button size="sm" variant="ghost" onClick={() => confirmDelivered(o)}>确认妥投</Button>
           <Button size="sm" variant="ghost" onClick={() => setSelected(o)}>查看</Button>
         </>
       );
@@ -535,7 +567,7 @@ export default function PartnerOrders() {
     if (o.status === 'transit') {
       return (
         <>
-          <span style={{ fontSize: 12, color: 'var(--color-neutral-400)', alignSelf: 'center' }}>已妥投 · 待管理后台确认收货</span>
+          <span style={{ fontSize: 12, color: 'var(--color-neutral-400)', alignSelf: 'center' }}>已全部妥投 · 管理后台按发货单确认收货</span>
           <Button size="sm" variant="ghost" onClick={() => setSelected(o)}>查看</Button>
         </>
       );
@@ -640,50 +672,80 @@ export default function PartnerOrders() {
         <table style={{ minWidth: 1200 }}>
           <thead>
             <tr>
-              <th>序号</th><th>销售单编号</th><th>销售路径</th><th>客户</th><th>总金额</th>
-              <th>收件人</th><th>收件电话</th><th>收件地区</th>
-              <th>配送方式</th><th>合作模式</th><th>来源类型</th><th>状态</th><th>下单日期</th><th>操作</th>
+              <th>序号</th><th>销售单编号</th><th>客户</th><th>商品</th><th>订单金额</th>
+              <th>收件人 / 电话</th><th>收货地区</th><th>已发货</th><th>状态</th><th>下单日期</th><th>操作</th>
             </tr>
           </thead>
           <tbody>
             {pagedRows.map((o, idx) => {
               /** 商机报备订单：平台履约，合作商不可操作 */
               const platformHandled = o.transferKind === 'order-opportunity';
+              const progress = progressOf(o);
+              const subLabel = progressLabelOf(progress, o.status === 'pending' ? 'pending_accept' : o.status as 'accepted' | 'shipping' | 'transit' | 'confirmed' | 'cancelled');
               return (
-                <tr key={o.id}>
+                <Fragment key={o.id}>
+                <tr>
                   <td className="mono" style={{ color: 'var(--pk-ink3)' }}>{(page - 1) * pageSize + idx + 1}</td>
                   <td>
                     <div style={{ display: 'flex', alignItems: 'center', gap: 6, whiteSpace: 'nowrap' }}>
                       <span className="cell-mono-emph">{o.code}</span>
                       {platformHandled && <Pill tone="blue">平台履约</Pill>}
                     </div>
-                  </td>
-                  <td>
-                    {o.salesPath === 'via_platform'
-                      ? <><Pill tone="blue">经平台销售</Pill><div style={{ fontSize: 12, color: '#0F64B5', marginTop: 2 }}>{o.platformCustomerName ?? '—'}</div></>
-                      : <Pill tone="green">直接销售</Pill>}
+                    {o.transferKind && (
+                      <div style={{ marginTop: 2 }}><Pill tone={SOURCE_TONE[o.transferKind]}>{SOURCE_TYPE_LABELS[o.transferKind]}</Pill></div>
+                    )}
                   </td>
                   <td className="cell-emph">{o.customerName}</td>
+                  <td style={{ fontSize: 13, whiteSpace: 'nowrap' }}>
+                    {o.items[0].productName}{o.items.length > 1 ? ` 等${o.items.length}种` : ''} · 共{progress.ordered}件
+                  </td>
                   <td className="mono" style={{ fontWeight: 'var(--font-semibold)', color: 'var(--pk-accent)' }}>{money(o.totalAmount)}</td>
-                  <td>{o.receiver}</td>
-                  <td className="mono" style={{ fontSize: 13 }}>{o.receiverPhone}</td>
+                  <td style={{ whiteSpace: 'nowrap' }}>
+                    {o.receiver}
+                    <div className="mono" style={{ fontSize: 12, color: 'var(--pk-ink3)', marginTop: 2 }}>{o.receiverPhone}</div>
+                  </td>
                   <td style={{ fontSize: 13 }}>{o.customerRegion ?? '—'}</td>
-                  <td><Pill tone={o.deliveryMode === 'direct' ? 'green' : 'blue'}>{PARTNER_DELIVERY_LABELS[o.deliveryMode]}</Pill></td>
-                  <td><Pill tone={o.coopMode === 'supplier' ? 'amber' : 'purple'}>{PARTNER_COOP_LABELS[o.coopMode]}</Pill></td>
-                  <td>{o.transferKind ? <Pill tone={SOURCE_TONE[o.transferKind]}>{SOURCE_TYPE_LABELS[o.transferKind]}</Pill> : <span style={{ color: 'var(--pk-ink3)' }}>—</span>}</td>
-                  {/* 状态：待接单的比单已报名订单展示「待接单-比单中」 */}
+                  <td>
+                    <span className="mono" style={{ fontWeight: 500, color: progress.fullyShipped ? '#01795D' : progress.shipped > 0 ? '#B26A00' : 'var(--pk-ink3)' }}>
+                      {progress.shipped} / {progress.ordered}
+                    </span>
+                    <div style={{ fontSize: 12, color: 'var(--pk-ink3)', marginTop: 2 }}>
+                      {progress.packages.length > 0 ? (
+                        <button
+                          type="button"
+                          onClick={() => setExpanded((cur) => (cur === o.code ? null : o.code))}
+                          style={{ border: 'none', background: 'transparent', padding: 0, cursor: 'pointer', color: 'var(--pk-accent)', font: 'inherit', fontSize: 12, textDecoration: 'underline', textDecorationStyle: 'dotted' }}
+                          title="展开 / 收起发货单"
+                        >
+                          {progress.packages.length} 个发货单{expanded === o.code ? ' ▴' : ' ▾'}
+                        </button>
+                      ) : '未发货'}
+                    </div>
+                  </td>
+                  {/* 状态：主状态 + 进度副标签（部分发货 / 部分妥投 / 部分确收） */}
                   <td>
                     {o.status === 'pending' && o.compareSigned
                       ? <span style={{ display: 'inline-flex', alignItems: 'center', gap: 4 }}><Pill tone="amber">待接单</Pill><span style={{ color: 'var(--pk-ink3)', fontSize: 12 }}>-</span><Pill tone="purple">比单中</Pill></span>
                       : statusPill(o.status)}
+                    {subLabel && <div style={{ fontSize: 12, color: 'var(--pk-ink3)', marginTop: 2, whiteSpace: 'nowrap' }}>{subLabel}</div>}
                   </td>
                   <td className="cell-muted">{o.orderDate}</td>
                   <td><div className="row-actions">{rowActions(o)}</div></td>
                 </tr>
+                {expanded === o.code && progress.packages.length > 0 && (
+                  <tr>
+                    <td colSpan={11} style={{ padding: 0, background: 'var(--color-neutral-50)' }}>
+                      <div style={{ padding: '12px 16px' }}>
+                        <ShipmentRecordsTable packages={progress.packages} />
+                      </div>
+                    </td>
+                  </tr>
+                )}
+                </Fragment>
               );
             })}
             {filtered.length === 0 && (
-              <tr><td colSpan={15} style={{ textAlign: 'center', color: 'var(--pk-ink3)', padding: '28px 0' }}>暂无订单</td></tr>
+              <tr><td colSpan={11} style={{ textAlign: 'center', color: 'var(--pk-ink3)', padding: '28px 0' }}>暂无订单</td></tr>
             )}
           </tbody>
         </table>
@@ -727,7 +789,7 @@ export default function PartnerOrders() {
                 </>
               )}
               {selected.status === 'accepted' && <Button onClick={() => setShipOf({ order: selected, mode: 'logistics', company: '', trackingNo: '', qty: {}, err: '' })}>发货</Button>}
-              {selected.status === 'shipping' && <Button onClick={() => updateStatus(selected.id, 'transit')}>确认妥投</Button>}
+              {selected.status === 'shipping' && <Button onClick={() => confirmDelivered(selected)}>确认妥投</Button>}
               {selected.status === 'transit' && <span style={{ fontSize: 12, color: 'var(--color-neutral-400)', alignSelf: 'center' }}>已妥投 · 待管理后台确认收货</span>}
             </>
           )
@@ -735,6 +797,65 @@ export default function PartnerOrders() {
       >
         {selected && (
           <>
+            {/* 商品明细置顶：合作商打开订单先看到要发什么；不展示平台对客户的市场价 / 销售报价 */}
+            {(() => {
+              const progress = progressOf(selected);
+              return (
+                <DrawerSection title={`商品明细（${selected.items.length} 种 · 已发 ${progress.shipped}/${progress.ordered} 件）`}>
+                  <table className="detail-inline-table">
+                    <thead>
+                      <tr>
+                        <th style={{ width: 44 }}>序号</th><th style={{ width: 60 }}>图片</th><th>商品名称</th><th style={{ width: 90 }}>品牌</th>
+                        <th style={{ width: 110 }}>规格</th><th style={{ width: 80 }}>数量</th><th style={{ width: 100 }}>单价</th>
+                        <th style={{ width: 100, textAlign: 'right' }}>小计</th><th style={{ width: 110 }}>发货进度</th>
+                      </tr>
+                    </thead>
+                    <tbody>
+                      {selected.items.map((it, i) => {
+                        const prod = teaProducts.find((x) => x.id === (it as { productId?: string }).productId) ?? teaProducts.find((x) => x.name === it.productName);
+                        const img = prod?.mainImages?.[0];
+                        const shippedQty = progress.packages.reduce((sum, pk) => sum + pk.items.filter((x) => x.productName === it.productName).reduce((a, x) => a + x.qty, 0), 0);
+                        return (
+                          <tr key={i}>
+                            <td className="mono" style={{ color: 'var(--color-neutral-400)' }}>{i + 1}</td>
+                            <td>{img
+                              ? <img src={img} alt={it.productName} style={{ width: 40, height: 40, objectFit: 'cover', borderRadius: 'var(--radius-sm)', border: '1px solid var(--color-neutral-100)' }} />
+                              : <span style={{ display: 'inline-flex', width: 40, height: 40, borderRadius: 'var(--radius-sm)', background: 'var(--color-neutral-100)', alignItems: 'center', justifyContent: 'center', fontSize: 10, color: 'var(--color-neutral-400)' }}>无图</span>}
+                            </td>
+                            <td style={{ fontWeight: 'var(--font-medium)' }}>{it.productName}</td>
+                            <td>{prod?.brand ?? '—'}</td>
+                            <td style={{ fontSize: 'var(--text-sm)', color: 'var(--color-neutral-500)' }}>{specOfProductName(it.productName, it.spec)}</td>
+                            <td className="mono">{it.quantity}</td>
+                            <td className="mono">{money(it.price)}</td>
+                            <td className="mono" style={{ textAlign: 'right', fontWeight: 'var(--font-medium)' }}>{money(it.price * it.quantity)}</td>
+                            <td>
+                              <span className="mono" style={{ fontWeight: 500, color: shippedQty > 0 ? '#01795D' : 'var(--color-neutral-400)' }}>已发 {shippedQty} / {it.quantity}</span>
+                            </td>
+                          </tr>
+                        );
+                      })}
+                    </tbody>
+                  </table>
+                </DrawerSection>
+              );
+            })()}
+
+            {/* 发货记录：每次发货一张发货单，按发货单跟踪物流 */}
+            <DrawerSection title={`发货记录（${progressOf(selected).packages.length} 个发货单）`}>
+              <ShipmentRecordsTable packages={progressOf(selected).packages} />
+              <div style={{ fontSize: 'var(--text-xs)', color: 'var(--color-neutral-400)', marginTop: 'var(--space-2)', lineHeight: 1.7 }}>
+                可分多次发货，全部数量发出后订单进入「运输中」；管理后台按发货单确认收货，全部发货单确收后订单进入「已确收」。
+              </div>
+            </DrawerSection>
+
+            <DrawerSection title="收货信息">
+              <InfoGrid>
+                <InfoItem label="收货人">{selected.receiver}</InfoItem>
+                <InfoItem label="联系电话" mono>{selected.receiverPhone}</InfoItem>
+                <InfoItem label="收货地址" span={3}>{selected.receiverAddress}</InfoItem>
+                <InfoItem label="备注" span={3}>{selected.remark || '—'}</InfoItem>
+              </InfoGrid>
+            </DrawerSection>
             <DrawerSection title="订单信息">
               <InfoGrid>
                 <InfoItem label="销售单编号" mono emph>{selected.code}</InfoItem>
@@ -784,59 +905,6 @@ export default function PartnerOrders() {
               );
             })()}
 
-            <DrawerSection title={`商品明细（${selected.items.length} 种）`}>
-              <table className="detail-inline-table">
-                <thead>
-                  <tr><th>商品名称</th><th>规格</th><th>数量</th><th>单价</th><th>小计</th></tr>
-                </thead>
-                <tbody>
-                  {selected.items.map((it, i) => (
-                    <tr key={i}>
-                      <td style={{ fontWeight: 'var(--font-medium)' }}>{it.productName}</td>
-                      <td>{specOfProductName(it.productName, it.spec)}</td>
-                      <td className="mono">{it.quantity}</td>
-                      <td className="mono">{money(it.price)}</td>
-                      <td className="mono" style={{ fontWeight: 'var(--font-medium)' }}>{money(it.quantity * it.price)}</td>
-                    </tr>
-                  ))}
-                </tbody>
-              </table>
-            </DrawerSection>
-
-            {/* ── 发货台账（采购单包裹：多次发货/拆单发货记录，同步采购单与销售订单） ── */}
-            {(() => {
-              if (selected.transferKind === 'order-opportunity') return null;
-              const doc = usePurchaseStore.getState().docs.find((d) => d.childOrderCode === selected.code);
-              if (!doc || doc.packages.filter((x) => x.status !== 'void').length === 0) return null;
-              const activePkgs = doc.packages.filter((x) => x.status !== 'void');
-              return (
-                <DrawerSection title={`发货台账（${activePkgs.length} 个包裹 · 采购单 ${doc.code}）`}>
-                  <table className="detail-inline-table">
-                    <thead><tr><th>包裹号</th><th>物流公司 / 单号</th><th>本次发货</th><th>发货时间</th><th>状态</th></tr></thead>
-                    <tbody>
-                      {activePkgs.map((pkg) => (
-                        <tr key={pkg.id}>
-                          <td className="mono">{pkg.packageNo}</td>
-                          <td>{pkg.logisticsCompany} · <span className="mono">{pkg.trackingNo}</span></td>
-                          <td style={{ fontSize: 'var(--text-sm)' }}>{pkg.items.map((x) => `${x.productName}×${x.qty}`).join('、')}</td>
-                          <td className="mono">{pkg.shippedAt}</td>
-                          <td>{pkg.status === 'confirmed' ? <Pill tone="green">已确收</Pill> : pkg.status === 'delivered' ? <Pill tone="green">已妥投</Pill> : <Pill tone="blue">运输中</Pill>}</td>
-                        </tr>
-                      ))}
-                    </tbody>
-                  </table>
-                </DrawerSection>
-              );
-            })()}
-
-            <DrawerSection title="收货信息">
-              <InfoGrid>
-                <InfoItem label="收货人">{selected.receiver}</InfoItem>
-                <InfoItem label="联系电话" mono>{selected.receiverPhone}</InfoItem>
-                <InfoItem label="收货地址" span={3}>{selected.receiverAddress}</InfoItem>
-                <InfoItem label="备注" span={3}>{selected.remark || '—'}</InfoItem>
-              </InfoGrid>
-            </DrawerSection>
           </>
         )}
       </DetailDrawer>

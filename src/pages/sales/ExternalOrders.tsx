@@ -223,7 +223,7 @@ export default function ExternalOrders() {
         <div style={{ marginBottom: 'var(--space-4)', fontSize: 'var(--text-sm)', color: 'var(--color-neutral-500)', padding: 'var(--space-3) var(--space-4)', background: 'var(--color-module-current-lightest)', borderRadius: 'var(--radius-md)', lineHeight: 1.7 }}>
           履约单分发决定<strong>销售订单由谁来供货发货</strong>（自营：库存发货 + 品牌商 / 供应商采购入库或直发；转派：仅服务商履约），均<strong>逐个展示子单</strong>（母单聚合总览请前往「销售单管理 → 销售订单」）。两个来源渠道：<strong>手工录入</strong>与<strong>直连推送</strong>，订单进入系统不做自动报备匹配，均由管理员人工处理。
           报备匹配由<strong>人工处理</strong>：点击「分发」后在弹窗中选择「转派-报备」，人工勾选命中的报备记录（订单 / 商品 / 地区），确认后整单直接转出报备服务商；其余分发方向为自营（淡茶半盏）/ 转派-指定 / 转派-比单，<strong>转派三个方向均仅服务商承接</strong>，比单可限定服务商地区。
-          履约状态进入已接单及后续后分发状态自动变为<strong>分发已完成</strong>；全部包裹妥投后由管理后台「确认收货」→ 履约已确收；自营待安排 / 转派待接单的履约单可「取回」回到待分发重新选择路径。
+          履约状态进入已接单及后续后分发状态自动变为<strong>分发已完成</strong>；全部包裹妥投后由管理后台「确认收货」→ 履约已确收；分发选「自营」后订单来单即接单（无待接单态），转派待接单的履约单可「取回」回到待分发重新选择路径。
           尚未送去分发的销售单在「销售单管理 → 销售单处理」中，送去分发生成履约单后才会出现在本页。
         </div>
 
@@ -289,14 +289,11 @@ export default function ExternalOrders() {
             </div>
 
             <div className="eop-branches">
-              {/* 上路：自营(路径，置灰) ─ 弹性连线 ─ 自营待安排（推至右缘，与转派待接单横向对齐） */}
+              {/* 上路：自营（来单即已接单，订单进入「销售 → 自营履约 → 自营订单」，分发列表无待接单态） */}
               <div className="eop-toprow">
-                <button className="tab-card-simple eop-dim" disabled title="选择自营路径即时进入自营待安排，无中间状态">自营</button>
+                <button className="tab-card-simple eop-dim" disabled title="选择自营后订单来单即接单，直接进入自营订单（出库发货 / 以销定采）">自营（来单即接单）</button>
                 <i className="eop-grow eop-arr-r" aria-hidden="true" />
-                <button className={`tab-card-simple${filterStatus === 'self_pending' ? ' active' : ''}`} onClick={() => setFilterStatus('self_pending')}>
-                  自营待安排
-                  <span className="tab-card-simple-count">{countOf('self_pending')}</span>
-                </button>
+                <button className="tab-card-simple eop-dim" disabled title="自营订单在「销售 → 自营履约 → 自营订单」处理">自营订单处理</button>
               </div>
               <div className="eop-midgap" />
               {/* 下路：分发方式（报备 / 指定 / 比单中）→ 转派待接单 */}
@@ -425,12 +422,6 @@ export default function ExternalOrders() {
                     <Button size="sm" onClick={() => { setSplitting(o); setSplitDrafts([]); setSplitSelected(null); setSplitNotice(''); }}>拆单</Button>
                   </>
                 )}
-                {o.processStatus === 'self_pending' && (
-                  <>
-                    <Button size="sm" variant="ghost" onClick={() => openDetail(o.id)}>查看</Button>
-                    <Button size="sm" style={{ background: 'var(--color-module-current-secondary)', borderColor: 'var(--color-module-current-secondary)', color: '#fff' }} onClick={() => { setRecallOf(o); setRecallMsg(''); }}>取回</Button>
-                  </>
-                )}
                 {o.processStatus === 'distribute_pending' && (
                   <>
                     <Button size="sm" variant="ghost" onClick={() => openDetail(o.id)}>查看</Button>
@@ -494,7 +485,7 @@ export default function ExternalOrders() {
         footer={
           <>
             <Button variant="ghost" onClick={() => setSelectedId(null)}>关闭</Button>
-            {current && ['self_pending', 'distribute_pending'].includes(current.processStatus) && (
+            {current && current.processStatus === 'distribute_pending' && (
               <Button style={{ background: 'var(--color-module-current-secondary)', borderColor: 'var(--color-module-current-secondary)', color: '#fff' }} onClick={() => { setRecallOf(current); setRecallMsg(''); }}>取回</Button>
             )}
           </>

@@ -2,9 +2,11 @@ import { useEffect, useMemo, useState } from 'react';
 import ContentHeader from '../../components/layout/ContentHeader';
 import Card from '../../components/common/Card';
 import Button from '../../components/common/Button';
+import Toggle from '../../components/common/Toggle';
 import { useCustomerStore } from '../../stores/customerStore';
 import { useSupplierStore } from '../../stores/supplierStore';
 import { CUSTOMER_TYPE_LABELS } from '../../data/customers';
+import { REGIONS } from '../../data/regions';
 import type { CustomerItem, CustomerType, PlatformItem } from '../../types';
 
 const TYPE_TABS: CustomerType[] = ['direct', 'channel', 'platform', 'personal'];
@@ -37,6 +39,10 @@ export default function SalesDeductions() {
   const [activeType, setActiveType] = useState<CustomerType>('direct');
   const [selectedId, setSelectedId] = useState('');
   const [keyword, setKeyword] = useState('');
+  const [settingTab, setSettingTab] = useState<'platform' | 'dacha'>('platform');
+  const [supplierKeyword, setSupplierKeyword] = useState('');
+  const [supplierProvince, setSupplierProvince] = useState('');
+  const [supplierCity, setSupplierCity] = useState('');
   const [platformDrafts, setPlatformDrafts] = useState<Record<string, { enabled: boolean; rate: string }>>({});
   const [dachaDraft, setDachaDraft] = useState('');
   const [overrideDrafts, setOverrideDrafts] = useState<Record<string, string>>({});
@@ -96,6 +102,23 @@ export default function SalesDeductions() {
     [suppliers],
   );
 
+  /** 地区筛选：省份可选城市 */
+  const cityOptions = useMemo(
+    () => REGIONS.find((p) => p.name === supplierProvince)?.cities.map((c) => c.name) ?? [],
+    [supplierProvince],
+  );
+
+  /** 淡茶扣点服务商列表：按名称 / 地区筛选 */
+  const filteredServiceSuppliers = useMemo(() => {
+    const kw = supplierKeyword.trim();
+    return serviceSuppliers.filter((s) => {
+      if (kw && !s.name.includes(kw) && !(s.code ?? '').includes(kw)) return false;
+      if (supplierProvince && s.registeredProvince !== supplierProvince && s.contactProvince !== supplierProvince) return false;
+      if (supplierCity && s.registeredCity !== supplierCity && s.contactCity !== supplierCity) return false;
+      return true;
+    });
+  }, [serviceSuppliers, supplierKeyword, supplierProvince, supplierCity]);
+
   const parseRate = (raw: string): number | null => {
     const text = raw.trim();
     if (text === '') return null;
@@ -152,6 +175,7 @@ export default function SalesDeductions() {
   };
 
   const enabledCount = Object.values(platformDrafts).filter((x) => x.enabled).length;
+  const overrideCount = Object.values(overrideDrafts).filter((v) => v.trim() !== '').length;
   const unconfiguredCount = Object.entries(platformDrafts).filter(([id, x]) => {
     const p = platforms.find((pl) => pl.id === id);
     return p && x.enabled && (x.rate.trim() === '');
@@ -238,110 +262,167 @@ export default function SalesDeductions() {
                     <span className="mono" style={{ fontSize: 'var(--text-xs)', color: 'var(--color-neutral-400)' }}>{current.code}</span>
                     {pill('#E3F2FD', '#0F64B5', CUSTOMER_TYPE_LABELS[current.type])}
                     {unconfiguredCount > 0 && pill('#FFF3E0', '#B26A00', `${unconfiguredCount} 个平台待配置扣点`)}
-                    <span style={{ marginLeft: 'auto', fontSize: 'var(--text-xs)', color: 'var(--color-neutral-400)' }}>已启用 {enabledCount} 个平台</span>
                   </div>
 
-                  {/* 平台扣点 */}
-                  <div style={{ fontSize: 'var(--text-sm)', fontWeight: 'var(--font-semibold)', marginBottom: 6 }}>平台扣点</div>
-                  <div style={{ fontSize: 'var(--text-xs)', color: 'var(--color-neutral-400)', marginBottom: 'var(--space-2)' }}>
-                    打开开关表示该客户可经该平台销售；启用后必须配置平台扣点，否则经平台下单会被阻断。
+                  {/* 扣点设置 Tab：平台扣点 / 淡茶扣点 */}
+                  <div style={{ display: 'flex', gap: 4, padding: 2, background: 'var(--color-neutral-100)', borderRadius: 'var(--radius-md)', marginBottom: 'var(--space-3)', width: 'fit-content' }}>
+                    {([
+                      { key: 'platform' as const, label: '平台扣点设置', badge: `${enabledCount} 个平台已启用` },
+                      { key: 'dacha' as const, label: '淡茶扣点设置', badge: `${overrideCount} 家服务商覆盖` },
+                    ]).map((tab) => (
+                      <button
+                        key={tab.key}
+                        onClick={() => setSettingTab(tab.key)}
+                        style={{
+                          padding: '6px 16px', borderRadius: 'var(--radius-sm)', border: 'none', cursor: 'pointer',
+                          background: settingTab === tab.key ? 'var(--color-neutral-0)' : 'transparent',
+                          color: settingTab === tab.key ? 'var(--color-module-current-base)' : 'var(--color-neutral-500)',
+                          fontSize: 'var(--text-sm)', fontWeight: settingTab === tab.key ? 'var(--font-medium)' : 'normal',
+                          boxShadow: settingTab === tab.key ? 'var(--shadow-sm)' : 'none',
+                        }}
+                      >
+                        {tab.label}
+                        <span style={{ marginLeft: 6, fontSize: 'var(--text-xs)', color: 'var(--color-neutral-400)' }}>{tab.badge}</span>
+                      </button>
+                    ))}
                   </div>
-                  <table className="detail-inline-table" style={{ marginBottom: 'var(--space-4)' }}>
-                    <thead><tr><th>平台</th><th style={{ width: 70 }}>启用</th><th style={{ width: 150 }}>平台扣点（%）</th><th style={{ width: 160 }}>状态</th></tr></thead>
-                    <tbody>
-                      {platforms.map((p) => {
-                        const draft = platformDrafts[p.id] ?? { enabled: false, rate: '' };
-                        const configured = draft.enabled && draft.rate.trim() !== '';
-                        return (
-                          <tr key={p.id}>
-                            <td>
-                              <span style={{ fontWeight: 'var(--font-medium)' }}>{p.name}</span>
-                              <span className="mono" style={{ marginLeft: 6, fontSize: 'var(--text-xs)', color: 'var(--color-neutral-400)' }}>{p.code || '—'}</span>
-                            </td>
-                            <td>
-                              <input
-                                type="checkbox"
-                                checked={draft.enabled}
-                                onChange={(e) => setPlatformDrafts((prev) => ({ ...prev, [p.id]: { ...draft, enabled: e.target.checked } }))}
-                              />
-                            </td>
-                            <td>
-                              <input
-                                className="filter-input mono"
-                                type="number" min={0} max={100}
-                                placeholder="未设置"
-                                disabled={!draft.enabled}
-                                value={draft.rate}
-                                onChange={(e) => setPlatformDrafts((prev) => ({ ...prev, [p.id]: { ...draft, rate: e.target.value } }))}
-                                style={{ width: 120 }}
-                              />
-                            </td>
-                            <td>
-                              {!draft.enabled
-                                ? pill('#F5F5F5', '#9E9E9E', '未启用')
-                                : configured
-                                  ? pill('#E8F5E9', '#01795D', '已启用')
-                                  : pill('#FFF3E0', '#B26A00', '已启用 · 未配置')}
-                            </td>
-                          </tr>
-                        );
-                      })}
-                    </tbody>
-                  </table>
 
-                  {/* 淡茶扣点 */}
-                  <div style={{ fontSize: 'var(--text-sm)', fontWeight: 'var(--font-semibold)', marginBottom: 6 }}>淡茶扣点</div>
-                  <div style={{ fontSize: 'var(--text-xs)', color: 'var(--color-neutral-400)', marginBottom: 'var(--space-2)' }}>
-                    默认值适用于全部服务商；可在下方按服务商单独覆盖。0% 为有效值，留空表示未设置。
-                  </div>
-                  <div style={{ display: 'flex', alignItems: 'center', gap: 'var(--space-3)', padding: 'var(--space-3)', background: 'var(--color-neutral-50)', borderRadius: 'var(--radius-md)', marginBottom: 'var(--space-3)' }}>
-                    <span style={{ fontSize: 'var(--text-sm)', fontWeight: 'var(--font-medium)' }}>默认淡茶扣点（%）</span>
-                    <input
-                      className="filter-input mono"
-                      type="number" min={0} max={100}
-                      placeholder="未设置"
-                      value={dachaDraft}
-                      onChange={(e) => setDachaDraft(e.target.value)}
-                      style={{ width: 140 }}
-                    />
-                    <span style={{ fontSize: 'var(--text-xs)', color: 'var(--color-neutral-400)' }}>
-                      {dachaDraft.trim() === '' ? '未设置：转派扣点模式会被阻断' : `生效：${dachaDraft}%`}
-                    </span>
-                  </div>
-                  <table className="detail-inline-table">
-                    <thead><tr><th>服务商</th><th>地区</th><th style={{ width: 170 }}>单独扣点（%）</th><th style={{ width: 120 }}>生效值</th></tr></thead>
-                    <tbody>
-                      {serviceSuppliers.map((s) => {
-                        const draft = overrideDrafts[s.id] ?? '';
-                        const defaultRate = parseRate(dachaDraft);
-                        const effective = draft.trim() !== ''
-                          ? parseRate(draft)
-                          : (defaultRate !== null && !Number.isNaN(defaultRate) ? defaultRate : null);
-                        return (
-                          <tr key={s.id}>
-                            <td style={{ fontWeight: 'var(--font-medium)' }}>{s.name}</td>
-                            <td style={{ fontSize: 'var(--text-sm)' }}>{[s.registeredProvince, s.registeredCity].filter(Boolean).join(' / ') || '—'}</td>
-                            <td>
-                              <input
-                                className="filter-input mono"
-                                type="number" min={0} max={100}
-                                placeholder={defaultRate !== null && !Number.isNaN(defaultRate) ? `跟随默认（${defaultRate}%）` : '跟随默认（未设置）'}
-                                value={draft}
-                                onChange={(e) => setOverrideDrafts((prev) => ({ ...prev, [s.id]: e.target.value }))}
-                                style={{ width: 140 }}
-                              />
-                            </td>
-                            <td className="mono" style={{ color: effective === null ? 'var(--color-neutral-400)' : '#01795D', fontWeight: 'var(--font-medium)' }}>
-                              {rateText(effective)}
-                            </td>
-                          </tr>
-                        );
-                      })}
-                      {serviceSuppliers.length === 0 && (
-                        <tr><td colSpan={4} style={{ textAlign: 'center', color: 'var(--color-neutral-400)', padding: 'var(--space-3)' }}>暂无服务商</td></tr>
-                      )}
-                    </tbody>
-                  </table>
+                  {settingTab === 'platform' ? (
+                    <>
+                      <div style={{ fontSize: 'var(--text-xs)', color: 'var(--color-neutral-400)', marginBottom: 'var(--space-2)' }}>
+                        打开开关表示该客户可经该平台销售；启用后必须配置平台扣点，否则经平台下单会被阻断。
+                      </div>
+                      <table className="detail-inline-table">
+                        <thead><tr><th>平台</th><th style={{ width: 90 }}>启用</th><th style={{ width: 150 }}>平台扣点（%）</th><th style={{ width: 160 }}>状态</th></tr></thead>
+                        <tbody>
+                          {platforms.map((p) => {
+                            const draft = platformDrafts[p.id] ?? { enabled: false, rate: '' };
+                            const configured = draft.enabled && draft.rate.trim() !== '';
+                            return (
+                              <tr key={p.id}>
+                                <td>
+                                  <span style={{ fontWeight: 'var(--font-medium)' }}>{p.name}</span>
+                                  <span className="mono" style={{ marginLeft: 6, fontSize: 'var(--text-xs)', color: 'var(--color-neutral-400)' }}>{p.code || '—'}</span>
+                                </td>
+                                <td>
+                                  <Toggle
+                                    active={draft.enabled}
+                                    onChange={(next) => setPlatformDrafts((prev) => ({ ...prev, [p.id]: { ...draft, enabled: next } }))}
+                                  />
+                                </td>
+                                <td>
+                                  <input
+                                    className="filter-input mono"
+                                    type="number" min={0} max={100}
+                                    placeholder="未设置"
+                                    disabled={!draft.enabled}
+                                    value={draft.rate}
+                                    onChange={(e) => setPlatformDrafts((prev) => ({ ...prev, [p.id]: { ...draft, rate: e.target.value } }))}
+                                    style={{ width: 120 }}
+                                  />
+                                </td>
+                                <td>
+                                  {!draft.enabled
+                                    ? pill('#F5F5F5', '#9E9E9E', '未启用')
+                                    : configured
+                                      ? pill('#E8F5E9', '#01795D', '已启用')
+                                      : pill('#FFF3E0', '#B26A00', '已启用 · 未配置')}
+                                </td>
+                              </tr>
+                            );
+                          })}
+                        </tbody>
+                      </table>
+                    </>
+                  ) : (
+                    <>
+                      <div style={{ fontSize: 'var(--text-xs)', color: 'var(--color-neutral-400)', marginBottom: 'var(--space-2)' }}>
+                        默认值适用于全部服务商；可在下方按服务商单独覆盖。0% 为有效值，留空表示未设置。
+                      </div>
+                      <div style={{ display: 'flex', alignItems: 'center', gap: 'var(--space-3)', padding: 'var(--space-3)', background: 'var(--color-neutral-50)', borderRadius: 'var(--radius-md)', marginBottom: 'var(--space-3)' }}>
+                        <span style={{ fontSize: 'var(--text-sm)', fontWeight: 'var(--font-medium)' }}>默认淡茶扣点（%）</span>
+                        <input
+                          className="filter-input mono"
+                          type="number" min={0} max={100}
+                          placeholder="未设置"
+                          value={dachaDraft}
+                          onChange={(e) => setDachaDraft(e.target.value)}
+                          style={{ width: 140 }}
+                        />
+                        <span style={{ fontSize: 'var(--text-xs)', color: 'var(--color-neutral-400)' }}>
+                          {dachaDraft.trim() === '' ? '未设置：转派扣点模式会被阻断' : `生效：${dachaDraft}%`}
+                        </span>
+                      </div>
+
+                      {/* 服务商筛选：名称 + 地区 */}
+                      <div style={{ display: 'flex', alignItems: 'center', gap: 'var(--space-2)', marginBottom: 'var(--space-2)', flexWrap: 'wrap' }}>
+                        <input
+                          className="filter-input"
+                          placeholder="搜索服务商名称 / 编号..."
+                          value={supplierKeyword}
+                          onChange={(e) => setSupplierKeyword(e.target.value)}
+                          style={{ width: 220 }}
+                        />
+                        <select
+                          className="filter-select"
+                          value={supplierProvince}
+                          onChange={(e) => { setSupplierProvince(e.target.value); setSupplierCity(''); }}
+                        >
+                          <option value="">全部省份</option>
+                          {REGIONS.map((p) => <option key={p.name} value={p.name}>{p.name}</option>)}
+                        </select>
+                        <select
+                          className="filter-select"
+                          value={supplierCity}
+                          disabled={!supplierProvince}
+                          onChange={(e) => setSupplierCity(e.target.value)}
+                        >
+                          <option value="">全部城市</option>
+                          {cityOptions.map((c) => <option key={c} value={c}>{c}</option>)}
+                        </select>
+                        <span style={{ fontSize: 'var(--text-xs)', color: 'var(--color-neutral-400)' }}>
+                          共 {filteredServiceSuppliers.length} / {serviceSuppliers.length} 家服务商
+                        </span>
+                      </div>
+
+                      <table className="detail-inline-table">
+                        <thead><tr><th>服务商</th><th>地区</th><th style={{ width: 170 }}>单独扣点（%）</th><th style={{ width: 120 }}>生效值</th></tr></thead>
+                        <tbody>
+                          {filteredServiceSuppliers.map((s) => {
+                            const draft = overrideDrafts[s.id] ?? '';
+                            const defaultRate = parseRate(dachaDraft);
+                            const effective = draft.trim() !== ''
+                              ? parseRate(draft)
+                              : (defaultRate !== null && !Number.isNaN(defaultRate) ? defaultRate : null);
+                            return (
+                              <tr key={s.id}>
+                                <td style={{ fontWeight: 'var(--font-medium)' }}>{s.name}</td>
+                                <td style={{ fontSize: 'var(--text-sm)' }}>{[s.registeredProvince, s.registeredCity].filter(Boolean).join(' / ') || '—'}</td>
+                                <td>
+                                  <input
+                                    className="filter-input mono"
+                                    type="number" min={0} max={100}
+                                    placeholder={defaultRate !== null && !Number.isNaN(defaultRate) ? `跟随默认（${defaultRate}%）` : '跟随默认（未设置）'}
+                                    value={draft}
+                                    onChange={(e) => setOverrideDrafts((prev) => ({ ...prev, [s.id]: e.target.value }))}
+                                    style={{ width: 140 }}
+                                  />
+                                </td>
+                                <td className="mono" style={{ color: effective === null ? 'var(--color-neutral-400)' : '#01795D', fontWeight: 'var(--font-medium)' }}>
+                                  {rateText(effective)}
+                                </td>
+                              </tr>
+                            );
+                          })}
+                          {filteredServiceSuppliers.length === 0 && (
+                            <tr><td colSpan={4} style={{ textAlign: 'center', color: 'var(--color-neutral-400)', padding: 'var(--space-3)' }}>
+                              {serviceSuppliers.length === 0 ? '暂无服务商' : '没有符合筛选条件的服务商'}
+                            </td></tr>
+                          )}
+                        </tbody>
+                      </table>
+                    </>
+                  )}
 
                   <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'flex-end', gap: 'var(--space-3)', marginTop: 'var(--space-4)' }}>
                     <span style={{ fontSize: 'var(--text-sm)', color: notice ? '#01795D' : 'var(--color-neutral-400)' }}>{notice}</span>

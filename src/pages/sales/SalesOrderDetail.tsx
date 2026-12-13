@@ -1,4 +1,4 @@
-import { useMemo, useState } from 'react';
+import { useMemo, useState, type ReactNode } from 'react';
 import { specOfProduct } from '../../utils/productSpec';
 import { useNavigate, useParams, useSearchParams } from 'react-router-dom';
 import ContentHeader from '../../components/layout/ContentHeader';
@@ -40,7 +40,7 @@ function pathLabel(o: ExternalOrder): string {
 
 /** 信息项 */
 /** 商品明细表（字段参照新建销售单：序号/图片/名称/品牌/规格/市场价+京东天猫价/销售报价/数量/销售实价/小计；经平台订单多一列销平台实价——扣点取订单下单快照） */
-export function ProductItemsTable({ items, customerCode, customerName, salesPath, platformCustomerId, platform, platformRateSnapshot, footerAmount }: {
+export function ProductItemsTable({ items, customerCode, customerName, salesPath, platformCustomerId, platform, platformRateSnapshot, footerAmount, extraHead, extraCell }: {
   items: ExternalOrder['items'];
   /** 关联客户编号（匹配客户档案按编号优先、名称兜底） */
   customerCode?: string;
@@ -51,6 +51,9 @@ export function ProductItemsTable({ items, customerCode, customerName, salesPath
   /** 订单平台扣点快照%（下单时点固化；缺省回退客户档案现值——旧数据兜底） */
   platformRateSnapshot?: number;
   footerAmount?: number;
+  /** 追加列（如自营订单的「发货进度」）：表头与单元格 */
+  extraHead?: ReactNode;
+  extraCell?: (it: ExternalOrder['items'][number], index: number) => ReactNode;
 }) {
   const products = usePriceStore((s) => s.products);
   const customerQuotes = usePriceStore((s) => s.customerQuotes);
@@ -72,6 +75,7 @@ export function ProductItemsTable({ items, customerCode, customerName, salesPath
         <th style={{ width: 100 }}>销售实价</th>
         {isVia && <th style={{ width: 110 }}>销平台实价</th>}
         <th style={{ width: 100, textAlign: 'right' }}>小计</th>
+        {extraHead && <th style={{ width: 130 }}>{extraHead}</th>}
       </tr></thead>
       <tbody>
         {items.map((it, i) => {
@@ -104,13 +108,14 @@ export function ProductItemsTable({ items, customerCode, customerName, salesPath
               <td className="mono">{money(it.price)}</td>
               {isVia && <td className="mono">{net !== undefined ? money(net) : '—'}</td>}
               <td className="mono" style={{ textAlign: 'right', fontWeight: 'var(--font-medium)' }}>{money(it.price * it.quantity)}</td>
+              {extraCell && <td>{extraCell(it, i)}</td>}
             </tr>
           );
         })}
       </tbody>
       {footerAmount !== undefined && (
         <tfoot><tr style={{ fontWeight: 'var(--font-semibold)' }}>
-          <td colSpan={isVia ? 10 : 9} style={{ textAlign: 'right', color: 'var(--color-text-secondary)' }}>合计</td>
+          <td colSpan={(isVia ? 10 : 9) + (extraHead ? 1 : 0)} style={{ textAlign: 'right', color: 'var(--color-text-secondary)' }}>合计</td>
           <td className="mono" style={{ textAlign: 'right', color: 'var(--color-module-current-base)' }}>{money(footerAmount)}</td>
         </tr></tfoot>
       )}
@@ -219,7 +224,7 @@ export function FulfillmentProgressBlock({ order, poDocs }: { order: ExternalOrd
           const partnerChain = order.processStatus === 'processed' && order.path === 'distribute' && !!order.partnerName;
           const canDemoShip = partnerChain && order.partnerStatus === 'accepted';
           const hint = stage === 'transit'
-            ? '物流已妥投：请在「履约单履约」列表操作列点击「确认收货」→ 已确收，随后在「履约单结算」页发起对账'
+            ? '物流已妥投：可在下方发货情况中按发货单「确认收货」，全部发货单确收后履约单进入已确收，随后在「履约单结算」页发起对账'
             : stage === 'shipping'
               ? '物流状态以联机查询物流公司的结果为准，查询到妥投后进入已妥投'
               : canDemoShip
@@ -237,14 +242,14 @@ export function FulfillmentProgressBlock({ order, poDocs }: { order: ExternalOrd
 
       {/* 发货情况（包裹1、包裹2…：该履约单下全部发货包裹，PO 包裹 + 自营分仓发货；不单独成标签组） */}
       {(() => {
-        const poPkgs = poDocs.flatMap((d) => d.packages.filter((x) => x.status !== 'void').map((x) => ({ no: x.packageNo, company: x.logisticsCompany, tracking: x.trackingNo, status: x.status as string, settled: x.settled, shippedAt: x.shippedAt, items: x.items.map((i) => `${i.productName}×${i.qty}`).join('、'), itemsList: x.items, poCode: d.code, supplierName: d.supplierName, deliveredAt: undefined, confirmedAt: undefined, warehouseName: undefined })));
-        const selfPkgs = (order.selfShipments ?? []).map((x) => ({ no: x.packageNo, company: x.logisticsCompany, tracking: x.trackingNo, status: x.status as string, settled: x.settled, shippedAt: x.shippedAt, deliveredAt: x.deliveredAt, confirmedAt: x.confirmedAt, items: x.items.map((i) => `${i.productName}×${i.qty}`).join('、'), itemsList: x.items, warehouseName: x.warehouseName, poCode: undefined, supplierName: undefined }));
+        const poPkgs = poDocs.flatMap((d) => d.packages.filter((x) => x.status !== 'void').map((x) => ({ id: x.id, no: x.packageNo, company: x.logisticsCompany, tracking: x.trackingNo, status: x.status as string, settled: x.settled, shippedAt: x.shippedAt, items: x.items.map((i) => `${i.productName}×${i.qty}`).join('、'), itemsList: x.items, poCode: d.code, supplierName: d.supplierName, deliveredAt: undefined, confirmedAt: undefined, warehouseName: undefined })));
+        const selfPkgs = (order.selfShipments ?? []).map((x) => ({ id: x.id, no: x.packageNo, company: x.logisticsCompany, tracking: x.trackingNo, status: x.status as string, settled: x.settled, shippedAt: x.shippedAt, deliveredAt: x.deliveredAt, confirmedAt: x.confirmedAt, items: x.items.map((i) => `${i.productName}×${i.qty}`).join('、'), itemsList: x.items, warehouseName: x.warehouseName, poCode: undefined, supplierName: undefined }));
         const all = [...poPkgs, ...selfPkgs];
         return all.length === 0 ? (
           <div style={{ fontSize: 'var(--text-sm)', color: 'var(--color-neutral-400)', padding: 'var(--space-2) 0' }}>暂无发货包裹（发货后此处按包裹 1、包裹 2… 展示物流信息）</div>
         ) : (
           <table className="detail-inline-table">
-            <thead><tr><th style={{ width: 70 }}>包裹</th><th style={{ width: 170 }}>发货单号</th><th>物流公司 / 单号</th><th>商品</th><th style={{ width: 90 }}>状态</th></tr></thead>
+            <thead><tr><th style={{ width: 70 }}>包裹</th><th style={{ width: 170 }}>发货单号</th><th>物流公司 / 单号</th><th>商品</th><th style={{ width: 150 }}>状态</th></tr></thead>
             <tbody>
               {all.map((x, i) => (
                 <tr key={x.no + i}>
@@ -292,7 +297,13 @@ export function FulfillmentProgressBlock({ order, poDocs }: { order: ExternalOrd
                     </span>
                   </td>
                   <td style={{ fontSize: 'var(--text-sm)' }}>{x.items}</td>
-                  <td>{pill(x.status === 'confirmed' ? '已确收' : x.status === 'delivered' ? '妥投' : '运输中')}</td>
+                  <td>
+                    {pill(x.status === 'confirmed' ? '已确收' : x.status === 'delivered' ? '妥投' : '运输中')}
+                    {/* 确收按发货单：已妥投的发货单可单独确认收货，全部确收后履约单进入已确收 */}
+                    {x.status === 'delivered' && (
+                      <Button size="sm" variant="ghost" style={{ marginLeft: 6 }} onClick={() => useOrderFlowStore.getState().confirmShipment(order.id, x.id)}>确认收货</Button>
+                    )}
+                  </td>
                 </tr>
               ))}
             </tbody>

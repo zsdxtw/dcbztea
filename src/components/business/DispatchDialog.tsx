@@ -510,7 +510,8 @@ export default function DispatchDialog({ order, mode, onClose, onDone, onGoSplit
             {direction === 'self' && (
               <div>
                 <div style={{ fontSize: 'var(--text-sm)', color: 'var(--color-neutral-500)', marginBottom: 'var(--space-2)', lineHeight: 1.7 }}>
-                  自营仓优先发货，库存不足部分按以销定采生成采购需求（供货方仅限品牌商 / 供应商，服务商不参与自营采购）。
+                  选择自营后订单<strong>来单即接单</strong>，进入「销售 → 自营履约 → 自营订单」，由自营订单决定出库发货（选仓选商品）与以销定采（选商品数量、是否允许直发）；
+                  供货方与直发 / 入库数量由后台采购在生成采购单时确定。下表为库存分布参考。
                 </div>
                 <table className="detail-inline-table">
                   <thead><tr><th>商品名称</th><th>订单数量</th><th>当前库存</th><th>仓库分布</th><th>需采购</th><th>市场价</th></tr></thead>

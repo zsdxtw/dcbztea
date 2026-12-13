@@ -1,4 +1,4 @@
-import { useState, useCallback, useRef, useEffect, type ReactNode } from 'react';
+import { useState, useCallback, useRef, useEffect, Fragment, type ReactNode } from 'react';
 import HScrollBox from './HScrollBox';
 
 interface TableProps {
@@ -6,10 +6,12 @@ interface TableProps {
   rows: ReactNode[][];
   /** 指定列的内容区最小宽度（按表头文本匹配，不含单元格内边距）：自动测量不足该值时按该值，其余列仍按内容自适应 */
   colMinWidths?: Record<string, number>;
+  /** 行展开内容（与 rows 一一对应；为 null 时该行不展开）：渲染在该行下方、横跨全部列 */
+  expandedRows?: (ReactNode | null)[];
 }
 
 /** 可调整列宽的表格组件 */
-export default function Table({ headers, rows, colMinWidths }: TableProps) {
+export default function Table({ headers, rows, colMinWidths, expandedRows }: TableProps) {
   const [colWidths, setColWidths] = useState<number[]>([]);
   const tableRef = useRef<HTMLTableElement>(null);
   const dragging = useRef<{ colIndex: number; startX: number; startWidth: number } | null>(null);
@@ -78,11 +80,18 @@ export default function Table({ headers, rows, colMinWidths }: TableProps) {
         </thead>
         <tbody>
           {rows.map((row, ri) => (
-            <tr key={ri}>
-              {row.map((cell, ci) => (
-                <td key={ci} style={colWidths[ci] ? { width: colWidths[ci], minWidth: colWidths[ci] } : undefined}>{cell}</td>
-              ))}
-            </tr>
+            <Fragment key={ri}>
+              <tr>
+                {row.map((cell, ci) => (
+                  <td key={ci} style={colWidths[ci] ? { width: colWidths[ci], minWidth: colWidths[ci] } : undefined}>{cell}</td>
+                ))}
+              </tr>
+              {expandedRows?.[ri] != null && (
+                <tr>
+                  <td colSpan={row.length} style={{ padding: 0, background: 'var(--color-neutral-50)' }}>{expandedRows[ri]}</td>
+                </tr>
+              )}
+            </Fragment>
           ))}
         </tbody>
       </table>

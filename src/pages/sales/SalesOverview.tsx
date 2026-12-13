@@ -96,6 +96,8 @@ export default function SalesOverview() {
 
   const unitPos = (o: ExternalOrder) => poDocs.filter((d) => d.childOrderId === o.id);
   const waitReceipt = units.filter((o) => stageOfOrder(o) === 'transit').length;
+  /** 自营已接单待发货（来单即接单，需出库发货 / 以销定采） */
+  const selfTodo = units.filter((o) => o.path === 'self' && o.processStatus === 'processed' && stageOfOrder(o) === 'accepted').length;
   const waitSettle = units.filter((o) => stageOfOrder(o) === 'confirmed' && receiveStateOf(o, unitPos(o)) !== '已收款').length;
   const waitInvoice = units.filter((o) => stageOfOrder(o) === 'confirmed' && invoiceStateOf(o) !== '已开票').length;
 
@@ -169,8 +171,8 @@ export default function SalesOverview() {
     (statusCount.comparing ?? 0) > 0 && {
       text: `${statusCount.comparing} 单转派比单中 · 已报名 ${compareQuotes} 家`, tag: '比单', color: EXTERNAL_STATUS_COLORS.comparing, to: '/sales/order-distribute',
     },
-    (statusCount.self_pending ?? 0) > 0 && {
-      text: `${statusCount.self_pending} 单自营待安排（提交供应方案 / 退回分发在销售 → 自营履约）`, tag: '自营', color: EXTERNAL_STATUS_COLORS.self_pending, to: '/sales/selfop-orders',
+    selfTodo > 0 && {
+      text: `${selfTodo} 单自营已接单待发货（出库发货 / 以销定采在「销售 → 自营履约 → 自营订单」）`, tag: '自营', color: EXTERNAL_STATUS_COLORS.processed, to: '/sales/selfop-orders',
     },
     (statusCount.distribute_pending ?? 0) > 0 && {
       text: `${statusCount.distribute_pending} 单转派待接单（等服务商接单）`, tag: '分发', color: EXTERNAL_STATUS_COLORS.distribute_pending, to: '/sales/order-distribute',

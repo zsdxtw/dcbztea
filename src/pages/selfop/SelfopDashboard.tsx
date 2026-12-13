@@ -24,15 +24,13 @@ export default function SelfopDashboard() {
 
   const todos = useMemo(() => {
     const list: { text: string; tag: string; color: string; to: string }[] = [];
-    const pending = byStage('pending');
-    if (pending.length > 0) list.push({ text: `${pending.length} 单自营订单待接单（接单 / 退回分发）`, tag: '待接单', color: '#0F64B5', to: '/selfop/orders' });
     const accepted = byStage('accepted');
     const toOut = accepted.filter((o) => posOf(o).some((d) => d.deliveryMode === 'warehouse' && d.status === 'received'));
     const toShip = accepted.filter((o) => (o.selfShipments?.length ?? 0) === 0 && !posOf(o).some((d) => d.status === 'received'));
     if (toOut.length > 0) list.push({ text: `${toOut.length} 单采购到货待出库发货`, tag: '待出库', color: '#3949AB', to: '/selfop/orders' });
-    if (toShip.length > 0) list.push({ text: `${toShip.length} 单已接单待采购&发货`, tag: '待发货', color: '#3949AB', to: '/selfop/orders' });
+    if (toShip.length > 0) list.push({ text: `${toShip.length} 单已接单待出库发货 / 以销定采`, tag: '待发货', color: '#3949AB', to: '/selfop/orders' });
     const transit = byStage('transit');
-    if (transit.length > 0) list.push({ text: `${transit.length} 单已妥投待客户确认收货`, tag: '妥投', color: '#00695C', to: '/selfop/orders' });
+    if (transit.length > 0) list.push({ text: `${transit.length} 单已妥投待客户确认收货`, tag: '待确收', color: '#00695C', to: '/selfop/orders' });
     const inTransit = byStage('shipping');
     if (inTransit.length > 0) list.push({ text: `${inTransit.length} 单运输中（物流跟踪）`, tag: '运输中', color: '#0277BD', to: '/selfop/logistics' });
     const pendingReturns = returns.filter((r) => r.handlerType === 'self' && r.status === 'pending');
@@ -46,8 +44,7 @@ export default function SelfopDashboard() {
   const recent = [...orders].sort((a, b) => b.entryTime.localeCompare(a.entryTime) || b.code.localeCompare(a.code)).slice(0, 6);
 
   const stats = [
-    { label: '待接单', value: String(byStage('pending').length), unit: '单', sub: '接单 / 退回分发', accent: false },
-    { label: '已接单', value: String(byStage('accepted').length), unit: '单', sub: '拆单 / 采购&发货', accent: false },
+    { label: '待发货', value: String(byStage('accepted').length), unit: '单', sub: '出库发货 / 以销定采（含部分发货）', accent: false },
     { label: '运输中', value: String(byStage('shipping').length), unit: '单', sub: '物流跟踪至妥投', accent: false },
     { label: '本月自营额', value: (monthAmount / 10000).toFixed(1), unit: '万', sub: money(monthAmount), accent: true },
   ];

@@ -251,7 +251,6 @@ export const MODULE_CONFIGS: Record<ModuleKey, ModuleConfig> = {
         { key: 'purchase-return', label: '采购退货', icon: <ReturnIcon /> },
         { key: 'purchase-order-settlement', label: '采购单结算', icon: <ReconciliationIcon /> },
         { key: 'direct-delivery-confirm', label: '直发确认', icon: <OutboundIcon /> },
-        { key: 'selfop-purchase', label: '自营采购', icon: <OrdersIcon /> },
       ] },
       { key: 'purchase-statements', label: '采购结算', icon: <ReconciliationIcon /> },
     ],
@@ -314,6 +313,7 @@ export const MODULE_CONFIGS: Record<ModuleKey, ModuleConfig> = {
       ] },
       { key: 'selfop', label: '自营履约', icon: <InboundIcon />, children: [
         { key: 'selfop-orders', label: '自营订单', icon: <OrdersIcon /> },
+        { key: 'selfop-purchase', label: '自营采购进度', icon: <OrdersIcon /> },
         { key: 'selfop-logistics', label: '自营物流', icon: <TraceabilityIcon /> },
         { key: 'selfop-returns', label: '自营退货', icon: <ReturnIcon /> },
       ] },

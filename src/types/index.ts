@@ -2570,11 +2570,13 @@ export interface PurchaseApplication {
   id: string;
   code: string;
   source: PurchaseApplicationSource;
-  /** 采购场景：备货（stock）/ 以销定采（sales） */
+  /** 采购场景：采购备货（stock）/ 以销定采（sales）；与采购类型（入库 / 直发 / 转派）正交 */
   kind: 'stock' | 'sales';
-  /** 第三版：采购业务类型（入库采购 / 直发采购）；备货申请为入库采购 */
+  /** 采购业务类型（入库采购 / 直发采购）：以销定采申请由自营给「是否允许直发」约束，最终类型在生成采购单时按商品确定 */
   purchaseType?: 'inbound' | 'direct';
-  /** 自营供应方案指定的供货方（采购员不可替换） */
+  /** 自营以销定采：是否允许供货方直发客户（false = 只能入库采购）；备货申请无此约束 */
+  allowDirect?: boolean;
+  /** 预选供货方（以销定采不再指定供货方，由采购在生成采购单时决定；仅历史数据保留） */
   supplierId?: string;
   supplierName?: string;
   /** 以销定采关联的销售履约单 */
