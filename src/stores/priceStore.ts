@@ -7,13 +7,21 @@ import { purchasePriceRules, salesQuotationRules, calcPlatformNetPrice, type Sal
 /**
  * 客户销售报价（销售报（调）价维护，按「商品 + 客户」维度）
  * 取值优先级：单品价格 > 品牌整体折扣（市场价×折扣%）> 未配置。
- * 经平台客户：每个所经平台分别设「经平台销售报价」（默认=客户有效报价×(1−平台扣点)）与平台 SKU。
+ * 经平台客户：每个所经平台分别设报价方式（跟随品牌折扣 / 单独折扣 / 单独报价）与平台 SKU；
+ * 平台扣点单独用于计算销平台实价，不在平台报价里直接扣减。
  */
 
-/** 经平台报价（price 缺省 = 按客户有效报价 ×(1−扣点) 自动折算） */
+/** 经平台报价方式：none=跟随品牌折扣 / discount=单独折扣（市场价×折扣%）/ price=单独报价 */
+export type PlatformQuoteMode = 'none' | 'discount' | 'price';
+
+/** 经平台报价（未设置方式时按 price / discount 是否存在兼容旧数据；都没有则跟随品牌折扣） */
 export interface CustomerPlatformQuote {
   platformId: string;
-  /** 平台销售报价（手动设置；缺省=自动折算） */
+  /** 报价方式；缺省时按 price / discount 是否存在兼容 */
+  mode?: PlatformQuoteMode;
+  /** 平台单独折扣（百分比，按市场价计算） */
+  discount?: number;
+  /** 平台单独报价（手动设置） */
   price?: number;
   /** 平台 SKU */
   sku: string;
@@ -85,14 +93,26 @@ export function effectiveCustomerQuote(
   return undefined;
 }
 
-/** 有效经平台报价：平台手设价 > 客户有效报价 ×(1−扣点)；客户未配置该商品则无报价 */
+/**
+ * 有效经平台报价：
+ * - 单独报价：取平台报价
+ * - 单独折扣：市场价 × 折扣%
+ * - 跟随品牌折扣（默认）：市场价 × 该商品所属品牌的统一折扣；品牌未设折扣则无报价
+ * 平台扣点不在这里扣减，按价格体系规则单独计算销平台实价。
+ */
 export function effectivePlatformQuote(
   map: CustomerQuoteMap, customerId: string, productId: string, platformId: string,
-  products: { id: string; brand: string; marketPrice: number }[], commissionRate: string,
+  products: { id: string; brand: string; marketPrice: number }[],
 ): number | undefined {
-  // 经平台报价为单独设置的价格（不经公司自动计算）；未设置则无报价
   const pq = map[customerId]?.products[productId]?.platformQuotes.find((x) => x.platformId === platformId);
-  return pq?.price;
+  const p = products.find((x) => x.id === productId);
+  if (!p) return undefined;
+  const mode: PlatformQuoteMode = pq?.mode ?? (pq?.price !== undefined ? 'price' : pq?.discount !== undefined ? 'discount' : 'none');
+  if (mode === 'price' && pq?.price !== undefined) return pq.price;
+  if (mode === 'discount' && pq && pq.discount !== undefined) return Math.round(p.marketPrice * pq.discount) / 100;
+  const brandDiscount = map[customerId]?.brandDiscounts[p.brand];
+  if (brandDiscount !== undefined) return Math.round(p.marketPrice * brandDiscount) / 100;
+  return undefined;
 }
 
 /**
@@ -142,8 +162,11 @@ interface PriceStore {
   setCustomerProductReported: (customerId: string, productId: string, reported: boolean) => void;
   /** 客户报价：设置品牌整体折扣（null=删除该品牌折扣） */
   setBrandDiscount: (customerId: string, brand: string, discount: number | null) => void;
-  /** 客户报价：设置平台报价（price undefined=恢复自动折算）与平台 SKU */
-  setCustomerPlatformQuote: (customerId: string, productId: string, platformId: string, patch: { price?: number; sku?: string }) => void;
+  /** 客户报价：设置平台报价方式/折扣/报价与平台 SKU（mode=none 时清除折扣与报价，回到跟随品牌折扣） */
+  setCustomerPlatformQuote: (
+    customerId: string, productId: string, platformId: string,
+    patch: { mode?: PlatformQuoteMode; discount?: number; price?: number; sku?: string },
+  ) => void;
   /** 客户报价：设置客户侧商品编号（直接销售，客户自采系统的商品编号；非必输） */
   setCustomerDirectCode: (customerId: string, productId: string, code: string) => void;
 }
