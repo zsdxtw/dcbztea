@@ -38,7 +38,7 @@ const nowSec = () => new Date().toISOString().slice(0, 19).replace('T', ' ');
 const nowTs = () => Date.now();
 const nowMin = () => new Date().toISOString().slice(0, 16).replace('T', ' ');
 
-/** 生成母销售单编号：XS- + 年月日(YYMMDD) + 4 位序号（0001 起，同日递增） */
+/** 生成母销售单编号：XS + 年月日(YYMMDD) + 4 位序号（0001 起，同日递增） */
 const genOrderCode = (orders: ExternalOrder[]): string =>
   genSalesOrderCode(orders.filter((o) => !o.parentCode).map((o) => o.code));
 
@@ -46,24 +46,24 @@ const genOrderCode = (orders: ExternalOrder[]): string =>
 const genFulfillmentCode = (soCode: string, orders: ExternalOrder[]): string =>
   genFulfillmentCodeUtil(soCode, orders.filter((o) => o.parentCode === soCode).map((o) => o.code));
 
-/** 收集某销售单下全部发货单号（自营包裹 + 采购单包裹），用于 FH 全局顺序编号 */
-const collectFamilyShipmentNos = (rootCode: string): string[] => {
+/** 收集某履约单下全部发货单号（自营包裹 + 采购单包裹），用于该履约单 FH 顺序编号 */
+const collectFulfillmentShipmentNos = (fulfillmentCode: string): string[] => {
   const orders = useOrderFlowStore.getState().orders;
   const docs = usePurchaseStore.getState().docs;
-  const selfNos = orders
-    .filter((o) => (o.parentCode ?? o.code) === rootCode)
-    .flatMap((o) => (o.selfShipments ?? []).map((s) => s.packageNo));
+  const order = orders.find((o) => o.code === fulfillmentCode);
+  const selfNos = (order?.selfShipments ?? []).map((s) => s.packageNo);
   const poNos = docs
-    .filter((d) => d.motherCode === rootCode || soRootOf(d.childOrderCode) === rootCode)
+    .filter((d) => d.childOrderCode === fulfillmentCode
+      || (d.motherCode === fulfillmentCode && (!d.childOrderCode || d.childOrderCode === '—')))
     .flatMap((d) => d.packages.map((p) => p.packageNo));
   return [...selfNos, ...poNos];
 };
 
-/** 批量生成该销售单下的发货单编号（销售单编号 + FH + 2 位，跨履约单全局递增） */
-const genShipmentNos = (rootCode: string, count: number): string[] => {
-  const existing = collectFamilyShipmentNos(rootCode);
+/** 批量生成该履约单下的发货单编号（履约单号 + -FH + 2 位，履约单内递增） */
+const genShipmentNos = (fulfillmentCode: string, count: number): string[] => {
+  const existing = collectFulfillmentShipmentNos(fulfillmentCode);
   const out: string[] = [];
-  for (let i = 0; i < count; i += 1) out.push(nextShipmentCode(rootCode, existing));
+  for (let i = 0; i < count; i += 1) out.push(nextShipmentCode(fulfillmentCode, existing));
   return out;
 };
 
@@ -918,7 +918,7 @@ export const useOrderFlowStore = create<OrderFlowState>((set, get) => {
       if (order.processStatus === 'cancelled') return { ok: false, msg: '订单已取消，不可回写发货' };
       const lines = outbound.items.filter((x) => x.qty > 0);
       if (lines.length === 0) return { ok: false, msg: '出库单无商品明细' };
-      const packageNo = genShipmentNos(order.parentCode ?? order.code, 1)[0];
+      const packageNo = genShipmentNos(order.code, 1)[0];
       const pkg = {
         id: `ss_${nowTs()}_out`,
         packageNo,

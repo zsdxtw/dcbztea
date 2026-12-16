@@ -132,7 +132,7 @@ function seedReservations(batches: StockBatch[]): ReservationRecord[] {
   const qty = 6;
   rows[0].reserved += qty;
   return [{
-    id: 'rsv_seed_1', orderId: 'eo9', orderCode: 'XS-2610240001', customerName: '浦发银行',
+    id: 'rsv_seed_1', orderId: 'eo9', orderCode: 'XS2610240001', customerName: '浦发银行',
     warehouseId: wh, warehouseName: '杭州总仓', productId: '1', productName: productOf('1')?.name ?? '西湖龙井',
     qty, status: 'active', createTime: '2026-11-28 10:20',
   }];

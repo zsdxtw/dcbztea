@@ -4,7 +4,7 @@
  * 设计见 docs/销售单结算流程设计建议.md（2026-11-28 修订二）。
  * 全系统两张一级结算单，对账与结算是单据的两个阶段：
  *
- * - 销售结算单（JSXS-…，明细行 = 履约单，应收）：
+ * - 销售结算单（JSXS…，明细行 = 履约单，应收）：
  *   生成（淡茶发起 / 登记客户发起对账）→ 确认对账（业务，销售菜单）→
  *   开票登记、收款登记（财务，发票 / 收款管理）→ 办结。确认后金额锁定。
  * - 客户预存余额（客户维度预付账户）：预收款登记入余额，收款可选余额支付。
@@ -140,7 +140,7 @@ function seedSalesStatements(): SalesStatement[] {
     const amount = lines.reduce((s, l) => s + l.amount, 0);
     const stmt: SalesStatement = {
       id: `stmt_seed_${seq}`,
-      code: `JSXS-261123${String(seq).padStart(4, '0')}`,
+      code: `JSXS261123${String(seq).padStart(4, '0')}`,
       source: seq === 2 ? 'customer' : 'dacha',
       settleTarget: target,
       customerType: list[0].salesPath === 'via_platform' ? '平台客户' : list[0].customerType,
