@@ -488,7 +488,7 @@ export default function SalesCustomers() {
 
   return (
     <>
-      <ContentHeader title="客户列表" breadcrumbs={['销售', '客户管理', '客户列表']} />
+      <ContentHeader title="客户列表" breadcrumbs={['客户', '客户列表']} />
 
       <div className="content-body">
         {/* 4 个客户类型卡片并列展示，前 3 个属于企业客户板块，第 4 个为个人客户 */}
@@ -917,7 +917,7 @@ export default function SalesCustomers() {
                 </>
               ))}
 
-              {/* 扣点统一在「客户管理 → 扣点设置」维护 */}
+              {/* 扣点统一在「客户 → 扣点设置」维护 */}
 
               {/* 采购端管理：开通 / 取消+确认开通 / 重置密码+停用（启用） */}
               {detailTab === 'procurement' && (
@@ -1083,7 +1083,7 @@ export default function SalesCustomers() {
                 />
               )}
 
-              {/* 平台扣点已迁移至「客户管理 → 扣点设置」 */}
+              {/* 平台扣点已迁移至「客户 → 扣点设置」 */}
 
               {detailTab === 'procurement' && (
                   <DrawerSection title="采购端管理">

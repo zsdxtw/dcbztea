@@ -235,11 +235,11 @@ const l1OfProduct = (p: { category: string; categories?: string[] }): string =>
     if (isVia && matchedCustomerRecord) {
       const setting = platformDeductionOf(matchedCustomerRecord, platformCustomerId);
       if (!setting?.enabled) {
-        setError(`该客户未启用经【${selectedPlatformCustomer?.name ?? '所选平台'}】销售，请先到「销售 → 客户管理 → 扣点设置」启用并配置平台扣点`);
+        setError(`该客户未启用经【${selectedPlatformCustomer?.name ?? '所选平台'}】销售，请先到「客户 → 扣点设置」启用并配置平台扣点`);
         return;
       }
       if (typeof setting.rate !== 'number') {
-        setError(`该客户未配置经【${selectedPlatformCustomer?.name ?? '所选平台'}】销售的平台扣点，请先到「销售 → 客户管理 → 扣点设置」配置`);
+        setError(`该客户未配置经【${selectedPlatformCustomer?.name ?? '所选平台'}】销售的平台扣点，请先到「客户 → 扣点设置」配置`);
         return;
       }
     }

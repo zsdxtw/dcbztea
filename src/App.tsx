@@ -7,10 +7,13 @@ import { ModuleKey } from './types';
 /** 根据 URL 路径首段推断当前模块 */
 /** 合作商一级菜单页面(/cooperation/* 前缀,映射到 partner 模块;终端 /partner 不受影响) */
 const PARTNER_MODULE_PATHS = ['/cooperation'];
+/** 客户一级菜单使用 /customers 前缀（/customer 为客户终端，不参与管理后台模块推断） */
+const CUSTOMER_MODULE_PATHS = ['/customers'];
 
 function inferModuleFromPath(): ModuleKey {
   const path = window.location.pathname;
   if (PARTNER_MODULE_PATHS.some((p) => path.startsWith(p))) return ModuleKey.PARTNER;
+  if (CUSTOMER_MODULE_PATHS.some((p) => path.startsWith(p))) return ModuleKey.CUSTOMER;
   // 仓储已拆为独立一级菜单：/inventory/* 归入仓储模块
   if (path.startsWith('/inventory')) return ModuleKey.INVENTORY;
   const segments = path.split('/').filter(Boolean);

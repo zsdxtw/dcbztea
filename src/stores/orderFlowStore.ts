@@ -613,7 +613,7 @@ export const useOrderFlowStore = create<OrderFlowState>((set, get) => {
       if (!supplier.types.includes('service')) return { ok: false, msg: '转派-指定仅支持服务商承接' };
       if (!coopMode) return { ok: false, msg: '请选择本单合作模式（扣点 / 差价）' };
       if (dachaRateSettingOf(order, supplierId) === null) {
-        return { ok: false, msg: `该客户未配置服务商「${supplierName}」的淡茶扣点，请先到「销售 → 客户管理 → 扣点设置」配置` };
+        return { ok: false, msg: `该客户未配置服务商「${supplierName}」的淡茶扣点，请先到「客户 → 扣点设置」配置` };
       }
       // coopMode / 手工采购价必须在建采购单前写入，保证采购单取价方式正确
       transfer(id, supplierId, supplierName, 'assign', '运营指定转派', { coopMode, purchasePrices });
@@ -643,7 +643,7 @@ export const useOrderFlowStore = create<OrderFlowState>((set, get) => {
       const firstSupplier = suppliers.find((s) => s.name === serviceReports[0].partnerName);
       if (!firstSupplier) return { ok: false, msg: '报备合作商档案不存在' };
       if (!isNoSupply && dachaRateSettingOf(order, firstSupplier.id) === null) {
-        return { ok: false, msg: `该客户未配置服务商「${firstSupplier.name}」的淡茶扣点，请先到「销售 → 客户管理 → 扣点设置」配置` };
+        return { ok: false, msg: `该客户未配置服务商「${firstSupplier.name}」的淡茶扣点，请先到「客户 → 扣点设置」配置` };
       }
       const matches = serviceReports.map((r) => ({
         reportCode: r.code,
@@ -1162,7 +1162,7 @@ export const useOrderFlowStore = create<OrderFlowState>((set, get) => {
       const order = get().orders.find((o) => o.id === id);
       if (!order) return { ok: false, msg: '订单不存在' };
       if (dachaRateSettingOf(order) === null) {
-        return { ok: false, msg: '该客户未配置淡茶扣点，请先到「销售 → 客户管理 → 扣点设置」配置后再发起比单' };
+        return { ok: false, msg: '该客户未配置淡茶扣点，请先到「客户 → 扣点设置」配置后再发起比单' };
       }
       const minutes = get().settings.compareMinutes;
       const floor = floorAmount(order.totalAmount, floorRule);
@@ -1283,7 +1283,7 @@ export const useOrderFlowStore = create<OrderFlowState>((set, get) => {
       // 定标前校验中选服务商的淡茶扣点（未配置不允许定标）
       for (const grp of byPartner.values()) {
         if (dachaRateSettingOf(order, grp.supplierId) === null) {
-          return { ok: false, msg: `该客户未配置服务商「${grp.supplierName}」的淡茶扣点，请先到「销售 → 客户管理 → 扣点设置」配置后再定标` };
+          return { ok: false, msg: `该客户未配置服务商「${grp.supplierName}」的淡茶扣点，请先到「客户 → 扣点设置」配置后再定标` };
         }
       }
 
@@ -1356,7 +1356,7 @@ export const useOrderFlowStore = create<OrderFlowState>((set, get) => {
       const target = order.compare.quotes.find((q) => q.supplierId === supplierId);
       if (!target) return { ok: false, msg: '该合作商尚未报名' };
       if (dachaRateSettingOf(order, supplierId) === null) {
-        return { ok: false, msg: `该客户未配置服务商「${target.supplierName}」的淡茶扣点，请先到「销售 → 客户管理 → 扣点设置」配置后再定标` };
+        return { ok: false, msg: `该客户未配置服务商「${target.supplierName}」的淡茶扣点，请先到「客户 → 扣点设置」配置后再定标` };
       }
       transfer(id, supplierId, target.supplierName, 'compare', `比单直接选定（${reason.trim() || '管理后台综合判断'}）`);
       // 记录定标结果：直接选定按整单中单，供「比单管理」历史列表展示中单合作商

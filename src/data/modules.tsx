@@ -15,6 +15,9 @@ export const InventoryTabIcon = () => (
   <svg viewBox="0 0 18 18" fill="none"><rect x="3" y="5" width="12" height="10" rx="1.5" stroke="currentColor" strokeWidth="1.3"/><path d="M3 9h12M7 5V3h4v2" stroke="currentColor" strokeWidth="1.3"/></svg>
 );
 
+export const CustomerTabIcon = () => (
+  <svg viewBox="0 0 18 18" fill="none"><circle cx="7" cy="7" r="3" stroke="currentColor" strokeWidth="1.3"/><path d="M2 15a5 5 0 0110 0" stroke="currentColor" strokeWidth="1.3" strokeLinecap="round"/><path d="M12 5.5h4M12 8h3M12 10.5h4" stroke="currentColor" strokeWidth="1.2" strokeLinecap="round"/></svg>
+);
 export const PartnerTabIcon = () => (
   <svg viewBox="0 0 18 18" fill="none"><circle cx="6" cy="9" r="3.2" stroke="currentColor" strokeWidth="1.3"/><circle cx="12" cy="9" r="3.2" stroke="currentColor" strokeWidth="1.3"/><path d="M8 12.5l1-1 1 1" stroke="currentColor" strokeWidth="1.2" strokeLinecap="round"/></svg>
 );
@@ -299,6 +302,15 @@ export const MODULE_CONFIGS: Record<ModuleKey, ModuleConfig> = {
       { key: 'cooperation-notices', label: '通知公告', icon: <NotificationIcon /> },
     ],
   },
+  [ModuleKey.CUSTOMER]: {
+    key: ModuleKey.CUSTOMER,
+    label: '客户',
+    menus: [
+      { key: 'customer-list', label: '客户列表', icon: <CustomersIcon /> },
+      { key: 'customer-deductions', label: '扣点设置', icon: <QuotationIcon /> },
+      { key: 'customer-pricing', label: '报品报（调）价', icon: <QuotationIcon /> },
+    ],
+  },
   [ModuleKey.SALES]: {
     key: ModuleKey.SALES,
     label: '销售',
@@ -316,11 +328,6 @@ export const MODULE_CONFIGS: Record<ModuleKey, ModuleConfig> = {
         { key: 'selfop-purchase', label: '自营采购进度', icon: <OrdersIcon /> },
         { key: 'selfop-logistics', label: '自营物流', icon: <TraceabilityIcon /> },
         { key: 'selfop-returns', label: '自营退货', icon: <ReturnIcon /> },
-      ] },
-      { key: 'customer-manage', label: '客户管理', icon: <CustomersIcon />, children: [
-        { key: 'sales-customers', label: '客户列表', icon: <CustomersIcon /> },
-        { key: 'sales-deductions', label: '扣点设置', icon: <QuotationIcon /> },
-        { key: 'sales-pricing', label: '报品报（调）价', icon: <QuotationIcon /> },
       ] },
       { key: 'sales-settlement-confirm', label: '销售结算', icon: <ReconciliationIcon /> },
       { key: 'sales-return', label: '销售退货', icon: <ReturnIcon /> },
@@ -419,9 +426,10 @@ export const TOPNAV_TABS: Array<{ key: ModuleKey; label: string; icon: React.Rea
   { key: ModuleKey.PURCHASE, label: '采购', icon: <PurchaseTabIcon /> },
   { key: ModuleKey.SALES, label: '销售', icon: <SalesTabIcon /> },
   { key: ModuleKey.PARTNER, label: '合作商', icon: <PartnerTabIcon /> },
-  { key: ModuleKey.FINANCE, label: '财务', icon: <FinanceTabIcon /> },
+  { key: ModuleKey.CUSTOMER, label: '客户', icon: <CustomerTabIcon /> },
   { key: ModuleKey.INVENTORY, label: '仓储', icon: <InventoryTabIcon /> },
   { key: ModuleKey.PRODUCT, label: '商品', icon: <ProductTabIcon /> },
+  { key: ModuleKey.FINANCE, label: '财务', icon: <FinanceTabIcon /> },
   { key: ModuleKey.PERSONNEL, label: '人员', icon: <PersonnelTabIcon /> },
   { key: ModuleKey.STATISTICS, label: '统计', icon: <StatisticsTabIcon /> },
   { key: ModuleKey.SETTINGS, label: '系统', icon: <SettingsTabIcon /> },
@@ -432,7 +440,9 @@ export const TOPNAV_TABS: Array<{ key: ModuleKey; label: string; icon: React.Rea
  * 其余模块路径前缀 = /{moduleKey}。
  */
 export const moduleBasePath = (module: ModuleKey): string =>
-  module === ModuleKey.PARTNER ? '/cooperation' : `/${module}`;
+  module === ModuleKey.PARTNER ? '/cooperation'
+    : module === ModuleKey.CUSTOMER ? '/customers'
+      : `/${module}`;
 
 /**
  * 菜单 key 前缀 → 路由前缀重写:
@@ -472,6 +482,7 @@ export const MODULE_HOME_PATH: Record<ModuleKey, string> = {
   [ModuleKey.PURCHASE]: '/purchase/purchase-overview',
   [ModuleKey.INVENTORY]: '/inventory/inventory-overview',
   [ModuleKey.PARTNER]: '/cooperation/cooperation-overview',
+  [ModuleKey.CUSTOMER]: '/customers/customer-list',
   [ModuleKey.SALES]: '/sales/sales-overview',
   [ModuleKey.PRODUCT]: '/product/product-overview',
   [ModuleKey.FINANCE]: '/finance/finance-overview',

@@ -270,14 +270,14 @@ export default function DispatchDialog({ order, mode, onClose, onDone, onGoSplit
     if (direction === 'assign') {
       if (!supplierId) return '请选择服务商（转派-指定仅支持服务商）';
       if (!supplierMode) return '请选择本单合作模式（扣点 / 差价）';
-      if (selectedDachaRate === null) return '该客户未配置所选服务商的淡茶扣点，请先到「客户管理 → 扣点设置」配置';
+      if (selectedDachaRate === null) return '该客户未配置所选服务商的淡茶扣点，请先到「客户 → 扣点设置」配置';
       for (const it of unitItems) {
         const row = priceRowOf(it);
         if (row.manualRequired && !(row.purchase > 0)) return `请填写「${it.productName}」的采购价`;
       }
     }
     if (direction === 'compare') {
-      if (defaultDachaRate === null) return '该客户未配置淡茶扣点，请先到「客户管理 → 扣点设置」配置后再发起比单';
+      if (defaultDachaRate === null) return '该客户未配置淡茶扣点，请先到「客户 → 扣点设置」配置后再发起比单';
       if (!(Number(floorValue) > 0)) return '请填写有效底价';
     }
     return '';

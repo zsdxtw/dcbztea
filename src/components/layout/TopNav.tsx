@@ -168,7 +168,6 @@ export default function TopNav() {
             className={`topnav-tab ${currentModule === tab.key ? 'active' : ''}`}
             onClick={() => handleTabClick(tab.key)}
           >
-            <span className="topnav-tab-icon">{tab.icon}</span>
             {tab.label}
           </button>
         ))}
@@ -179,13 +178,6 @@ export default function TopNav() {
               onClick={() => setMoreOpen((v) => !v)}
               title="展开更多一级菜单"
             >
-              <span className="topnav-tab-icon">
-                <svg viewBox="0 0 18 18" fill="none">
-                  <circle cx="4" cy="9" r="1.4" fill="currentColor"/>
-                  <circle cx="9" cy="9" r="1.4" fill="currentColor"/>
-                  <circle cx="14" cy="9" r="1.4" fill="currentColor"/>
-                </svg>
-              </span>
               更多
               <svg viewBox="0 0 12 12" fill="none" style={{ width: 10, height: 10, transform: moreOpen ? 'rotate(180deg)' : undefined, transition: 'transform .15s' }}>
                 <path d="M2.5 4.5L6 8l3.5-3.5" stroke="currentColor" strokeWidth="1.4" strokeLinecap="round" strokeLinejoin="round"/>
@@ -199,7 +191,6 @@ export default function TopNav() {
                     className={`topnav-more-item ${currentModule === tab.key ? 'active' : ''}`}
                     onClick={() => handleTabClick(tab.key)}
                   >
-                    <span className="topnav-tab-icon">{tab.icon}</span>
                     {tab.label}
                   </button>
                 ))}
@@ -265,7 +256,6 @@ export default function TopNav() {
       <div className="topnav-measure" ref={measureRef} aria-hidden="true" style={densityStyle}>
         {navTabs.map((tab) => (
           <button key={tab.key} className="topnav-tab">
-            <span className="topnav-tab-icon">{tab.icon}</span>
             {tab.label}
           </button>
         ))}

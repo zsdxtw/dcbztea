@@ -4,6 +4,8 @@ export enum ModuleKey {
   PURCHASE = 'purchase',
   INVENTORY = 'inventory',
   PARTNER = 'partner',
+  /** 客户（客户档案 / 扣点 / 报品报价） */
+  CUSTOMER = 'customer',
   SALES = 'sales',
   PRODUCT = 'product',
   FINANCE = 'finance',

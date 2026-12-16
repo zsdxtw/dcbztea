@@ -55,11 +55,11 @@
   --color-module-inventory-base: #eb5c20; --color-module-inventory-dark: #D34A12;
   --color-module-inventory-darkest: #AE3707;
   --color-module-inventory-secondary: #01795D; --color-module-inventory-secondary-light: #EDFAF5;
-  /* 合作商模块（暖金琥珀色，与其他模块区分）主色 #C0892B + 辅色 #27254B（取财务主色） */
+  /* 合作商模块（暖金琥珀色，与其他模块区分）主色 #C0892B + 辅色 #0E7490（取客户主色） */
   --color-module-partner-lightest: #FBF3E1; --color-module-partner-light: #F1DFB9;
   --color-module-partner-base: #C0892B; --color-module-partner-dark: #9F6E1C;
   --color-module-partner-darkest: #7A5310;
-  --color-module-partner-secondary: #27254B; --color-module-partner-secondary-light: #ECEBF4;
+  --color-module-partner-secondary: #0E7490; --color-module-partner-secondary-light: #EDF9FB;
 
   /* ── 模块色（商品）主色 #01795D + 辅色 #eb5c20 ── */
   --color-module-product-lightest: #EDFAF5; --color-module-product-light: #D0F4E6;
@@ -89,6 +89,12 @@
   --color-module-personnel-base: #9D73BD; --color-module-personnel-dark: #8A62A8;
   --color-module-personnel-darkest: #704690;
   --color-module-personnel-secondary: #FDDE83; --color-module-personnel-secondary-light: #FEF9E8;
+
+  /* ── 模块色（客户）主色 #0E7490（蓝绿，与其他模块区分）+ 辅色 #C0892B（取合作商主色） ── */
+  --color-module-customer-lightest: #EDF9FB; --color-module-customer-light: #BFE6EE;
+  --color-module-customer-base: #0E7490; --color-module-customer-dark: #0B5C74;
+  --color-module-customer-darkest: #08485C;
+  --color-module-customer-secondary: #C0892B; --color-module-customer-secondary-light: #FBF3E1;
 
   /* ── 六大茶类专属色 ── */
   --color-tea-green: #7BA23F; --color-tea-white: #D6B577; --color-tea-yellow: #C9A84C;
@@ -230,6 +236,14 @@
   --color-module-current-dark: var(--color-module-personnel-dark);
   --color-module-current-darkest: var(--color-module-personnel-darkest);
 }
+[data-module="customer"] {
+  --color-module-current-base: var(--color-module-customer-base);
+  --color-module-current-lightest: var(--color-module-customer-lightest);
+  --color-module-current-light: var(--color-module-customer-light);
+  --color-module-current-dark: var(--color-module-customer-dark);
+  --color-module-current-darkest: var(--color-module-customer-darkest);
+  --color-module-current-secondary: var(--color-module-customer-secondary);
+}
 
 /* ═══ 基础重置 ═══ */
 *, *::before, *::after { margin: 0; padding: 0; box-sizing: border-box; }
@@ -262,13 +276,27 @@ body {
 .topnav-tabs::-webkit-scrollbar { display: none; }
 .topnav-tab { flex-shrink: 0; }
 .topnav-tab {
-  display: flex; align-items: center; gap: var(--space-2); padding: var(--space-2) var(--topnav-tab-pad-x, var(--space-5));
-  height: 100%; font-size: var(--text-md); font-weight: var(--font-medium);
+  display: flex; align-items: center; gap: var(--space-2); padding: 0 var(--topnav-tab-pad-x, var(--space-4));
+  height: 34px; font-size: var(--text-md); font-weight: var(--font-medium);
   color: var(--color-neutral-500); cursor: pointer; border: none; background: none;
-  position: relative; transition: color var(--duration-fast) var(--ease-default), padding var(--duration-fast) var(--ease-default); white-space: nowrap;
+  border-radius: var(--radius-md);
+  position: relative; transition: color var(--duration-fast) var(--ease-default), background var(--duration-fast) var(--ease-default), padding var(--duration-fast) var(--ease-default); white-space: nowrap;
 }
-.topnav-tab:hover { color: var(--color-neutral-700); }
-.topnav-tab.active { color: var(--color-module-current-base); transition: color var(--duration-module) var(--ease-default); }
+.topnav-tab:hover { color: var(--color-neutral-700); background: var(--color-neutral-100); }
+/* 选中态与二级菜单（侧边栏子项）选中样式一致：模块浅底 + 模块主色文字 */
+.topnav-tab.active {
+  background: var(--color-module-current-lightest); color: var(--color-module-current-base);
+  transition: color var(--duration-module) var(--ease-default), background var(--duration-module) var(--ease-default);
+}
+.topnav-tab.active:hover { background: var(--color-module-current-lightest); color: var(--color-module-current-base); }
+/* 一级菜单之间的短竖线分隔 */
+.topnav-tab + .topnav-tab::before,
+.topnav-more-wrap::before {
+  content: ''; position: absolute; left: calc((var(--topnav-tab-gap, var(--space-1)) - 1px) / -2);
+  top: 50%; transform: translateY(-50%); width: 1px; height: 14px;
+  background: var(--color-neutral-200); pointer-events: none;
+}
+
 .topnav-tab-icon { width: 18px; height: 18px; flex-shrink: 0; }
 /* ── 一级菜单折叠「更多」 ── */
 .topnav-more-wrap { position: relative; display: flex; align-items: center; height: 100%; flex-shrink: 0; }

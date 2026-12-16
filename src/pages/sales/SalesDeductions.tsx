@@ -25,7 +25,7 @@ interface DeductionTarget {
 }
 
 /**
- * 销售 · 客户管理 · 扣点设置
+ * 客户 · 扣点设置
  * 客户 × 平台扣点（开关 + 扣点）与淡茶扣点（默认 + 服务商覆盖）统一维护。
  */
 export default function SalesDeductions() {
@@ -183,7 +183,7 @@ export default function SalesDeductions() {
 
   return (
     <>
-      <ContentHeader title="扣点设置" breadcrumbs={['销售', '客户管理', '扣点设置']} />
+      <ContentHeader title="扣点设置" breadcrumbs={['客户', '扣点设置']} />
       <div className="content-body">
         <div style={{ marginBottom: 'var(--space-4)', fontSize: 'var(--text-sm)', color: 'var(--color-neutral-500)', padding: 'var(--space-3) var(--space-4)', background: 'var(--color-module-current-lightest)', borderRadius: 'var(--radius-md)', lineHeight: 1.8 }}>
           统一维护扣点设置：<strong>平台扣点</strong>按「客户 × 平台」设置，先启用平台再设置扣点；<strong>淡茶扣点</strong>为客户默认值，可按服务商单独覆盖。

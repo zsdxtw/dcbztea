@@ -994,7 +994,7 @@ export default function SalesPricing() {
 
   return (
     <>
-      <ContentHeader title="报品报（调）价" breadcrumbs={['销售', '报品报（调）价']} />
+      <ContentHeader title="报品报（调）价" breadcrumbs={['客户', '报品报（调）价']} />
       <div className="content-body">
         {/* Tab 切换：直营 → 渠道 → 平台（个人客户不提前报价，无此 Tab） */}
         <div style={{ display: 'flex', gap: 4, padding: 2, background: 'var(--color-neutral-100)', borderRadius: 'var(--radius-md)', marginBottom: 'var(--space-5)', width: 'fit-content' }}>

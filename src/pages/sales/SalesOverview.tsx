@@ -1,6 +1,6 @@
 /**
  * 销售 · 销售概览（依据当前销售一级菜单内容重新设计，全部实时派生）
- * 覆盖：销售单管理（新建/列表/分发/履约）+ 客户管理（客户/报品报调价/对账）+ 销售退货
+ * 覆盖：销售单管理（新建/列表/分发/履约）+ 销售退货；客户档案 / 扣点 / 报品报价已迁至「客户」一级菜单
  * 结构：核心指标卡（6）→ 分发动态 | 履约动态 → 待办事项（跨页跳转）→ 最近母销售单（四状态聚合）
  */
 import { useMemo } from 'react';
@@ -284,7 +284,7 @@ export default function SalesOverview() {
         <Card
           title="待办事项"
           style={{ marginTop: 'var(--space-4)' }}
-          headerRight={<span style={{ fontSize: 'var(--text-xs)', color: 'var(--color-module-sales-secondary)' }}>{todoItems.length} 项待处理 · 来自销售单管理 / 客户管理</span>}
+          headerRight={<span style={{ fontSize: 'var(--text-xs)', color: 'var(--color-module-sales-secondary)' }}>{todoItems.length} 项待处理 · 来自销售单管理与履约</span>}
         >
           <div style={{ padding: 'var(--space-2) 0' }}>
             {todoItems.map((item, i) => (
