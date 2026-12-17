@@ -28,10 +28,10 @@ const pill = (bg: string, color: string, text: string) => (
 /** 分发状态 → 概览分布项（顺序即分发流程顺序） */
 const FLOW_BRIEF: { key: string; label: string }[] = [
   { key: 'pending', label: '待分发' },
-  { key: 'self_pending', label: '自营待安排' },
+  { key: 'self_pending', label: '自营待接单' },
   { key: 'comparing', label: '转派比单中' },
   { key: 'distribute_pending', label: '转派待接单' },
-  { key: 'processed', label: '分发已完成' },
+  { key: 'processed', label: '分发已完成（已接单）' },
   { key: 'cancelled', label: '已取消' },
 ];
 
@@ -233,7 +233,7 @@ export default function SalesOverview() {
             <Table
               headers={['销售履约单号', '客户', '分发方式', '金额', '分发状态']}
               rows={recentFlow.map((o) => [
-                <span key="c" className="mono" style={{ fontWeight: 'var(--font-medium)' }}>{o.parentCode ? o.code : `${o.code}-LY01`}</span>,
+                <span key="c" className="mono" style={{ fontWeight: 'var(--font-medium)' }}>{o.code}</span>,
                 <span key="cu" style={{ fontWeight: 'var(--font-medium)' }}>{o.customerName}</span>,
                 <span key="p">{pathLabel(o)}</span>,
                 <span key="a" className="mono">{money(o.totalAmount)}</span>,

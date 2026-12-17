@@ -398,7 +398,7 @@ export default function DispatchDialog({ order, mode, onClose, onDone, onGoSplit
         if (err) { setNoticeOk(false); setNotice(`「${labelOf(REMAINDER_DRAFT_ID)}」分发失败：${err}`); return; }
         onDone('已整单分发（该销售单即一张履约单）');
       } else {
-        onDone(`已生成 1 张履约单（${o.code}-LY01），进入待分发`);
+        onDone(`已生成 1 张履约单（${o.code}），进入待分发`);
       }
       onClose();
       return;
@@ -483,7 +483,7 @@ export default function DispatchDialog({ order, mode, onClose, onDone, onGoSplit
                 />
                 <div style={{ marginTop: 'var(--space-2)', fontSize: 'var(--text-xs)', color: 'var(--color-neutral-400)' }}>
                   {drafts.length === 0
-                    ? `未拆出履约单 TAB：确认后整个销售单作为一张履约单（${order.code}-LY01）；未预确定分发方式的进入待分发。`
+                    ? `未拆出履约单 TAB：确认后整个销售单作为一张履约单（${order.code}）；未预确定分发方式的进入待分发。`
                     : '剩余部分以虚线 TAB 排在末尾，可与其他 TAB 分别预确定分发方式；未预确定的履约单确认后进入待分发。'}
                 </div>
               </>
@@ -510,7 +510,7 @@ export default function DispatchDialog({ order, mode, onClose, onDone, onGoSplit
             {direction === 'self' && (
               <div>
                 <div style={{ fontSize: 'var(--text-sm)', color: 'var(--color-neutral-500)', marginBottom: 'var(--space-2)', lineHeight: 1.7 }}>
-                  选择自营后订单<strong>来单即接单</strong>，进入「销售 → 自营履约 → 自营订单」，由自营订单决定出库发货（选仓选商品）与以销定采（选商品数量、是否允许直发）；
+                  选择自营后订单进入<strong>自营待接单</strong>，由自营在「销售 → 自营履约 → 自营订单」<strong>接单</strong>后决定出库发货（选仓选商品）与以销定采（选商品数量、是否允许直发）；
                   供货方与直发 / 入库数量由后台采购在生成采购单时确定。下表为库存分布参考。
                 </div>
                 <table className="detail-inline-table">

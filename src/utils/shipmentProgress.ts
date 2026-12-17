@@ -15,8 +15,8 @@ export interface PackageRow {
   id: string;
   /** 发货单号：统一展示销售发货单号 */
   no: string;
-  /** 来源：仓库出库 / 供货方直发 */
-  source: '仓库出库' | '供货方直发';
+  /** 来源：仓库出库 / 供货方直发 / 合作商发货 */
+  source: '仓库出库' | '供货方直发' | '合作商发货';
   /** 来源明细：发货仓库名或供货方名称 */
   sourceName: string;
   /** 供货方直发对应的采购发货单号 */
@@ -49,7 +49,7 @@ export function packagesOf(order: Pick<ExternalOrder, 'selfShipments'>, poDocs: 
   const own: PackageRow[] = (order.selfShipments ?? []).map((x) => ({
     id: x.id,
     no: x.packageNo,
-    source: '仓库出库',
+    source: x.source === 'partner' ? '合作商发货' as const : '仓库出库' as const,
     sourceName: x.warehouseName,
     items: x.items.map((i) => ({ productId: i.productId, productName: i.productName, qty: i.qty })),
     logisticsCompany: x.logisticsCompany,
@@ -62,7 +62,8 @@ export function packagesOf(order: Pick<ExternalOrder, 'selfShipments'>, poDocs: 
     .filter((x) => x.status !== 'void' && x.destination === 'customer')
     .map((x) => ({
       id: x.id,
-      no: x.salesShipmentCode ?? x.code,
+      /* 「销售发货单号」列只展示销售发货单号：历史数据缺 salesShipmentCode 时显示占位，不拿采购发货单号冒充 */
+      no: x.salesShipmentCode ?? '—',
       source: '供货方直发' as const,
       sourceName: d.supplierName,
       poCode: x.code,

@@ -3,7 +3,7 @@
  *
  * 状态机（分发状态只表达分发过程，履约进度见 fulfillment.stage 履约状态）：
  * pending 待分发（手工录入 / 直连推送，订单分发弹窗选路径；支持按商品+数量拆单）
- *   ├ 自营：self_pending 自营待安排（履约状态一般为待接单）→ 接单后分发状态置 processed 分发已完成
+ *   ├ 自营：self_pending 自营待接单（履约状态 pending_accept，与合作商待接单同口径）→ 自营接单后分发状态置 processed 分发已完成（已接单）
  *   └ 分发：指定 / 报备匹配（纯人工选报备，可多选，确认后直接转出报备服务商）→ distribute_pending 转派待接单（履约状态一般为待接单）
  *       比单 comparing 转派比单中（按商品报名、底价限制、可限地区）：截止后按商品维度积分排名定标；
  *            同一合作商多商品合并生成一个子订单，未报名商品合并子订单退回待分发+「比单未成」标签
@@ -15,12 +15,12 @@
  */
 import { create } from 'zustand';
 import type {
-  CompareFloorRule, ExternalOrder, ExternalOrderItem, ExternalPlatform, FlowSettings, PartnerCoopMode, PartnerOrder,
+  CompareFloorRule, ExternalOrder, ExternalOrderItem, ExternalPlatform, FlowSettings, FulfillmentStage, PartnerCoopMode, PartnerOrder,
   PartnerOrderStatus, PartnerReport, PlatformOrder, RegionScope, TransferSource,
 } from '../types';
 import { partnerInRegion } from '../types';
 import { externalOrderSeeds } from '../data/externalOrders';
-import { receiveStateOf } from '../utils/salesOrderFamily';
+import { receiveStateOf, isAggregateMother } from '../utils/salesOrderFamily';
 import { matchesReport, useReportStore } from './reportStore';
 import { useSupplierStore } from './supplierStore';
 import { usePriceStore } from './priceStore';
@@ -30,6 +30,7 @@ import { compareLinePriceOf, dachaRateOf, dachaRateSettingOf, resolveSupplierQuo
 import { packagesOf, shipProgressOf } from '../utils/shipmentProgress';
 import {
   genSalesOrderCode, genFulfillmentCode as genFulfillmentCodeUtil, nextShipmentCode, soRootOf,
+  fulfillmentNoOf,
 } from '../utils/orderCodes';
 import type { FulfillmentTimeline } from '../types';
 
@@ -42,7 +43,7 @@ const nowMin = () => new Date().toISOString().slice(0, 16).replace('T', ' ');
 const genOrderCode = (orders: ExternalOrder[]): string =>
   genSalesOrderCode(orders.filter((o) => !o.parentCode).map((o) => o.code));
 
-/** 生成履约单编号：母销售单编号 + LY + 2 位序号（01 起） */
+/** 生成履约单编号：`XSLY-` + 销售单 10 位数字 + 2 位序号（01 起） */
 const genFulfillmentCode = (soCode: string, orders: ExternalOrder[]): string =>
   genFulfillmentCodeUtil(soCode, orders.filter((o) => o.parentCode === soCode).map((o) => o.code));
 
@@ -50,11 +51,11 @@ const genFulfillmentCode = (soCode: string, orders: ExternalOrder[]): string =>
 const collectFulfillmentShipmentNos = (fulfillmentCode: string): string[] => {
   const orders = useOrderFlowStore.getState().orders;
   const docs = usePurchaseStore.getState().docs;
-  const order = orders.find((o) => o.code === fulfillmentCode);
+  const order = orders.find((o) => fulfillmentNoOf(o.code, o.parentCode) === fulfillmentCode);
   const selfNos = (order?.selfShipments ?? []).map((s) => s.packageNo);
   const poNos = docs
     .filter((d) => d.childOrderCode === fulfillmentCode
-      || (d.motherCode === fulfillmentCode && (!d.childOrderCode || d.childOrderCode === '—')))
+      || (d.childOrderCode === order?.code && !!order))
     .flatMap((d) => d.packages.map((p) => p.packageNo));
   return [...selfNos, ...poNos];
 };
@@ -72,6 +73,26 @@ const fulfil = (order: ExternalOrder | undefined, patch: Partial<FulfillmentTime
   ...(order?.fulfillment ?? { stage: 'pending_accept' }),
   ...patch,
 } as FulfillmentTimeline);
+
+/**
+ * 发货写入的履约状态补丁：全部发出 → 运输中；未发完 → 至少「已接单」。
+ * 兜底历史 / 比单中单订单（无履约时间线或仍为待接单）在发货后不会被错误地留在待接单 / 比单中。
+ */
+const shipStagePatch = (
+  order: ExternalOrder,
+  fullyShipped: boolean,
+): Partial<FulfillmentTimeline> => {
+  const cur = order.fulfillment?.stage;
+  /* 未发完：主状态按规则保持「已接单」（已妥投 / 已确收不回退）；全部发出才进入运输中 */
+  const stage: FulfillmentStage = fullyShipped
+    ? 'shipping'
+    : (cur === 'transit' || cur === 'confirmed' ? cur : 'accepted');
+  return {
+    stage,
+    shipTime: order.fulfillment?.shipTime ?? nowMin(),
+    ...(order.fulfillment?.acceptTime ? {} : { acceptTime: nowMin() }),
+  };
+};
 
 /** 待接单取回来源标签（按原分发来源：自营 / 指定 / 报备 / 比单） */
 const takebackSourceOf = (o: ExternalOrder): { tag: ExternalOrder['sourceTag']; label: string } => {
@@ -158,7 +179,10 @@ interface OrderFlowState {
   updateOrder: (id: string, patch: Partial<Pick<ExternalOrder, 'externalOrderNo' | 'customerOrderNo' | 'customerOrderTime' | 'customerName' | 'customerType' | 'customerRegion' | 'receiver' | 'receiverPhone' | 'receiverAddress' | 'remark' | 'items'>>) => { ok: boolean; msg: string };
 
   /* ── 路径选择与分发 ── */
+  /** 选择自营路径：→ 自营待接单（self_pending / pending_accept），由自营接单后进入已接单 */
   chooseSelfPath: (id: string) => void;
+  /** 自营接单：待接单 → 已接单（合作商工作台接单同口径），接单后才能出库发货 / 以销定采 */
+  acceptSelfOrder: (id: string) => { ok: boolean; msg: string };
   /** 指定转派（仅服务商可承接；品牌商 / 供应商只参与自营采购） */
   assignPartner: (id: string, supplierId: string, supplierName: string, coopMode?: PartnerCoopMode, purchasePrices?: Record<string, number>) => { ok: boolean; msg: string };
   /** 人工匹配报备（订单分发弹窗·报备匹配，可多选），确认后直接转出报备服务商 */
@@ -175,26 +199,43 @@ interface OrderFlowState {
    * 取回后进入履约单分发，来源标注「自营/指定/报备/比单 取回」。
    */
   recallPendingOrder: (id: string, parts?: { productName: string; quantity: number }[]) => { ok: boolean; msg: string };
-  /** 合作商退回（整单）：待接单 → 分发-待处理 */
+  /** 合作商退回（整单 / 部分未发）：退回部分生成新履约单，剩余沿用原编号 */
   partnerReturnOrder: (id: string) => { ok: boolean; msg: string };
+  /**
+   * 履约单部分转出（取回 / 退回共用，可转出数量 = 订单数量 − 已发货数量）：
+   * 转走部分按规则生成新履约单（母单号-LYnn）回到分发-待处理；留下部分沿用原履约单编号；
+   * 零发货且退回全部未发 → 原编号整体回到待分发，不生成新单。
+   */
+  splitBackOrder: (id: string, parts?: { productName: string; quantity: number }[], opts?: { source?: 'recall' | 'partner' }) => { ok: boolean; msg: string };
 
-  /* ── 自营执行（订单进自营即已接单：出库发货 / 以销定采两条并行操作） ── */
+  /* ── 自营执行（自营接单后进入已接单：出库发货 / 以销定采两条并行操作） ── */
   /** 追加自营操作轨迹（出库发货 / 以销定采提交后记录，不改状态） */
   noteSelfAction: (id: string, action: string, detail?: string) => void;
   /**
    * 销售出库完成回写（管理后台「仓储 → 销售出库」拣货出库后调用）：
    * 写入自营包裹（物流单号）→ 履约运输中（写发货时间），已发货数量随之增加。
+   * packageNo 传入时复用仓储已生成的**销售发货单号**，避免同一履约单二次取号造成跳号。
    */
   selfOutboundCompleted: (id: string, outbound: {
     code: string; warehouseId: string; warehouseName: string;
     logisticsCompany: string; trackingNo: string;
     items: { productId: string; productName: string; qty: number }[];
+    /** 仓储侧已生成的销售发货单号（`履约单号-FHnn`），缺省时按履约单内序号新取 */
+    packageNo?: string;
   }) => { ok: boolean; msg: string };
   /**
    * 转派订单登记发货后回写（合作商工作台「发货」）：写发货时间；
    * 全部数量发出才进入运输中，未发完保持已接单（副标签显示部分发货）。
    */
   shipmentRegistered: (id: string) => { ok: boolean; msg: string };
+  /**
+   * 合作商登记发货（无采购单关联时的兜底）：按本次发货数量生成销售发货单（履约单号-FHnn），
+   * 支持多次部分发货；与采购单直发包裹共用同一套发货单号序号。
+   */
+  partnerShipmentRegistered: (id: string, input: {
+    logisticsCompany: string; trackingNo: string;
+    items: { productId: string; productName: string; qty: number }[];
+  }) => { ok: boolean; msg: string };
   /**
    * 发货单妥投（按发货单；不传 shipmentId = 该单全部在途发货单一次妥投）。
    * 全部数量发出且全部发货单妥投 → 履约已妥投；未发完时只推进发货单，主状态保持已接单。
@@ -402,7 +443,7 @@ export const useOrderFlowStore = create<OrderFlowState>((set, get) => {
       }
       patchOrder(id, { dispatchState: 'dispatched', processStatus: 'pending' }, {
         action: '送去分发',
-        detail: `未拆单，整单作为一张履约单（${order.code}-LY01）进入履约单分发（待分发）`,
+        detail: `未拆单，整单作为一张履约单（${order.code}）进入履约单分发（待分发）`,
       });
       return { ok: true, msg: `销售单 ${order.code} 已整单送去分发（该销售单即一张履约单）` };
     },
@@ -599,9 +640,21 @@ export const useOrderFlowStore = create<OrderFlowState>((set, get) => {
       const cur = get().orders.find((o) => o.id === id);
       patchOrder(id, {
         path: 'self',
-        processStatus: 'processed',
-        fulfillment: fulfil(cur, { stage: 'accepted', arriveTime: nowMin(), acceptTime: nowMin() }),
-      }, { action: '分发至自营（来单即接单）', detail: '订单直接进入自营已接单：可出库发货、以销定采（采购申请交后台采购生成采购单）' });
+        processStatus: 'self_pending',
+        fulfillment: fulfil(cur, { stage: 'pending_accept', arriveTime: nowMin() }),
+      }, { action: '分发至自营', detail: '订单进入「自营待接单」（与合作商工作台待接单同口径），由自营确认接单后出库发货 / 以销定采' });
+    },
+
+    acceptSelfOrder: (id) => {
+      const order = get().orders.find((o) => o.id === id);
+      if (!order) return { ok: false, msg: '订单不存在' };
+      if (order.path !== 'self') return { ok: false, msg: '仅自营订单可接单' };
+      if (order.processStatus === 'cancelled') return { ok: false, msg: '订单已取消，不可接单' };
+      if (order.processStatus !== 'self_pending') return { ok: false, msg: '该订单不在待接单状态' };
+      patchOrder(id, {
+        fulfillment: fulfil(order, { stage: 'accepted', acceptTime: nowMin() }),
+      }, { action: '自营接单', detail: '自营确认接单 → 进入已接单（待发货），可出库发货 / 以销定采' });
+      return { ok: true, msg: `已接单：${order.code}，可安排出库发货` };
     },
 
     assignPartner: (id, supplierId, supplierName, coopMode, purchasePrices) => {
@@ -803,114 +856,122 @@ export const useOrderFlowStore = create<OrderFlowState>((set, get) => {
     },
 
     /* ── 取回（待接单）/ 合作商退回 ── */
-    recallPendingOrder: (id, parts) => {
+    /**
+     * 履约单部分转出（管理后台取回 / 合作商退回共用，见「履约单部分转出规则」）：
+     * - 转走的部分按规则生成**新的履约单**（`母单号-LYnn`），回到履约单分发-待处理；
+     * - 留下的部分**沿用原履约单编号**，保留已发包裹与已发数量，仅扣减履约数量；
+     * - 零发货且退回全部未发 → 整体转移：原编号不变直接回到分发-待处理，不生成新单；
+     * - 可转出的数量口径 = 订单数量 − 已发货数量（已发部分不能退回）。
+     */
+    splitBackOrder: (id, parts, opts) => {
       const order = get().orders.find((o) => o.id === id);
       if (!order) return { ok: false, msg: '订单不存在' };
-      if (!['self_pending', 'distribute_pending'].includes(order.processStatus)) {
-        return { ok: false, msg: '仅待接单订单可取回' };
+      if (order.processStatus === 'cancelled') return { ok: false, msg: '已取消履约单不可退回 / 取回' };
+      /* 已分发给履约主体（合作商 / 自营）才可退回 / 取回；待分发订单请走「重新分发」 */
+      if (!order.partnerId && order.path !== 'self') {
+        return { ok: false, msg: '该履约单尚未分发给履约主体，无需退回 / 取回' };
       }
+      const po = usePurchaseStore.getState();
+      const pkgs = packagesOf(order, po.listByChildOrder(id));
+      const shippedOf = (productName: string) =>
+        pkgs.reduce((s, p) => s + p.items.filter((x) => x.productName === productName).reduce((a, x) => a + x.qty, 0), 0);
+      const remainOf = (it: ExternalOrderItem) => Math.max(0, it.quantity - shippedOf(it.productName));
+      const shippedTotal = order.items.reduce((s, it) => s + shippedOf(it.productName), 0);
+      const remainTotal = order.items.reduce((s, it) => s + remainOf(it), 0);
+      if (remainTotal <= 0) return { ok: false, msg: '该履约单已全部发货，没有可退回 / 取回的未发数量' };
+
       const src = takebackSourceOf(order);
       const from = order.path === 'self' ? '自营' : (order.partnerName ?? '合作商');
-      const validParts = (parts ?? []).filter((p) => p.quantity > 0);
-
-      // 整体取回：履约单编号不变，直接回到分发-待处理；同步清理未发货采购单（取回联动）
-      if (validParts.length === 0) {
-        patchOrder(id, {
-          processStatus: 'pending',
-          path: undefined,
-          partnerId: undefined,
-          partnerName: undefined,
-          dachaRateSnapshot: undefined,
-          transferSource: undefined,
-          transferTime: undefined,
-          partnerStatus: undefined,
-          distributeMode: undefined,
-          fulfillment: undefined,
-          sourceTag: src.tag,
-        }, { action: src.label, detail: `从${from}整体取回 → 回到履约单分发（履约单编号 ${order.code} 不变）；未发货采购单已同步作废` });
-        usePurchaseStore.getState().removeByChild(order.code);
-        return { ok: true, msg: `已整体取回，订单进入分发-待处理（来源：${src.label}）` };
-      }
-
-      // 部分取回：校验数量
-      for (const p of validParts) {
-        const it = order.items.find((x) => x.productName === p.productName);
-        if (!it) return { ok: false, msg: `商品 ${p.productName} 不在订单内` };
-        if (p.quantity > it.quantity) return { ok: false, msg: `${p.productName} 取回数量超出订单数量` };
-      }
-      const takenTotal = validParts.reduce((s, p) => s + p.quantity, 0);
-      const orderQty = order.items.reduce((s, it) => s + it.quantity, 0);
-      if (takenTotal >= orderQty) return { ok: false, msg: '取回全部商品请使用「整体取回」' };
-
+      const verb = opts?.source === 'partner' ? '退回' : '取回';
       const rootCode = order.parentCode ?? order.code;
+
+      /* 转走数量：不传 = 全部未发；传了则逐商品校验，不得超过未发数量 */
+      let take: { productName: string; quantity: number }[];
+      if (parts && parts.length > 0) {
+        take = [];
+        for (const p of parts) {
+          const it = order.items.find((x) => x.productName === p.productName);
+          if (!it) return { ok: false, msg: `商品 ${p.productName} 不在履约单内` };
+          const q = Math.floor(p.quantity) || 0;
+          if (q <= 0) continue;
+          const remain = remainOf(it);
+          if (q > remain) return { ok: false, msg: `${p.productName} ${verb}数量超出未发货数量（${remain} 件）` };
+          take.push({ productName: p.productName, quantity: q });
+        }
+      } else {
+        take = order.items.filter((it) => remainOf(it) > 0).map((it) => ({ productName: it.productName, quantity: remainOf(it) }));
+      }
+      const takeTotal = take.reduce((s, p) => s + p.quantity, 0);
+      if (takeTotal <= 0) return { ok: false, msg: `请填写要${verb}的商品数量` };
+      const takeText = take.map((p) => `${p.productName}×${p.quantity}`).join('、');
+      /** 转出后不再属于当前履约主体的字段（价格快照随 items 保留） */
+      const cleared = () => ({
+        path: undefined, partnerId: undefined, partnerName: undefined, partnerStatus: undefined,
+        dachaRateSnapshot: undefined, transferSource: undefined, transferTime: undefined,
+        distributeMode: undefined, fulfillment: undefined, selfPo: undefined, selfShipments: undefined,
+        compare: undefined, reportMatches: undefined, settleOnTime: undefined, invoiceStatus: undefined,
+      });
+
+      /* 1) 整体转移：没有任何发货单且退回全部未发 → 原履约单编号不变，回到分发-待处理 */
+      if (shippedTotal === 0 && takeTotal >= remainTotal) {
+        patchOrder(id, { ...cleared(), processStatus: 'pending', sourceTag: src.tag },
+          { action: src.label, detail: `从${from}整体${verb} → 回到履约单分发（履约单编号 ${order.code} 不变）；未发货采购单已同步作废` });
+        po.removeByChild(order.code);
+        return { ok: true, msg: `已整体${verb}，履约单 ${order.code} 进入分发-待处理（来源：${src.label}）` };
+      }
+
+      /* 2) 部分转出：转走部分生成新履约单，留下部分沿用原编号 */
       const newCode = genFulfillmentCode(rootCode, get().orders);
-      const takenItems = validParts.map((p) => ({
+      const takeItems: ExternalOrderItem[] = take.map((p) => ({
         ...order.items.find((x) => x.productName === p.productName)!,
         quantity: p.quantity,
       }));
       const remainItems = order.items
-        .map((it) => {
-          const p = validParts.find((x) => x.productName === it.productName);
-          return p ? { ...it, quantity: it.quantity - p.quantity } : it;
-        })
+        .map((it) => ({ ...it, quantity: it.quantity - (take.find((p) => p.productName === it.productName)?.quantity ?? 0) }))
         .filter((it) => it.quantity > 0);
-      const takenText = takenItems.map((i) => `${i.productName}×${i.quantity}`).join('、');
+      const remainQty = remainItems.reduce((s, it) => s + it.quantity, 0);
 
-      const recallOrder: ExternalOrder = {
+      const splitOrder: ExternalOrder = {
         ...order,
-        id: `eo_${nowTs()}_recall`,
+        ...cleared(),
+        id: `eo_${nowTs()}_back_${Math.floor(Math.random() * 1000)}`,
         code: newCode,
         parentCode: rootCode,
-        items: takenItems,
-        totalAmount: takenItems.reduce((s, it) => s + it.price * it.quantity, 0),
+        items: takeItems,
+        totalAmount: takeItems.reduce((s, it) => s + it.price * it.quantity, 0),
         processStatus: 'pending',
-        path: undefined,
-        partnerId: undefined,
-        partnerName: undefined,
-        dachaRateSnapshot: undefined,
-        transferSource: undefined,
-        transferTime: undefined,
-        partnerStatus: undefined,
-        distributeMode: undefined,
-        fulfillment: undefined,
         sourceTag: src.tag,
-        reportMatches: undefined,
-        compare: undefined,
-        selfShipments: undefined,
-        selfPo: undefined,
         history: [
           ...order.history,
-          { time: now(), action: `${src.label}（部分）`, detail: `从${from}取回 ${takenText} → 生成新履约单 ${newCode}，进入分发-待处理` },
+          { time: now(), action: `${src.label}（部分转出）`, detail: `从${from}${verb} ${takeText} → 生成新履约单 ${newCode}，进入分发-待处理` },
         ],
       };
 
+      /* 原单：剩余数量＝原数量−转走数量；剩余全部已发时推进为运输中（已更靠后的状态不回退） */
+      const restAllShipped = remainQty > 0 && shippedTotal >= remainQty;
+      const stage = order.fulfillment?.stage;
+      const stagePatch = restAllShipped && !['shipping', 'transit', 'confirmed'].includes(stage ?? '')
+        ? { stage: 'shipping' as const, shipTime: order.fulfillment?.shipTime ?? nowMin() }
+        : {};
       patchOrder(id, {
         items: remainItems,
         totalAmount: remainItems.reduce((s, it) => s + it.price * it.quantity, 0),
-      }, { action: `${src.label}（部分）`, detail: `取回 ${takenText} → 生成新履约单 ${newCode}；剩余部分沿用原履约单 ${order.code}` });
-      set((s) => ({ orders: [recallOrder, ...s.orders] }));
-      return { ok: true, msg: `已部分取回（${takenText}），生成新履约单 ${newCode}，剩余部分沿用 ${order.code}` };
+        ...(Object.keys(stagePatch).length > 0 ? { fulfillment: fulfil(order, stagePatch) } : {}),
+      }, {
+        action: `${src.label}（部分转出）`,
+        detail: `${verb} ${takeText} → 生成新履约单 ${newCode}；剩余部分沿用原履约单 ${order.code}`,
+      });
+      set((s) => ({ orders: [splitOrder, ...s.orders] }));
+      /* 采购联动：按转走数量扣减原履约单下的未发货采购数量（已发 / 已到货部分不动） */
+      po.reduceUnshippedByChild(order.code, take);
+      return { ok: true, msg: `已${verb} ${takeText}，生成新履约单 ${newCode}；剩余部分沿用 ${order.code}` };
     },
 
-    partnerReturnOrder: (id) => {
-      const order = get().orders.find((o) => o.id === id);
-      if (!order) return { ok: false, msg: '订单不存在' };
-      if (order.processStatus !== 'distribute_pending') return { ok: false, msg: '仅待接单订单可退回' };
-      patchOrder(id, {
-        processStatus: 'pending',
-        path: undefined,
-        partnerId: undefined,
-        partnerName: undefined,
-        dachaRateSnapshot: undefined,
-        transferSource: undefined,
-        transferTime: undefined,
-        partnerStatus: undefined,
-        fulfillment: undefined,
-      }, { action: '合作商退回', detail: `${order.partnerName ?? '合作商'}主动退回整单 → 进入分发-待处理；未发货采购单已同步作废` });
-      /* P11：合作商退回时清理该子单未发货采购单，避免原合作商名下残留待确认 PO */
-      usePurchaseStore.getState().removeByChild(order.code);
-      return { ok: true, msg: '已退回整单，订单进入分发-待处理' };
-    },
+    /** 管理后台取回（整体 / 部分）：转走部分生成新履约单，剩余沿用原编号 */
+    recallPendingOrder: (id, parts) => get().splitBackOrder(id, parts, { source: 'recall' }),
+
+    /** 合作商退回（整单 / 部分未发）：转走部分生成新履约单，剩余沿用原编号 */
+    partnerReturnOrder: (id) => get().splitBackOrder(id, undefined, { source: 'partner' }),
 
     selfOutboundCompleted: (id, outbound) => {
       const order = get().orders.find((o) => o.id === id);
@@ -918,7 +979,8 @@ export const useOrderFlowStore = create<OrderFlowState>((set, get) => {
       if (order.processStatus === 'cancelled') return { ok: false, msg: '订单已取消，不可回写发货' };
       const lines = outbound.items.filter((x) => x.qty > 0);
       if (lines.length === 0) return { ok: false, msg: '出库单无商品明细' };
-      const packageNo = genShipmentNos(order.code, 1)[0];
+      /* 优先复用仓储侧已生成的销售发货单号，保证同一履约单内只有一条发货记录、序号连续 */
+      const packageNo = outbound.packageNo ?? genShipmentNos(fulfillmentNoOf(order.code, order.parentCode), 1)[0];
       const pkg = {
         id: `ss_${nowTs()}_out`,
         packageNo,
@@ -935,10 +997,7 @@ export const useOrderFlowStore = create<OrderFlowState>((set, get) => {
       const progress = shipProgressOf({ items: order.items, selfShipments: nextShipments }, usePurchaseStore.getState().listByChildOrder(id));
       patchOrder(id, {
         selfShipments: nextShipments,
-        fulfillment: fulfil(order, {
-          ...(progress.fullyShipped ? { stage: 'shipping' as const } : {}),
-          shipTime: order.fulfillment?.shipTime ?? nowMin(),
-        }),
+        fulfillment: fulfil(order, shipStagePatch(order, progress.fullyShipped)),
       }, {
         action: progress.fullyShipped ? '仓库出库发货（已全部发出）' : '仓库出库发货（部分发货）',
         detail: `${outbound.code} · ${outbound.warehouseName} ${outbound.logisticsCompany} ${outbound.trackingNo} · ${lines.map((x) => `${x.productName}×${x.qty}`).join('、')} → 已发 ${progress.shipped}/${progress.ordered} 件${progress.fullyShipped ? '，履约进入运输中' : '，履约保持已接单'}`,
@@ -957,15 +1016,53 @@ export const useOrderFlowStore = create<OrderFlowState>((set, get) => {
       }
       const progress = shipProgressOf(order, usePurchaseStore.getState().listByChildOrder(id));
       patchOrder(id, {
-        fulfillment: fulfil(order, {
-          ...(progress.fullyShipped ? { stage: 'shipping' as const } : {}),
-          shipTime: order.fulfillment?.shipTime ?? nowMin(),
-        }),
+        fulfillment: fulfil(order, shipStagePatch(order, progress.fullyShipped)),
       }, {
         action: progress.fullyShipped ? '全部发货' : '部分发货',
         detail: `已发 ${progress.shipped}/${progress.ordered} 件 · 共 ${progress.packages.length} 个发货单${progress.fullyShipped ? ' → 履约运输中' : ' → 履约保持已接单，待发完剩余数量'}`,
       });
       return { ok: true, msg: progress.fullyShipped ? '已全部发出，履约进入运输中' : `已部分发货（${progress.shipped}/${progress.ordered} 件）` };
+    },
+
+    partnerShipmentRegistered: (id, input) => {
+      const order = get().orders.find((o) => o.id === id);
+      if (!order) return { ok: false, msg: '订单不存在' };
+      if (order.processStatus === 'cancelled') return { ok: false, msg: '订单已取消，不可发货' };
+      const lines = input.items.filter((x) => x.qty > 0);
+      if (lines.length === 0) return { ok: false, msg: '请填写本次发货数量' };
+      /* 已发数量校验：同一商品累计不得超出订单数量 */
+      const pos = usePurchaseStore.getState().listByChildOrder(id);
+      const shippedOf = (productName: string) => packagesOf(order, pos)
+        .reduce((s, p) => s + p.items.filter((x) => x.productName === productName).reduce((a, x) => a + x.qty, 0), 0);
+      for (const l of lines) {
+        const it = order.items.find((x) => x.productName === l.productName);
+        if (!it) return { ok: false, msg: `商品 ${l.productName} 不在订单内` };
+        if (shippedOf(l.productName) + l.qty > it.quantity) {
+          return { ok: false, msg: `${l.productName} 本次发货数量超出剩余可发（${it.quantity - shippedOf(l.productName)}）` };
+        }
+      }
+      const packageNo = genShipmentNos(fulfillmentNoOf(order.code, order.parentCode), 1)[0];
+      const nextShipments = [...(order.selfShipments ?? []), {
+        id: `ss_${nowTs()}_pt`,
+        packageNo,
+        source: 'partner' as const,
+        warehouseId: 'partner',
+        warehouseName: order.partnerName ?? '合作商自行配送',
+        logisticsCompany: input.logisticsCompany,
+        trackingNo: input.trackingNo,
+        items: lines.map((x) => ({ productId: x.productId, productName: x.productName, qty: x.qty })),
+        status: 'shipped' as const,
+        shippedAt: nowMin(),
+      }];
+      const progress = shipProgressOf({ items: order.items, selfShipments: nextShipments }, pos);
+      patchOrder(id, {
+        selfShipments: nextShipments,
+        fulfillment: fulfil(order, shipStagePatch(order, progress.fullyShipped)),
+      }, {
+        action: progress.fullyShipped ? '合作商发货（已全部发出）' : '合作商发货（部分发货）',
+        detail: `发货单 ${packageNo} · ${input.logisticsCompany} ${input.trackingNo} · ${lines.map((x) => `${x.productName}×${x.qty}`).join('、')} → 已发 ${progress.shipped}/${progress.ordered} 件${progress.fullyShipped ? '，履约进入运输中' : '，履约保持已接单'}`,
+      });
+      return { ok: true, msg: progress.fullyShipped ? `已生成发货单 ${packageNo}，订单已全部发出` : `已生成发货单 ${packageNo}（已发 ${progress.shipped}/${progress.ordered} 件，尚未发完）` };
     },
 
     deliverSelfShipment: (id, shipmentId) => {
@@ -1457,7 +1554,9 @@ export function getPartnerFlowOrders(supplierId: string): PartnerOrder[] {
     transferKind: o.transferSource ? TRANSFER_KIND_MAP[o.transferSource] : undefined,
     ...over,
   });
-  const mine = state.orders.filter((o) => o.partnerId === supplierId && ['distribute_pending', 'processed', 'cancelled'].includes(o.processStatus));
+  /* 已拆单且自身不再承担履约的母销售单只作聚合，不作为履约单出现在合作商订单列表 */
+  const mine = state.orders.filter((o) => o.partnerId === supplierId && ['distribute_pending', 'processed', 'cancelled'].includes(o.processStatus)
+    && !isAggregateMother(o, state.orders));
   const mapped = mine.map((o) => {
     // 比单中单的订单（转派待接单、未接单时）直接进入「已接单」；已推进的状态以 partnerStatus 为准
     if (o.transferSource === 'compare' && o.processStatus === 'distribute_pending' && !o.partnerStatus) {

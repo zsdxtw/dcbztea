@@ -46,6 +46,8 @@ export default function InventorySalesOutbound() {
     const order = picking.orderId ? orders.find((o) => o.id === picking.orderId) : undefined;
     if (order) {
       if (order.path === 'self') {
+        /* 复用仓储刚生成的销售发货单号（履约单内序号），避免同一履约单二次取号跳号 */
+        const salesNo = useInventoryStore.getState().salesShipments.find((x) => x.outboundCode === picking.code)?.code;
         useOrderFlowStore.getState().selfOutboundCompleted(order.id, {
           code: picking.code,
           warehouseId: picking.warehouseId,
@@ -53,6 +55,7 @@ export default function InventorySalesOutbound() {
           logisticsCompany: company.trim(),
           trackingNo: tracking.trim(),
           items: picking.items.map((it) => ({ productId: it.productId, productName: it.productName, qty: it.qty })),
+          packageNo: salesNo,
         });
       } else {
         useOrderFlowStore.getState().advancePartner(order.id, 'shipping');

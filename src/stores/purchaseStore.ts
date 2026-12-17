@@ -19,7 +19,7 @@ import { useSupplierStore } from './supplierStore';
 import { orderPlatformRate } from './customerStore';
 import { useInventoryStore, genDailyCode, productNameOf, productSpecOf } from './inventoryStore';
 import type { SupplyPlanLine } from '../types';
-import { nextShipmentCode, soRootOf } from '../utils/orderCodes';
+import { nextShipmentCode, soRootOf, fulfillmentNoOf } from '../utils/orderCodes';
 import { commissionPriceOf, dachaRateOf, resolveSupplierQuote } from '../utils/purchasePricing';
 
 const now = () => new Date().toISOString().slice(0, 10);
@@ -525,6 +525,8 @@ interface PurchaseState {
   confirmPackageOfOrder: (orderId: string, shipmentId: string) => { ok: boolean; msg: string };
   settleByChild: (childCode: string, packageNos?: string[]) => void;
   removeByChild: (childCode: string) => void;
+  /** 履约单部分转出：按商品扣减该履约单下采购单的未发货数量（扣到 0 的行删除，整单无行则作废） */
+  reduceUnshippedByChild: (childCode: string, lines: { productName: string; quantity: number }[]) => void;
   receiveByChild: (childCode: string) => void;
   listByChildOrder: (childOrderId: string) => PurchaseDoc[];
 }
@@ -903,7 +905,7 @@ export const usePurchaseStore = create<PurchaseState>()(persist((set, get) => {
         for (const l of lines) useInventoryStore.getState().addInTransit(wh!.id, l.productId, productNameOf(l.productId), l.qty);
       } else if (doc.childOrderCode && doc.childOrderCode !== '—') {
         const rec = useInventoryStore.getState().addSalesShipment({
-          code: nextShipmentCode(doc.childOrderCode, useInventoryStore.getState().salesShipments.map((x) => x.code)),
+          code: nextShipmentCode(fulfillmentNoOf(doc.childOrderCode), useInventoryStore.getState().salesShipments.map((x) => x.code)),
           orderCode: doc.childOrderCode, purchaseShipmentCode: shipment.code,
           logisticsCompany: shipment.logisticsCompany ?? '—', trackingNo: shipment.trackingNo ?? '—',
           items: shipment.items.map((x) => ({ productId: x.productId, productName: x.productName, qty: x.qty })),
@@ -1209,6 +1211,32 @@ export const usePurchaseStore = create<PurchaseState>()(persist((set, get) => {
         return;
       }
       patchDoc(doc.id, (d) => ({ ...d, confirmStatus: 'cancelled', history: [...(d.history ?? []), { time: nowMin(), action: '履约单取回/退回', detail: '采购单作废并留痕' }] }));
+    },
+    /** 履约单部分转出：按商品扣减该履约单下采购单的未发货数量（扣到 0 的行删除，整单无行则作废） */
+    reduceUnshippedByChild: (childCode, lines) => {
+      const docs = get().docs.filter((d) => d.childOrderCode === childCode);
+      if (docs.length === 0 || lines.length === 0) return;
+      let need = lines.map((l) => ({ ...l }));
+      for (const doc of docs) {
+        const cut: { productName: string; qty: number }[] = [];
+        const nextItems = doc.items.map((it) => {
+          const target = need.find((n) => n.productName === it.productName);
+          if (!target || target.quantity <= 0) return it;
+          const unshipped = Math.max(0, it.quantity - (it.shippedQty ?? 0));
+          const q = Math.min(unshipped, target.quantity);
+          if (q <= 0) return it;
+          target.quantity -= q;
+          cut.push({ productName: it.productName, qty: q });
+          return { ...it, quantity: it.quantity - q };
+        }).filter((it) => it.quantity > 0);
+        if (cut.length === 0) continue;
+        const detail = cut.map((c) => `${c.productName}×${c.qty}`).join('、');
+        if (nextItems.length === 0) {
+          patchDoc(doc.id, (d) => ({ ...d, confirmStatus: 'cancelled', history: [...(d.history ?? []), { time: nowMin(), action: '履约单部分转出', detail: `${detail} 转出，采购单作废` }] }));
+        } else {
+          patchDoc(doc.id, (d) => ({ ...d, items: nextItems, history: [...(d.history ?? []), { time: nowMin(), action: '履约单部分转出', detail: `${detail} 随履约单转出，扣减未发货数量` }] }));
+        }
+      }
     },
     receiveByChild: (childCode) => {
       const doc = docOfChild(childCode);

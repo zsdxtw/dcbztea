@@ -18,7 +18,9 @@ import { SalesOrderDetailTabs } from './SalesOrderDetail';
 import { CUSTOMER_COL_WIDTH, PARTNER_COL_WIDTH } from './SalesOrders';
 import SalesOrderInfoModal from '../../components/business/SalesOrderInfoModal';
 import TakebackDialog from '../../components/business/TakebackDialog';
-import { buildFamilies, familyStatesOf, orderProgressOf, FAMILY_STATE_COLORS } from '../../utils/salesOrderFamily';
+import { buildFamilies, familyStatesOf, orderProgressOf, FAMILY_STATE_COLORS, isAggregateMother } from '../../utils/salesOrderFamily';
+import { hasShipmentOf } from '../../utils/fulfillmentRows';
+import { fulfillmentNoOf } from '../../utils/orderCodes';
 import SplitDraftBuilder, { type DraftFulfillment } from '../../components/business/SplitDraftBuilder';
 import DispatchDialog from '../../components/business/DispatchDialog';
 import CompareManageModal from '../../components/business/CompareManageModal';
@@ -32,8 +34,8 @@ const pill = (bg: string, color: string, text: string) => (
 /** 状态键（分发状态直接使用，无归并） */
 const mergedStatus = (s: string) => s;
 
-/** 销售履约单号：子履约单取自身编号；未拆分的销售单本身即履约单，按规则展示为 -LY01 */
-const fulfillmentCodeOf = (o: ExternalOrder): string => (o.parentCode ? o.code : `${o.code}-LY01`);
+/** 销售履约单号：任何一张履约单都有独立编号——整单转履约也生成 `母单号-LY01`；拆单后取子履约单编号 */
+const fulfillmentCodeOf = (o: ExternalOrder): string => fulfillmentNoOf(o.code, o.parentCode);
 /** 销售单订单号（履约单上层订单编号）：子履约单指向母销售单；未拆分时为自身 */
 const salesOrderCodeOf = (o: ExternalOrder): string => o.parentCode ?? o.code;
 
@@ -41,9 +43,9 @@ const salesOrderCodeOf = (o: ExternalOrder): string => o.parentCode ?? o.code;
 const DISTRIBUTE_STATE: Record<string, { label: string; bg: string; color: string }> = {
   pending: { label: '待分发', bg: '#FFF3E0', color: '#B26A00' },
   comparing: { label: '转派比单中', bg: '#EDE7F6', color: '#5E35B1' },
-  self_pending: { label: '自营待安排', bg: '#E3F2FD', color: '#0F64B5' },
+  self_pending: { label: '自营待接单', bg: '#FFF4E5', color: '#B26A00' },
   distribute_pending: { label: '转派待接单', bg: '#E8F1FB', color: '#0F64B5' },
-  processed: { label: '分发已完成', bg: '#E8F5E9', color: '#2E7D32' },
+  processed: { label: '分发已完成（已接单）', bg: '#E8F5E9', color: '#2E7D32' },
 };
 const distributeStateOf = (o: ExternalOrder) =>
   DISTRIBUTE_STATE[mergedStatus(o.processStatus)] ?? { label: '—', bg: '#F5F5F5', color: '#9E9E9E' };
@@ -162,14 +164,18 @@ export default function ExternalOrders() {
   const kwMatch = (o: ExternalOrder, kw: string) =>
     o.code.includes(kw) || (o.parentCode ?? '').includes(kw) || o.customerName.includes(kw) || (o.externalOrderNo ?? '').includes(kw);
 
-  // 已拆分的母销售单不在分发列表/计数展示（由其下各子履约单呈现）
-  const motherCodes = useMemo(() => new Set(orders.map((x) => x.parentCode).filter(Boolean) as string[]), [orders]);
+  // 已拆单且不再承担履约的母销售单不在分发列表/计数展示（由其下各子履约单呈现）
   const salesStatements = useSettlementStore((s) => s.salesStatements);
   /** 已纳入销售结算单的履约单抽离到「履约单结算」阶段，不在分发列表展示 */
-  const listOrders = useMemo(() => orders.filter((o) => o.processStatus !== 'unprocessed' && o.processStatus !== 'cancelled' && (o.parentCode || !motherCodes.has(o.code)) && !statementOfOrder(salesStatements, o.id)), [orders, motherCodes, salesStatements]);
+  const listOrders = useMemo(() => orders.filter((o) => o.processStatus !== 'unprocessed' && o.processStatus !== 'cancelled' && (o.parentCode || !isAggregateMother(o, orders)) && !statementOfOrder(salesStatements, o.id)), [orders, salesStatements]);
   const filtered = useMemo(() => listOrders.filter((o) => {
     if (keyword && !kwMatch(o, keyword.trim())) return false;
-    if (filterStatus !== '') return mergedStatus(o.processStatus) === filterStatus;
+    if (filterStatus !== '') {
+      if (mergedStatus(o.processStatus) !== filterStatus) return false;
+      /* 「分发已完成（已接单）」只含尚未产生任何发货单的履约单：进入发货阶段后自动移出 */
+      if (filterStatus === 'processed' && hasShipmentOf(o, purchaseDocs)) return false;
+      return true;
+    }
     // 「全部」模式下应用地区 + 分发路径筛选
     if (listPath && pathKey(o) !== listPath) return false;
     if (listProv || listCity || listDist) {
@@ -179,12 +185,13 @@ export default function ExternalOrders() {
       if (listDist && d !== listDist) return false;
     }
     return true;
-  }), [listOrders, keyword, filterStatus, listProv, listCity, listDist, listPath]);
+  }), [listOrders, keyword, filterStatus, listProv, listCity, listDist, listPath, purchaseDocs]);
 
   const listCityOpts = listProv ? getCities(listProv).map((c) => c.name) : [];
   const listDistOpts = listProv && listCity ? getDistricts(listProv, listCity) : [];
 
-  const countOf = (key: string) => (key === '' ? listOrders.length : listOrders.filter((o) => mergedStatus(o.processStatus) === key).length);
+  const countOf = (key: string) => (key === '' ? listOrders.length : listOrders.filter((o) => mergedStatus(o.processStatus) === key
+    && !(key === 'processed' && hasShipmentOf(o, purchaseDocs))).length);
 
   /** 列表分页：筛选/搜索/页大小变化回第 1 页，越界自动收敛 */
   const totalPages = Math.max(1, Math.ceil(filtered.length / pageSize));
@@ -223,7 +230,7 @@ export default function ExternalOrders() {
         <div style={{ marginBottom: 'var(--space-4)', fontSize: 'var(--text-sm)', color: 'var(--color-neutral-500)', padding: 'var(--space-3) var(--space-4)', background: 'var(--color-module-current-lightest)', borderRadius: 'var(--radius-md)', lineHeight: 1.7 }}>
           履约单分发决定<strong>销售订单由谁来供货发货</strong>（自营：库存发货 + 品牌商 / 供应商采购入库或直发；转派：仅服务商履约），均<strong>逐个展示子单</strong>（母单聚合总览请前往「销售单管理 → 销售订单」）。两个来源渠道：<strong>手工录入</strong>与<strong>直连推送</strong>，订单进入系统不做自动报备匹配，均由管理员人工处理。
           报备匹配由<strong>人工处理</strong>：点击「分发」后在弹窗中选择「转派-报备」，人工勾选命中的报备记录（订单 / 商品 / 地区），确认后整单直接转出报备服务商；其余分发方向为自营（淡茶半盏）/ 转派-指定 / 转派-比单，<strong>转派三个方向均仅服务商承接</strong>，比单可限定服务商地区。
-          履约状态进入已接单及后续后分发状态自动变为<strong>分发已完成</strong>；全部包裹妥投后由管理后台「确认收货」→ 履约已确收；分发选「自营」后订单来单即接单（无待接单态），转派待接单的履约单可「取回」回到待分发重新选择路径。
+          履约状态进入已接单及后续后分发状态自动变为<strong>分发已完成（已接单）</strong>（仅含尚未产生任何发货单的履约单，一旦发货即自动移出）；全部包裹妥投后由管理后台「确认收货」→ 履约已确收；分发选「自营」后订单先进入<strong>自营待接单</strong>，由自营在「销售 → 自营履约 → 自营订单」接单后出库发货 / 以销定采；转派待接单的履约单可「取回」回到待分发重新选择路径。
           尚未送去分发的销售单在「销售单管理 → 销售单处理」中，送去分发生成履约单后才会出现在本页。
         </div>
 
@@ -289,11 +296,14 @@ export default function ExternalOrders() {
             </div>
 
             <div className="eop-branches">
-              {/* 上路：自营（来单即已接单，订单进入「销售 → 自营履约 → 自营订单」，分发列表无待接单态） */}
+              {/* 上路：自营（待接单 → 自营订单处理） */}
               <div className="eop-toprow">
-                <button className="tab-card-simple eop-dim" disabled title="选择自营后订单来单即接单，直接进入自营订单（出库发货 / 以销定采）">自营（来单即接单）</button>
+                <button className={`tab-card-simple${filterStatus === 'self_pending' ? ' active' : ''}`} onClick={() => setFilterStatus('self_pending')}>
+                  自营待接单
+                  <span className="tab-card-simple-count">{countOf('self_pending')}</span>
+                </button>
                 <i className="eop-grow eop-arr-r" aria-hidden="true" />
-                <button className="tab-card-simple eop-dim" disabled title="自营订单在「销售 → 自营履约 → 自营订单」处理">自营订单处理</button>
+                <button className="tab-card-simple eop-dim" disabled title="自营订单在「销售 → 自营履约 → 自营订单」接单后出库发货 / 以销定采">自营订单处理</button>
               </div>
               <div className="eop-midgap" />
               {/* 下路：分发方式（报备 / 指定 / 比单中）→ 转派待接单 */}
@@ -320,8 +330,8 @@ export default function ExternalOrders() {
               <i className="up-h" aria-hidden="true" />
               <i className="dn-v eop-arr-u" aria-hidden="true" />
               <i className="dn-h" aria-hidden="true" />
-              <button className={`tab-card-simple${filterStatus === 'processed' ? ' active' : ''}`} onClick={() => setFilterStatus('processed')}>
-                分发已完成
+              <button className={`tab-card-simple${filterStatus === 'processed' ? ' active' : ''}`} onClick={() => setFilterStatus('processed')} title="已接单且尚未产生任何发货单的履约单；一旦进入发货阶段（产生发货单）自动移出本集合">
+                分发已完成（已接单）
                 <span className="tab-card-simple-count">{countOf('processed')}</span>
               </button>
             </div>
@@ -435,7 +445,11 @@ export default function ExternalOrders() {
                   </>
                 )}
                 {o.processStatus === 'processed' && (
-                  <Button size="sm" variant="ghost" onClick={() => openDetail(o.id)}>查看</Button>
+                  <>
+                    <Button size="sm" variant="ghost" onClick={() => openDetail(o.id)}>查看</Button>
+                    {/* 已接单（含部分发货）可取回未发部分：取回部分生成新履约单，剩余沿用原编号 */}
+                    <Button size="sm" style={{ background: 'var(--color-module-current-secondary)', borderColor: 'var(--color-module-current-secondary)', color: '#fff' }} onClick={() => { setRecallOf(o); setRecallMsg(''); }}>取回</Button>
+                  </>
                 )}
               </div>,
             ])}
@@ -485,7 +499,7 @@ export default function ExternalOrders() {
         footer={
           <>
             <Button variant="ghost" onClick={() => setSelectedId(null)}>关闭</Button>
-            {current && current.processStatus === 'distribute_pending' && (
+            {current && ['self_pending', 'distribute_pending', 'processed'].includes(current.processStatus) && (
               <Button style={{ background: 'var(--color-module-current-secondary)', borderColor: 'var(--color-module-current-secondary)', color: '#fff' }} onClick={() => { setRecallOf(current); setRecallMsg(''); }}>取回</Button>
             )}
           </>

@@ -20,6 +20,7 @@ import SalesOrderInfoModal from '../../components/business/SalesOrderInfoModal';
 import { SalesOrderDetailTabs } from './SalesOrderDetail';
 import { CUSTOMER_COL_WIDTH, PARTNER_COL_WIDTH } from './SalesOrders';
 import { EXTERNAL_PLATFORM_LABELS, EXTERNAL_CHANNEL_LABELS, SOURCE_TAG_LABELS, platformLabelOf } from '../../data/externalOrders';
+import { fulfillmentNoOf } from '../../utils/orderCodes';
 import { regionTextOf } from '../../data/regions';
 import { buildFamilies, familyStatesOf, fulfillStateOf, orderProgressOf, receiveStateOf, invoiceStateOf, FAMILY_STATE_COLORS } from '../../utils/salesOrderFamily';
 
@@ -34,8 +35,8 @@ const statePill = (text: string) => {
   return pill(c.bg, c.color, text);
 };
 
-/** 销售履约单号：子履约单取自身编号；未拆分的销售单本身即履约单，按规则展示为 -LY01（与履约单履约列表同口径） */
-const fulfillmentCodeOf = (o: { code: string; parentCode?: string }): string => (o.parentCode ? o.code : `${o.code}-LY01`);
+/** 销售履约单号：未拆分的销售单本身即履约单（用母销售单编号，与发货单同基号）；拆分后取子履约单编号（与履约单履约列表同口径） */
+const fulfillmentCodeOf = (o: { code: string; parentCode?: string }): string => fulfillmentNoOf(o.code, o.parentCode);
 /** 销售单号：子履约单指向母销售单；未拆分时为自身 */
 const salesOrderCodeOf = (o: { code: string; parentCode?: string }): string => o.parentCode ?? o.code;
 

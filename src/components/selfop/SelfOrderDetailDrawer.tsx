@@ -19,7 +19,7 @@ import SelfOutboundDialog from './SelfOutboundDialog';
 import SelfDemandDialog from './SelfDemandDialog';
 import { ProductItemsTable } from '../../pages/sales/SalesOrderDetail';
 import ShipmentRecordsTable from '../business/ShipmentRecordsTable';
-import { shipProgressOf } from '../../utils/shipmentProgress';
+import { buildFulfillGroup } from '../../utils/fulfillmentRows';
 
 const money = (n: number) => `¥${Math.round(n).toLocaleString()}`;
 const pill = (bg: string, color: string, text: string) => (
@@ -68,8 +68,10 @@ export default function SelfOrderDetailDrawer({ orderId, onClose }: { orderId: s
   const stage = selfStageOf(current, currentPos, { shipped: ledger.shipped, ordered: ledger.ordered });
   const meta = STAGE_META[stage];
   const canArrange = stage === 'accepted' && ledger.allocatable > 0;
-  const shipProgress = shipProgressOf(current, currentPos);
-  const packages = shipProgress.packages;
+  /* 发货记录与列表同口径（含「已发货但无明细」的历史 / 演示订单的合成发货单） */
+  const group = buildFulfillGroup(current, purchaseDocs);
+  const packages = group.packages;
+  const shippedText = { shipped: group.shippedQty, ordered: group.orderedQty };
 
   const ownShipments = current.selfShipments ?? [];
   const poPackages = currentPos.flatMap((d) => (d.shipments ?? []).filter((x) => x.status !== 'void').map((x) => ({
@@ -148,7 +150,7 @@ export default function SelfOrderDetailDrawer({ orderId, onClose }: { orderId: s
         />
       </DrawerSection>
 
-      <DrawerSection title={`发货记录（${packages.length} 个发货单 · 已发 ${shipProgress.shipped}/${shipProgress.ordered} 件）`}>
+      <DrawerSection title={`发货记录（${packages.length} 个发货单 · 已发 ${shippedText.shipped}/${shippedText.ordered} 件）`}>
         <ShipmentRecordsTable
           packages={packages}
           onDeliver={(pid) => store.getState().deliverSelfShipment(current.id, pid)}
@@ -205,7 +207,7 @@ export default function SelfOrderDetailDrawer({ orderId, onClose }: { orderId: s
 
       <DrawerSection title="订单与收货信息">
         <InfoGrid>
-          <InfoItem label="销售单编号" mono emph>{current.code}</InfoItem>
+          <InfoItem label="销售履约单号" mono emph>{current.code}</InfoItem>
           {current.parentCode && <InfoItem label="关联母销售单" mono>{current.parentCode}</InfoItem>}
           <InfoItem label="客户">{current.customerName}（{current.customerType}）</InfoItem>
           <InfoItem label="订单金额" mono emph>{money(current.totalAmount)}</InfoItem>
@@ -219,7 +221,7 @@ export default function SelfOrderDetailDrawer({ orderId, onClose }: { orderId: s
       <DrawerSection title="履约时间线">
         <div style={{ display: 'flex', alignItems: 'center', gap: 8, marginBottom: 12 }}>
           {(() => { const st = stageOfOrder(current); const sc = FULFILLMENT_STAGE_COLORS[st]; return pill(sc.bg, sc.color, FULFILLMENT_STAGE_LABELS[st]); })()}
-          <span style={{ fontSize: 12, color: 'var(--color-neutral-400)' }}>已接单（来单即接单）→ 运输中 → 已妥投 → 已确收（按发货单确收）</span>
+          <span style={{ fontSize: 12, color: 'var(--color-neutral-400)' }}>待接单 → 已接单 → 运输中 → 已妥投 → 已确收（按发货单确收）</span>
         </div>
         <div style={{ display: 'grid', gridTemplateColumns: 'repeat(5, minmax(0, 1fr))', gap: 12 }}>
           {fulfillmentTimes(current).map((t) => (

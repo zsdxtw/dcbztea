@@ -14,7 +14,7 @@ import type {
 import { independentWarehouses, getStoreWarehouses } from '../data/warehouses';
 import { supplierItems } from '../data/suppliers';
 import { teaProducts } from '../data/teaProducts';
-import { nextShipmentCode } from '../utils/orderCodes';
+import { nextShipmentCode, fulfillmentNoOf } from '../utils/orderCodes';
 
 const nowMin = () => new Date().toISOString().slice(0, 16).replace('T', ' ');
 const today = () => new Date().toISOString().slice(0, 10);
@@ -132,7 +132,7 @@ function seedReservations(batches: StockBatch[]): ReservationRecord[] {
   const qty = 6;
   rows[0].reserved += qty;
   return [{
-    id: 'rsv_seed_1', orderId: 'eo9', orderCode: 'XS2610240001', customerName: '浦发银行',
+    id: 'rsv_seed_1', orderId: 'eo9', orderCode: 'XS-2612140001', customerName: '浦发银行',
     warehouseId: wh, warehouseName: '杭州总仓', productId: '1', productName: productOf('1')?.name ?? '西湖龙井',
     qty, status: 'active', createTime: '2026-11-28 10:20',
   }];
@@ -565,7 +565,7 @@ export const useInventoryStore = create<InventoryState>((set, get) => {
       }));
       recalcOutboundReservation(doc.orderId ?? '', id);
       get().addSalesShipment({
-        code: nextShipmentCode(doc.orderCode ?? doc.code, get().salesShipments.map((x) => x.code)),
+        code: nextShipmentCode(fulfillmentNoOf(doc.orderCode ?? doc.code), get().salesShipments.map((x) => x.code)),
         orderCode: doc.orderCode ?? '', outboundCode: doc.code,
         logisticsCompany: logisticsCompany.trim(), trackingNo: trackingNo.trim(),
         items: doc.items.map((it) => ({ productId: it.productId, productName: it.productName, qty: it.qty })),

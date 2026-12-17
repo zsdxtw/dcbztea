@@ -1,14 +1,16 @@
 /**
  * 自营订单阶段推导（自营订单页统一口径）
- * 主状态与履约状态链一致：已接单（待发货）→ 运输中 → 待确收（已妥投）→ 已确收；已取消贯穿。
+ * 主状态与履约状态链一致：待接单 → 已接单（待发货）→ 运输中 → 待确收（已妥投）→ 已确收；已取消贯穿。
+ * 待接单口径与合作商工作台完全一致（fulfillment.stage = pending_accept，分发状态 self_pending）。
  * 「部分发货」不作为主状态：未发完的订单主状态保持已接单，由进度副标签显示「部分发货 · 已发 x/M 件」；
  * 妥投 / 确收的「部分」同样用副标签（部分妥投 a/n、部分确收 a/n）表达，见 utils/shipmentProgress。
  */
 import type { ExternalOrder } from '../../types';
 
-export type SelfStage = 'accepted' | 'shipping' | 'transit' | 'confirmed' | 'cancelled';
+export type SelfStage = 'pending_accept' | 'accepted' | 'shipping' | 'transit' | 'confirmed' | 'cancelled';
 
 export const STAGE_META: Record<SelfStage, { label: string; bg: string; color: string }> = {
+  pending_accept: { label: '待接单', bg: '#FFF4E5', color: '#B26A00' },
   accepted: { label: '待发货', bg: '#E3F2FD', color: '#0F64B5' },
   shipping: { label: '运输中', bg: '#EEF0FB', color: '#4A4FA0' },
   transit: { label: '待确收', bg: '#E0F2F1', color: '#00695C' },
@@ -17,12 +19,13 @@ export const STAGE_META: Record<SelfStage, { label: string; bg: string; color: s
 };
 
 /**
- * 自营阶段：以履约主状态为准。
+ * 自营阶段：以履约主状态为准；未接单（self_pending / pending_accept）一律为待接单。
  * ledger 传入时做历史数据兜底——未发完却已置为运输中的订单，仍按已接单（待发货）展示。
  */
 export function selfStageOf(o: ExternalOrder, _pos?: unknown, ledger?: { shipped: number; ordered: number }): SelfStage {
   if (o.processStatus === 'cancelled') return 'cancelled';
   const stage = o.fulfillment?.stage;
+  if (stage === 'pending_accept' || (!stage && o.processStatus === 'self_pending')) return 'pending_accept';
   if (stage === 'confirmed') return 'confirmed';
   if (stage === 'transit') return 'transit';
   if (stage === 'shipping') {

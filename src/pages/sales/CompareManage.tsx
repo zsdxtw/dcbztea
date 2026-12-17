@@ -9,6 +9,7 @@ import { useOrderFlowStore } from '../../stores/orderFlowStore';
 import { useScoreStore, getScoreSummary } from '../../stores/scoreStore';
 import { compareFloorAmount, platformLabelOf } from '../../data/externalOrders';
 import { dachaRateOf } from '../../utils/purchasePricing';
+import { fulfillmentNoOf } from '../../utils/orderCodes';
 import type { ExternalOrder } from '../../types';
 
 const money = (n: number) => `¥${n.toLocaleString()}`;
@@ -17,8 +18,8 @@ const pill = (bg: string, color: string, text: string) => (
   <span style={{ padding: '2px 8px', borderRadius: 'var(--radius-full)', fontSize: 'var(--text-xs)', fontWeight: 'var(--font-medium)', background: bg, color, whiteSpace: 'nowrap' }}>{text}</span>
 );
 
-/** 销售履约单号：子履约单取自身编号；未拆分的销售单本身即履约单，按规则展示为 -LY01 */
-const fulfillmentCodeOf = (o: ExternalOrder): string => (o.parentCode ? o.code : `${o.code}-LY01`);
+/** 销售履约单号：未拆分的销售单本身即履约单（用母销售单编号，与发货单同基号）；拆分后取子履约单编号 */
+const fulfillmentCodeOf = (o: ExternalOrder): string => fulfillmentNoOf(o.code, o.parentCode);
 /** 销售单编号：子履约单指向母销售单；未拆分时为自身 */
 const salesOrderCodeOf = (o: ExternalOrder): string => o.parentCode ?? o.code;
 

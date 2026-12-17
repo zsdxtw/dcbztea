@@ -1795,6 +1795,8 @@ export interface SelfShipmentItem {
 export interface SelfShipment {
   id: string;
   packageNo: string;
+  /** 发货方：warehouse=自营仓出库 / partner=合作商自行配送（缺省按仓库出库） */
+  source?: 'warehouse' | 'partner';
   /** 发货仓库（分仓发货；到货出库时为入库仓） */
   warehouseId: string;
   warehouseName: string;
@@ -2079,7 +2081,7 @@ export type StatementSource = 'dacha' | 'customer';
 /** 销售结算单（应收结算一级单据，明细行 = 履约单） */
 export interface SalesStatement {
   id: string;
-  /** 结算单号 JSXSYYMMDDXXXX（如 JSXS2611230001） */
+  /** 结算单号 JSXSYYMMDDXXXX（如 JSXS-2611230001） */
   code: string;
   /** 来源：dacha=淡茶发起对账（先发结算单给客户）/ customer=客户发起对账（客户提供对账单） */
   source: StatementSource;

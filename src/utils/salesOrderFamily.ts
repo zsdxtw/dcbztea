@@ -3,7 +3,7 @@
  * 销售单管理（母单一行聚合）与销售单详情页共用口径。
  *
  * 履约单状态（四块）：
- * - 分发状态（5 态）：待分发 / 自营待安排 / 转派比单中 / 转派待接单 / 分发已完成
+ * - 分发状态（5 态）：待分发 / 自营待接单 / 转派比单中 / 转派待接单 / 分发已完成
  * - 履约状态（5 态）：待接单 / 已接单 / 运输中 / 已妥投 / 已确收
  * - 结算状态（收款·开票二维组合）：未收款/已收款 × 未开票/已开票，如「未收款·已开票」
  * - 订单进度（5 态）：分发中 / 履约中 / 结算中 / 已办结 / 已取消
@@ -12,6 +12,7 @@
  * - 订单状态（4 态）：未处理（尚未送分发，未生成履约单）/ 处理中 / 已办结（全部履约单办结）/ 已取消（全部取消）
  * - 进度聚合：分发进度 / 履约进度 / 结算进度（按履约单维度，x/y 分母为有效履约单数）
  */
+import { fulfillmentNoOf } from './orderCodes';
 import type { ExternalOrder } from '../types';
 import { stageOfOrder } from './fulfillment';
 
@@ -44,6 +45,15 @@ export function buildFamilies(orders: ExternalOrder[]): OrderFamily[] {
 /* ── 履约单单元（默认履约单01 + 拆单后真实子履约单） ── */
 
 /**
+ * 已拆单且自身不再承担履约的母销售单（只作聚合，不在履约类列表出现）。
+ * 注意：部分转出后原单仍保留履约身份（partnerId / path / fulfillment），不属于聚合母单，不会被隐藏。
+ */
+export function isAggregateMother(o: ExternalOrder, orders: ExternalOrder[]): boolean {
+  const hasChild = orders.some((x) => x.parentCode === o.code);
+  return hasChild && !o.partnerId && !o.path && !o.fulfillment;
+}
+
+/**
  * 履约单单元：已送分发的订单按子履约单展示；未拆分的母销售单本身即默认履约单01（虚拟）。
  * 尚未送分发（dispatchState=unprocessed）的销售单没有履约单，返回空数组。
  */
@@ -52,7 +62,7 @@ export interface FulfillmentUnit {
   underlying: ExternalOrder;
   /** 序号（1 起） */
   seq: number;
-  /** 履约单号：未拆分 = 母销售单号 + -LY01；拆分后 = 子履约单号 */
+  /** 履约单号：未拆分 = 母销售单号本身；拆分后 = 子履约单号 */
   code: string;
   /** 是否默认履约单（未拆分，虚拟挂在母销售单上） */
   virtual: boolean;
@@ -78,7 +88,7 @@ export function fulfillmentUnitsOf(family: OrderFamily): FulfillmentUnit[] {
   return [{
     underlying: family.mother,
     seq: 1,
-    code: family.mother.code + '-LY01',
+    code: fulfillmentNoOf(family.mother.code, family.mother.parentCode),
     virtual: true,
     createdAt: family.mother.entryTime,
     amount: family.mother.totalAmount,
@@ -97,11 +107,11 @@ export function packagesOf(o: ExternalOrder, pos?: { packages: PkgLike[] }[]): P
 /* ── 单笔履约单状态（分发 / 履约 / 结算 / 订单进度） ── */
 
 /** 分发状态 5 态（已取消归入订单进度，不再在分发状态中展示） */
-export type DistributeState = '待分发' | '自营待安排' | '转派比单中' | '转派待接单' | '分发已完成';
+export type DistributeState = '待分发' | '自营待接单' | '转派比单中' | '转派待接单' | '分发已完成';
 
 const DISTRIBUTE_MAP: Record<string, DistributeState> = {
   pending: '待分发',
-  self_pending: '自营待安排',
+  self_pending: '自营待接单',
   comparing: '转派比单中',
   distribute_pending: '转派待接单',
   processed: '分发已完成',
@@ -168,7 +178,7 @@ export type OrderProgress = '分发中' | '履约中' | '结算中' | '已办结
  * - 已取消：订单取消（分发/履约状态不再展示已取消）
  * - 已办结：收款 + 开票均完成；或已收款后手工办结
  * - 结算中：已确收并发起了对账结算
- * - 分发中：分发状态处于待分发 / 转派比单中 / 自营待安排 / 转派待接单
+ * - 分发中：分发状态处于待分发 / 转派比单中 / 自营待接单 / 转派待接单
  * - 履约中：其余已进入履约的订单
  */
 export function orderProgressOf(o: ExternalOrder, pos?: { packages: PkgLike[] }[]): OrderProgress {
@@ -292,7 +302,7 @@ export const FAMILY_STATE_COLORS = {
   '分发完成': { bg: '#E8F5E9', color: '#01795D' },
   /* 分发状态 5 态 */
   '待分发': { bg: '#FFF3E0', color: '#E65100' },
-  '自营待安排': { bg: '#E3F2FD', color: '#0F64B5' },
+  '自营待接单': { bg: '#FFF4E5', color: '#B26A00' },
   '转派比单中': { bg: '#F3E5F5', color: '#7B1FA2' },
   '转派待接单': { bg: '#E0F2F1', color: '#00695C' },
   '分发已完成': { bg: '#E8F5E9', color: '#01795D' },

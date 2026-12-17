@@ -8,10 +8,12 @@ interface TableProps {
   colMinWidths?: Record<string, number>;
   /** 行展开内容（与 rows 一一对应；为 null 时该行不展开）：渲染在该行下方、横跨全部列 */
   expandedRows?: (ReactNode | null)[];
+  /** 分组标题行：键为行下标，值渲染在该行之前并横跨全部列（按履约单分组视图用） */
+  groupHeaders?: Record<number, ReactNode>;
 }
 
 /** 可调整列宽的表格组件 */
-export default function Table({ headers, rows, colMinWidths, expandedRows }: TableProps) {
+export default function Table({ headers, rows, colMinWidths, expandedRows, groupHeaders }: TableProps) {
   const [colWidths, setColWidths] = useState<number[]>([]);
   const tableRef = useRef<HTMLTableElement>(null);
   const dragging = useRef<{ colIndex: number; startX: number; startWidth: number } | null>(null);
@@ -81,6 +83,11 @@ export default function Table({ headers, rows, colMinWidths, expandedRows }: Tab
         <tbody>
           {rows.map((row, ri) => (
             <Fragment key={ri}>
+              {groupHeaders?.[ri] != null && (
+                <tr>
+                  <td colSpan={row.length} style={{ padding: 0, background: 'var(--color-neutral-50)' }}>{groupHeaders[ri]}</td>
+                </tr>
+              )}
               <tr>
                 {row.map((cell, ci) => (
                   <td key={ci} style={colWidths[ci] ? { width: colWidths[ci], minWidth: colWidths[ci] } : undefined}>{cell}</td>
