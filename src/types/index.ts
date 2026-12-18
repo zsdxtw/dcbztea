@@ -1447,6 +1447,9 @@ export interface Employee {
 /** 合作商订单配送方式：direct=直送订单 / warehouse=入库订单 */
 export type PartnerDeliveryMode = 'direct' | 'warehouse';
 
+/** 配送方式标签（销售单 / 履约单全局统一口径） */
+export const DELIVERY_MODE_LABELS: Record<PartnerDeliveryMode, string> = { direct: '直送客户', warehouse: '入仓配送' };
+
 /** 合作商合作模式：supplier=供应商模式 / service=服务商模式 */
 export type PartnerCoopMode = 'supplier' | 'service';
 
@@ -1474,6 +1477,11 @@ export interface PartnerOrder {
   totalAmount: number;
   /** 配送方式：直送 / 入库 */
   deliveryMode: PartnerDeliveryMode;
+  /** 入仓配送：入仓收货人 / 电话 / 地区 / 详细地址（随销售单携带） */
+  warehouseReceiver?: string;
+  warehousePhone?: string;
+  warehouseRegion?: string;
+  warehouseAddress?: string;
   /** 合作模式：供应商模式 / 服务商模式 */
   coopMode: PartnerCoopMode;
   status: PartnerOrderStatus;
@@ -1920,6 +1928,19 @@ export interface ExternalOrder {
   customerRegion: string;
   items: ExternalOrderItem[];
   totalAmount: number;
+  /**
+   * 配送方式（下单选择，随销售单 / 拆单生成的履约单全局携带）：
+   * direct = 直送客户（默认，收货信息即客户收货信息）/ warehouse = 入仓配送（先入仓，另记入仓收货信息）
+   */
+  deliveryMode?: PartnerDeliveryMode;
+  /** 入仓配送：入仓收货人（direct 时为空） */
+  warehouseReceiver?: string;
+  /** 入仓配送：入仓收货电话 */
+  warehousePhone?: string;
+  /** 入仓配送：入仓所在地区（省+市+区县） */
+  warehouseRegion?: string;
+  /** 入仓配送：入仓详细地址 */
+  warehouseAddress?: string;
   receiver: string;
   receiverPhone: string;
   receiverAddress: string;

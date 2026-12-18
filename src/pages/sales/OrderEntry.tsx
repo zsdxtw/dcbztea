@@ -12,7 +12,7 @@ import { productCategoryLabels } from '../../data/productCategories';
 import { specOfProduct, specWithBox } from '../../utils/productSpec';
 import { getSalesDefaultPrice, getPersonalMinPrice } from '../../data/prices';
 import { PROVINCE_NAMES, getCityNames, getDistricts } from '../../data/regions';
-import type { ExternalOrder, ExternalOrderItem } from '../../types';
+import type { ExternalOrder, ExternalOrderItem, PartnerDeliveryMode } from '../../types';
 
 const money = (n: number) => `¥${n.toLocaleString()}`;
 
@@ -58,6 +58,15 @@ export default function OrderEntry({ embedded = false, onClose }: { embedded?: b
   const [receiver, setReceiver] = useState('');
   const [receiverPhone, setReceiverPhone] = useState('');
   const [receiverAddress, setReceiverAddress] = useState('');
+  /** 配送方式：direct=直送客户（默认）/ warehouse=入仓配送（随销售单、履约单全局携带） */
+  const [deliveryMode, setDeliveryMode] = useState<PartnerDeliveryMode>('direct');
+  /** 入仓配送：入仓收货信息（形式同收货信息） */
+  const [whReceiver, setWhReceiver] = useState('');
+  const [whPhone, setWhPhone] = useState('');
+  const [whProv, setWhProv] = useState('');
+  const [whCity, setWhCity] = useState('');
+  const [whDist, setWhDist] = useState('');
+  const [whAddress, setWhAddress] = useState('');
   const [remark, setRemark] = useState('');
   const [items, setItems] = useState<ExternalOrderItem[]>([]);
   const [error, setError] = useState('');
@@ -221,6 +230,8 @@ const l1OfProduct = (p: { category: string; categories?: string[] }): string =>
     setCustomerOrderTime(nowLocal());
     setCustomerSearch(''); setMatchedCustomerId(''); setRegionProv(''); setRegionCity(''); setRegionDist('');
     setReceiver(''); setReceiverPhone(''); setReceiverAddress(''); setRemark(''); setItems([]); setError('');
+    setDeliveryMode('direct');
+    setWhReceiver(''); setWhPhone(''); setWhProv(''); setWhCity(''); setWhDist(''); setWhAddress('');
   };
 
   const saveOrder = () => {
@@ -245,6 +256,11 @@ const l1OfProduct = (p: { category: string; categories?: string[] }): string =>
     }
     if (!customerSearch.trim() || !regionProv.trim() || !receiver.trim() || !receiverPhone.trim()) {
       setError('客户名称、客户区域（省份）、收货人、收货电话为必填');
+      return;
+    }
+    /* 入仓配送：入仓收货人 / 电话 / 入仓地区（省份）为必填 */
+    if (deliveryMode === 'warehouse' && (!whReceiver.trim() || !whPhone.trim() || !whProv.trim())) {
+      setError('入仓配送：入仓收货人、入仓收货电话、入仓地址（省份）为必填');
       return;
     }
     if (items.length === 0 || items.some((it) => it.quantity <= 0)) {
@@ -273,6 +289,11 @@ const l1OfProduct = (p: { category: string; categories?: string[] }): string =>
       customerType: isVia ? '直营客户' : (matchedCustomer?.typeLabel ?? customerType),
       customerRegion: [regionProv, regionCity, regionDist].filter(Boolean).join(''),
       items,
+      deliveryMode,
+      warehouseReceiver: deliveryMode === 'warehouse' ? whReceiver.trim() : undefined,
+      warehousePhone: deliveryMode === 'warehouse' ? whPhone.trim() : undefined,
+      warehouseRegion: deliveryMode === 'warehouse' ? [whProv, whCity, whDist].filter(Boolean).join('') : undefined,
+      warehouseAddress: deliveryMode === 'warehouse' ? (whAddress.trim() || '—') : undefined,
       receiver: receiver.trim(),
       receiverPhone: receiverPhone.trim() || '—',
       receiverAddress: receiverAddress.trim() || '—',
@@ -295,6 +316,7 @@ const l1OfProduct = (p: { category: string; categories?: string[] }): string =>
     { label: '客户名称', value: createdOrder.customerName },
     { label: '客户类型', value: createdOrder.customerType },
     { label: '销售路径', value: createdOrder.salesPath === 'via_platform' ? '经平台销售' : '直接销售' },
+    { label: '配送方式', value: createdOrder.deliveryMode === 'warehouse' ? '入仓配送' : '直送客户' },
     { label: '订单金额', value: money(createdOrder.totalAmount), mono: true },
     { label: '商品种数', value: `${createdOrder.items.length} 种` },
     { label: '下单时间', value: createdOrder.entryTime, mono: true },
@@ -303,6 +325,11 @@ const l1OfProduct = (p: { category: string; categories?: string[] }): string =>
     ...(createdOrder.externalOrderNo ? [{ label: '平台订单号', value: createdOrder.externalOrderNo, mono: true }] : []),
     ...(createdOrder.customerOrderNo ? [{ label: '客户侧单号', value: createdOrder.customerOrderNo, mono: true }] : []),
     { label: '收货地址', value: createdOrder.receiverAddress, span: true },
+    ...(createdOrder.deliveryMode === 'warehouse' ? [
+      { label: '入仓收货人', value: createdOrder.warehouseReceiver ?? '—' },
+      { label: '入仓收货电话', value: createdOrder.warehousePhone ?? '—', mono: true },
+      { label: '入仓地址', value: `${createdOrder.warehouseRegion ?? ''}${createdOrder.warehouseAddress ?? ''}`, span: true },
+    ] : []),
   ] : [];
 
   /** 表单最低宽度：宽度不足时整体横向滚动（经平台销售多一列「销平台实价」） */
@@ -483,6 +510,55 @@ const l1OfProduct = (p: { category: string; categories?: string[] }): string =>
               <input className="filter-input" placeholder="详细地址（街道、门牌号）" value={receiverAddress} onChange={(e) => { setReceiverAddress(e.target.value); setError(''); }} style={{ flex: 1, minWidth: 0 }} />
             </div>
           </div>
+
+          {/* 配送方式（整段置于入仓收货人之前，与入仓收货人 / 入仓收货电话同一行；直送客户时只显示配送方式） */}
+          <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr 1fr', gap: 'var(--space-3)', marginBottom: 'var(--space-3)' }}>
+            <div>
+              {label('配送方式', true)}
+              <select
+                className="filter-input" value={deliveryMode}
+                onChange={(e) => { setDeliveryMode(e.target.value as PartnerDeliveryMode); setError(''); }}
+                style={{ width: '100%' }}
+              >
+                <option value="direct">直送客户</option>
+                <option value="warehouse">入仓配送</option>
+              </select>
+            </div>
+            {deliveryMode === 'warehouse' && (
+              <>
+                <div>
+                  {label('入仓收货人', true)}
+                  <input className="filter-input" placeholder="入仓收货人姓名" value={whReceiver} onChange={(e) => { setWhReceiver(e.target.value); setError(''); }} style={{ width: '100%' }} />
+                </div>
+                <div>
+                  {label('入仓收货电话', true)}
+                  <input className="filter-input" placeholder="入仓收货电话" value={whPhone} onChange={(e) => { setWhPhone(e.target.value); setError(''); }} style={{ width: '100%' }} />
+                </div>
+              </>
+            )}
+          </div>
+
+          {/* 入仓配送：入仓地址（形式同收货地址） */}
+          {deliveryMode === 'warehouse' && (
+            <div style={{ marginBottom: 'var(--space-3)' }}>
+              {label('入仓地址', true)}
+              <div style={{ display: 'flex', gap: 'var(--space-3)' }}>
+                <select className="filter-input" value={whProv} onChange={(e) => { setWhProv(e.target.value); setWhCity(''); setWhDist(''); setError(''); }} style={{ width: 100, flexShrink: 0 }} title="省份">
+                  <option value="">省份</option>
+                  {PROVINCE_NAMES.map((p) => <option key={p} value={p}>{p}</option>)}
+                </select>
+                <select className="filter-input" disabled={!whProv} value={whCity} onChange={(e) => { setWhCity(e.target.value); setWhDist(''); setError(''); }} style={{ width: 100, flexShrink: 0 }} title="地市">
+                  <option value="">地市</option>
+                  {whProv && getCityNames(whProv).map((c) => <option key={c} value={c}>{c}</option>)}
+                </select>
+                <select className="filter-input" disabled={!whCity} value={whDist} onChange={(e) => { setWhDist(e.target.value); setError(''); }} style={{ width: 100, flexShrink: 0 }} title="区县">
+                  <option value="">区县</option>
+                  {whProv && whCity && getDistricts(whProv, whCity).map((d) => <option key={d} value={d}>{d}</option>)}
+                </select>
+                <input className="filter-input" placeholder="入仓详细地址（仓库名称、街道、门牌号）" value={whAddress} onChange={(e) => { setWhAddress(e.target.value); setError(''); }} style={{ flex: 1, minWidth: 0 }} />
+              </div>
+            </div>
+          )}
 
           {/* 备注（多行） */}
           <div>

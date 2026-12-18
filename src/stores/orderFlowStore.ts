@@ -15,8 +15,8 @@
  */
 import { create } from 'zustand';
 import type {
-  CompareFloorRule, ExternalOrder, ExternalOrderItem, ExternalPlatform, FlowSettings, FulfillmentStage, PartnerCoopMode, PartnerOrder,
-  PartnerOrderStatus, PartnerReport, PlatformOrder, RegionScope, TransferSource,
+  CompareFloorRule, ExternalOrder, ExternalOrderItem, ExternalPlatform, FlowSettings, FulfillmentStage, PartnerCoopMode, PartnerDeliveryMode,
+  PartnerOrder, PartnerOrderStatus, PartnerReport, PlatformOrder, RegionScope, TransferSource,
 } from '../types';
 import { partnerInRegion } from '../types';
 import { externalOrderSeeds } from '../data/externalOrders';
@@ -111,7 +111,7 @@ const toPlatformOrder = (o: ExternalOrder): PlatformOrder => ({
   customerRegion: o.customerRegion,
   items: o.items.map((it) => ({ productName: it.productName, spec: it.spec, quantity: it.quantity, price: it.price })),
   totalAmount: o.totalAmount,
-  deliveryMode: 'direct',
+  deliveryMode: o.deliveryMode ?? 'direct',
   coopMode: 'supplier',
   orderDate: o.entryTime,
   expectedShipDate: o.entryTime,
@@ -153,6 +153,13 @@ export interface AddExternalInput {
   customerType: string;
   customerRegion: string;
   items: ExternalOrderItem[];
+  /** 配送方式：direct=直送客户（默认）/ warehouse=入仓配送 */
+  deliveryMode?: PartnerDeliveryMode;
+  /** 入仓配送的入仓收货信息（direct 时为空） */
+  warehouseReceiver?: string;
+  warehousePhone?: string;
+  warehouseRegion?: string;
+  warehouseAddress?: string;
   receiver: string;
   receiverPhone: string;
   receiverAddress: string;
@@ -410,6 +417,7 @@ export const useOrderFlowStore = create<OrderFlowState>((set, get) => {
         id: `eo_${nowTs()}`,
         code: genOrderCode(orders),
         ...input,
+        deliveryMode: input.deliveryMode ?? 'direct',
         sourceChannel: input.sourceChannel ?? 'manual',
         operator: input.operator || '运营人员',
         totalAmount: input.items.reduce((s, it) => s + it.price * it.quantity, 0),
@@ -1541,7 +1549,11 @@ export function getPartnerFlowOrders(supplierId: string): PartnerOrder[] {
     customerRegion: o.customerRegion,
     items: o.items.map((it) => ({ productName: it.productName, spec: it.spec, quantity: it.quantity, price: it.price })),
     totalAmount: o.totalAmount,
-    deliveryMode: 'direct' as const,
+    deliveryMode: (o.deliveryMode ?? 'direct') as PartnerDeliveryMode,
+    warehouseReceiver: o.warehouseReceiver,
+    warehousePhone: o.warehousePhone,
+    warehouseRegion: o.warehouseRegion,
+    warehouseAddress: o.warehouseAddress,
     coopMode: (o.coopMode ?? 'supplier') as PartnerCoopMode,
     status: o.processStatus === 'cancelled'
       ? ('cancelled' as const)

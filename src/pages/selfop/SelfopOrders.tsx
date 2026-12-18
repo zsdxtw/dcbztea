@@ -21,7 +21,7 @@ import {
   ROW_STATUS_META, type FulfillGroup, type FulfillRow, type FulfillRowStatus,
 } from '../../utils/fulfillmentRows';
 import { useSelfOrders } from './selfopShared';
-import type { ExternalOrder } from '../../types';
+import { DELIVERY_MODE_LABELS, type ExternalOrder } from '../../types';
 
 const money = (n: number) => `¥${n.toLocaleString()}`;
 
@@ -162,7 +162,7 @@ export default function SelfopOrders() {
 
         <Card style={{ padding: 0 }}>
           <Table
-            headers={['序号', '销售履约单号', '销售发货单号', '销售路径', '客户', '商品', '金额', '已发货', '状态', '收货地区', '物流', '录入时间', '操作']}
+            headers={['序号', '销售履约单号', '销售发货单号', '销售路径', '配送方式', '客户', '商品', '金额', '已发货', '状态', '收货地区', '物流', '录入时间', '操作']}
             groupHeaders={groupHeaders}
             rows={paged.map((r, idx) => {
               const o = r.order;
@@ -208,6 +208,7 @@ export default function SelfopOrders() {
                 <span key="sp">{isVia
                   ? <><span style={{ padding: '2px 8px', borderRadius: 'var(--radius-full)', fontSize: 'var(--text-xs)', fontWeight: 'var(--font-medium)', background: '#E3F2FD', color: '#0F64B5', whiteSpace: 'nowrap' }}>经平台销售</span><span style={{ display: 'block', fontWeight: 400, fontSize: 'var(--text-xs)', color: '#0F64B5' }}>{o.platformCustomerName ?? '—'}</span></>
                   : <span style={{ padding: '2px 8px', borderRadius: 'var(--radius-full)', fontSize: 'var(--text-xs)', fontWeight: 'var(--font-medium)', background: '#E8F5E9', color: '#2E7D32', whiteSpace: 'nowrap' }}>直接销售</span>}</span>,
+                <span key="dm" style={{ fontSize: 'var(--text-sm)', whiteSpace: 'nowrap' }}>{DELIVERY_MODE_LABELS[o.deliveryMode ?? 'direct']}</span>,
                 <span key="cu" className="cell-emph">
                   {o.customerName}
                   <span style={{ display: 'block', fontWeight: 400, fontSize: 'var(--text-xs)', color: 'var(--color-neutral-400)' }}>{o.customerType}</span>

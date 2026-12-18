@@ -12,7 +12,7 @@ import {
   FULFILLMENT_STAGE_LABELS, FULFILLMENT_STAGE_COLORS, stageOfOrder, fulfillmentTimes,
 } from '../../utils/fulfillment';
 import {
-  PURCHASE_CONFIRM_LABELS, PURCHASE_EXEC_LABELS, PURCHASE_BUSINESS_TYPE_LABELS, purchaseBusinessTypeOf,
+  PURCHASE_CONFIRM_LABELS, PURCHASE_EXEC_LABELS, PURCHASE_BUSINESS_TYPE_LABELS, purchaseBusinessTypeOf, DELIVERY_MODE_LABELS,
 } from '../../types';
 import type { SelfShipment } from '../../types';
 import SelfOutboundDialog from './SelfOutboundDialog';
@@ -214,7 +214,14 @@ export default function SelfOrderDetailDrawer({ orderId, onClose }: { orderId: s
           <InfoItem label="来源">{platformLabelOf(current)} · {EXTERNAL_CHANNEL_LABELS[current.sourceChannel]}</InfoItem>
           <InfoItem label="录入时间">{current.entryTime}</InfoItem>
           <InfoItem label="收货人">{current.receiver}（{current.receiverPhone}）</InfoItem>
+          <InfoItem label="配送方式">{DELIVERY_MODE_LABELS[current.deliveryMode ?? 'direct']}</InfoItem>
           <InfoItem label="收货地址" span={3}>{current.receiverAddress}</InfoItem>
+          {current.deliveryMode === 'warehouse' && (
+            <>
+              <InfoItem label="入仓收货人">{current.warehouseReceiver || '—'}（{current.warehousePhone || '—'}）</InfoItem>
+              <InfoItem label="入仓地址" span={3}>{`${current.warehouseRegion ?? ''}${current.warehouseAddress ?? ''}` || '—'}</InfoItem>
+            </>
+          )}
         </InfoGrid>
       </DrawerSection>
 

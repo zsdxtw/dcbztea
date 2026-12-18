@@ -17,7 +17,7 @@ import {
   type OrderFamily,
 } from '../../utils/salesOrderFamily';
 import { fulfillmentTimes } from '../../utils/fulfillment';
-import type { ExternalOrder, PurchaseDoc } from '../../types';
+import { DELIVERY_MODE_LABELS, type ExternalOrder, type PurchaseDoc } from '../../types';
 
 const money = (n: number) => `¥${n.toLocaleString()}`;
 /** 详情页时间展示：日期+时分秒（演示数据无时分秒时补齐演示值） */
@@ -253,6 +253,7 @@ export function MotherOrderInfoSection({ family }: { family: OrderFamily }) {
           <InfoItem label="总金额" mono valueStyle={{ color: 'var(--color-module-current-base)', fontWeight: 'var(--font-semibold)' }}>{money(amount)}</InfoItem>
           <InfoItem label="履约单数">{children.length > 0 ? `${children.length} 单` : '1 单（未拆分，母销售单即履约单）'}</InfoItem>
           <InfoItem label="销售路径">{mother.salesPath === 'via_platform' ? '经平台销售' : '直接销售'}</InfoItem>
+          <InfoItem label="配送方式">{DELIVERY_MODE_LABELS[mother.deliveryMode ?? 'direct']}</InfoItem>
           <InfoItem label="客户下单时间">{mother.customerOrderTime ?? '—'}</InfoItem>
           <InfoItem label="客户侧订单号" mono>{mother.customerOrderNo ?? '—'}</InfoItem>
           <InfoItem label="录入时间" mono>{fmtDateTime(mother.entryTime)}</InfoItem>
@@ -270,6 +271,17 @@ export function MotherOrderInfoSection({ family }: { family: OrderFamily }) {
           <InfoItem label="备注" span={2}>{mother.remark || '—'}</InfoItem>
         </InfoGrid>
       </DrawerSection>
+
+      {mother.deliveryMode === 'warehouse' && (
+        <DrawerSection title="入仓收货信息">
+          <InfoGrid cols={4}>
+            <InfoItem label="入仓收货人" emph>{mother.warehouseReceiver || '—'}</InfoItem>
+            <InfoItem label="联系电话" mono>{mother.warehousePhone || '—'}</InfoItem>
+            <InfoItem label="入仓地区" span={2}>{mother.warehouseRegion || '—'}</InfoItem>
+            <InfoItem label="入仓地址" span={3}>{mother.warehouseAddress || '—'}</InfoItem>
+          </InfoGrid>
+        </DrawerSection>
+      )}
 
       <DrawerSection title="商品明细">
         <ProductItemsTable

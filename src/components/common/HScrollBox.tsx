@@ -1,7 +1,8 @@
 /**
  * 宽表横向滚动容器（HScrollBox）
- * 内容横向溢出时，滚动条吸底常驻（sticky 代理条离视口底部 12px）+ 双向同步：
+ * 内容横向溢出时，滚动条固定在**屏幕下方**（视口底部，与表格同宽）+ 双向同步：
  * 拖动代理条滚动内容 / 直接滚动内容时代理条跟随；不溢出时不渲染代理条。
+ * 固定定位（fixed）保证长表格无论滚动到哪里，横向滚动条都常驻屏幕底部，而不是落在页面最下方。
  */
 import { useEffect, useRef, useState, type CSSProperties, type ReactNode } from 'react';
 
@@ -26,6 +27,8 @@ export default function HScrollBox({ children, className, style }: HScrollBoxPro
   const syncing = useRef(false);
   const [overflow, setOverflow] = useState(false);
   const [contentWidth, setContentWidth] = useState(0);
+  /** 代理条与表格水平对齐（fixed 定位需手动对齐左边界与宽度） */
+  const [barBox, setBarBox] = useState({ left: 0, width: 0 });
 
   /* 溢出检测：观察首层子元素尺寸变化（列宽拖拽/数据变化）+ 窗口缩放 */
   useEffect(() => {
@@ -34,6 +37,8 @@ export default function HScrollBox({ children, className, style }: HScrollBoxPro
     const check = () => {
       setContentWidth(el.scrollWidth);
       setOverflow(el.scrollWidth > el.clientWidth + 1);
+      const r = el.getBoundingClientRect();
+      setBarBox({ left: r.left, width: r.width });
     };
     check();
     const ro = new ResizeObserver(check);
@@ -76,14 +81,13 @@ export default function HScrollBox({ children, className, style }: HScrollBoxPro
           onScroll={onBarScroll}
           className="hscroll-bar"
           style={{
-            position: 'sticky', bottom: 12, marginBottom: 12,
+            position: 'fixed', bottom: 0, left: barBox.left, width: barBox.width, zIndex: 40,
             overflowX: 'auto', overflowY: 'hidden',
             background: 'var(--color-neutral-50)',
             borderTop: '1px solid var(--color-neutral-150)',
-            borderRadius: '0 0 var(--radius-md) var(--radius-md)',
           }}
         >
-          <div style={{ width: contentWidth, height: 2 }} />
+          <div style={{ width: contentWidth, height: 10 }} />
         </div>
       )}
     </>

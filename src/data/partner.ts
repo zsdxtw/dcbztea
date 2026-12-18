@@ -10,6 +10,7 @@ import type {
   PartnerAccount,
   PlatformOrder,
 } from '../types';
+import { DELIVERY_MODE_LABELS } from '../types';
 
 /* ── 合作商自身信息（字段与采购 > 合作商管理的合作商档案一致） ── */
 export const partnerProfile = {
@@ -338,7 +339,7 @@ export const partnerAccounts: PartnerAccount[] = [
 ];
 
 /* ── 标签配置 ── */
-export const PARTNER_DELIVERY_LABELS: Record<string, string> = { direct: '直送订单', warehouse: '入仓订单' };
+export const PARTNER_DELIVERY_LABELS: Record<string, string> = DELIVERY_MODE_LABELS;
 export const PARTNER_COOP_LABELS: Record<string, string> = { supplier: '差价模式', service: '扣点模式' };
 export const PARTNER_ORDER_STATUS_LABELS: Record<string, string> = {
   pending: '待接单', accepted: '已接单', shipping: '运输中', transit: '妥投', confirmed: '已确收', rejected: '已驳回', cancelled: '已取消',
