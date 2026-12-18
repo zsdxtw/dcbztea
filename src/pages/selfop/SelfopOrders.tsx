@@ -8,6 +8,7 @@ import ShipmentRecordsTable from '../../components/business/ShipmentRecordsTable
 import { usePurchaseStore } from '../../stores/purchaseStore';
 import { useInventoryStore } from '../../stores/inventoryStore';
 import { useOrderFlowStore } from '../../stores/orderFlowStore';
+import { useReturnStore } from '../../stores/returnStore';
 import SelfOrderDetailDrawer from '../../components/selfop/SelfOrderDetailDrawer';
 import SelfOutboundDialog from '../../components/selfop/SelfOutboundDialog';
 import SelfDemandDialog from '../../components/selfop/SelfDemandDialog';
@@ -28,15 +29,19 @@ const pill = (bg: string, color: string, text: string) => (
   <span style={{ padding: '2px 8px', borderRadius: 'var(--radius-full)', fontSize: 'var(--text-xs)', fontWeight: 'var(--font-medium)', background: bg, color, whiteSpace: 'nowrap' }}>{text}</span>
 );
 
-/** 阶段 TAB（按「履约单 × 发货单」行状态筛选；待发货含未发完的剩余行） */
-const STAGE_TABS: { key: '' | FulfillRowStatus; label: string }[] = [
+/** 阶段 TAB 键：'' 全部；其余为行状态键；closed = 已取消 / 已退货合并页签（列表内状态各展示各的） */
+type StageTab = '' | FulfillRowStatus | 'closed';
+const tabOfStatus = (s: FulfillRowStatus): StageTab => (s === 'cancelled' || s === 'returned' ? 'closed' : s);
+
+/** 阶段 TAB（按「履约单 × 发货单」行状态筛选；已接单含未发完的剩余行）；默认选中待接单 */
+const STAGE_TABS: { key: StageTab; label: string }[] = [
   { key: '', label: '全部' },
   { key: 'pending_accept', label: '待接单' },
-  { key: 'accepted', label: '待发货' },
+  { key: 'accepted', label: '已接单' },
   { key: 'shipped', label: '运输中' },
-  { key: 'delivered', label: '待确收' },
+  { key: 'delivered', label: '已妥投' },
   { key: 'confirmed', label: '已确收' },
-  { key: 'cancelled', label: '已取消' },
+  { key: 'closed', label: '已取消/退货' },
 ];
 
 /** 自营履约 · 自营订单：自营接单后进入已接单（出库发货 / 以销定采两条并行操作） */
@@ -45,11 +50,12 @@ export default function SelfopOrders() {
   const purchaseDocs = usePurchaseStore((s) => s.docs);
   const applications = usePurchaseStore((s) => s.applications);
   const outbounds = useInventoryStore((s) => s.outbounds);
+  const returns = useReturnStore((s) => s.returns);
 
   const posOf = (o: ExternalOrder) => purchaseDocs.filter((d) => d.childOrderId === o.id || d.orderId === o.id);
   const ledgerOf = (o: ExternalOrder) => buildSelfLedger({ order: o, outbounds, applications, docs: purchaseDocs });
 
-  const [tab, setTab] = useState<'' | FulfillRowStatus>('');
+  const [tab, setTab] = useState<StageTab>('pending_accept');
   const [keyword, setKeyword] = useState('');
   const [filterPath, setFilterPath] = useState('');
   /** 按履约单分组聚合展示（默认平铺） */
@@ -66,7 +72,7 @@ export default function SelfopOrders() {
   /** 自营订单 → 分组（履约单号 + 发货单号 拆行；剩余未发部分保留一条待发货行） */
   const groups = useMemo(() => orders
     .filter((o) => !filterPath || (o.salesPath ?? 'direct') === filterPath)
-    .map((o) => buildFulfillGroup(o, posOf(o))), [orders, purchaseDocs, filterPath]);
+    .map((o) => buildFulfillGroup(o, posOf(o), returns)), [orders, purchaseDocs, filterPath, returns]);
 
   const matchedGroups = useMemo(() => {
     const kw = keyword.trim();
@@ -75,9 +81,9 @@ export default function SelfopOrders() {
   }, [groups, keyword]);
 
   const rows = useMemo(() => flattenFulfillGroups(matchedGroups), [matchedGroups]);
-  const filtered = useMemo(() => (tab === '' ? rows : rows.filter((r) => r.status === tab)), [rows, tab]);
+  const filtered = useMemo(() => (tab === '' ? rows : rows.filter((r) => tabOfStatus(r.status) === tab)), [rows, tab]);
   const paged = filtered.slice((page - 1) * pageSize, page * pageSize);
-  const countOf = (k: '' | FulfillRowStatus) => (k === '' ? rows.length : rows.filter((r) => r.status === k).length);
+  const countOf = (k: StageTab) => (k === '' ? rows.length : rows.filter((r) => tabOfStatus(r.status) === k).length);
   const dialogOrder = [...orders].find((o) => o.id === (outboundId ?? demandId)) ?? null;
 
   /** 分组标题行（按履约单分组时，每张履约单首行之前插入） */
@@ -114,8 +120,9 @@ export default function SelfopOrders() {
           自营订单由履约单分发选择「自营」后进入本页，先<strong>待接单</strong>（与合作商工作台同口径）→ <strong>接单</strong>后进入已接单（待发货）。
           已接单订单有两个操作：<strong>出库发货</strong>（选仓选商品 → 生成销售出库单，由「仓储 → 销售出库」拣货出库并填物流，完成后自动回写已发货数量）、
           <strong>以销定采</strong>（选商品数量 + 是否允许直发 → 生成采购申请，由采购确定供货方与直发 / 入库数量）。
-          一个订单可多次部分发货：<strong>每次发货生成一条独立记录</strong>（同一履约单号 + 对应销售发货单号，归入运输中 / 待确收 / 已确收），
-          未发完的剩余部分保留在「待发货」记录（发货单号为空），列表按「履约单号 + 发货单号」唯一。
+          一个订单可多次部分发货：<strong>每次发货生成一条独立记录</strong>（同一履约单号 + 对应销售发货单号，归入运输中 / 已妥投 / 已确收），
+          未发完的剩余部分保留在「已接单」记录（发货单号为空），列表按「履约单号 + 发货单号」唯一。
+          <strong>已取消</strong>＝下单人在订单还未开始发货时取消；<strong>已退货</strong>＝下单人在订单已经开始运输时发起退货（管理后台在「销售退货」发起）。
         </div>
 
         {notice && (
@@ -175,11 +182,14 @@ export default function SelfopOrders() {
                 delivered: g.packages.filter((p) => p.status !== 'shipped').length,
                 confirmed: g.packages.filter((p) => p.status === 'confirmed').length,
               };
-              const subLabel = isStay
-                ? (r.status === 'accepted'
+              /* 副标签：已接单剩余行显示进度 / 待办；待接单行显示待办；已取消 / 已退货行不显示待发提示 */
+              const subLabel = !isStay
+                ? `${r.shipment?.source ?? ''} ${r.shipment?.logisticsCompany ?? ''}`.trim()
+                : r.status === 'accepted'
                   ? (progressLabelOf(progress, stageOfOrder(o)) || acceptedSub(lg))
-                  : (lg.pendingOutbound > 0 ? `待出库 ${lg.pendingOutbound}` : '等待自营接单'))
-                : `${r.shipment?.source ?? ''} ${r.shipment?.logisticsCompany ?? ''}`.trim();
+                  : r.status === 'pending_accept'
+                    ? (lg.pendingOutbound > 0 ? `待出库 ${lg.pendingOutbound}` : '等待自营接单')
+                    : '';
               const rest = [lg.pendingOutbound > 0 ? `待出库 ${lg.pendingOutbound}` : '', lg.purchasing > 0 ? `采购中 ${lg.purchasing}` : '']
                 .filter(Boolean).join(' · ');
               return [
@@ -192,7 +202,7 @@ export default function SelfopOrders() {
                 <span key="sn" className="mono" style={{ fontSize: 'var(--text-sm)', whiteSpace: 'nowrap', color: r.shipmentNo ? 'var(--color-module-current-base)' : 'var(--color-neutral-400)' }}>
                   {r.shipmentNo || '—'}
                   <span style={{ display: 'block', fontWeight: 400, fontSize: 'var(--text-xs)', color: 'var(--color-neutral-400)' }}>
-                    {isStay ? (r.status === 'pending_accept' ? '待接单（未发货）' : `待发剩余 ${r.qty} 件`) : `本单 ${r.qty} 件`}
+                    {!isStay ? `本单 ${r.qty} 件` : r.status === 'pending_accept' ? '待接单（未发货）' : r.status === 'accepted' ? `待发剩余 ${r.qty} 件` : ''}
                   </span>
                 </span>,
                 <span key="sp">{isVia

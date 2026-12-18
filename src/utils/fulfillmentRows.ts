@@ -5,14 +5,32 @@
  * 一张履约单可拆成多条记录：
  * - 每张发货单一条（运输中 / 已妥投 / 已确收），保留原履约单号并展示对应发货单号；
  * - 未发完的剩余部分一条「已接单」记录（发货单号为空，可继续发货）；
- * - 未接单为「待接单」，全部发出后不再有剩余行。
+ * - 未接单为「待接单」，全部发出后不再有剩余行；
+ * - 已取消 / 已退货的履约单各只保留一条对应状态的记录。
  */
-import type { ExternalOrder, FulfillmentStage, PurchaseDoc } from '../types';
+import type { ExternalOrder, FulfillmentStage, PartnerReturn, PurchaseDoc } from '../types';
 import { packagesOf, type PackageRow } from './shipmentProgress';
 import { genShipmentCode, fulfillmentNoOf } from './orderCodes';
 
-/** 行状态：待接单 / 已接单（含剩余未发）/ 运输中 / 已妥投 / 已确收 / 已取消 */
-export type FulfillRowStatus = 'pending_accept' | 'accepted' | 'shipped' | 'delivered' | 'confirmed' | 'cancelled';
+/**
+ * 行状态：待接单 / 已接单（含剩余未发）/ 运输中 / 已妥投 / 已确收 / 已取消 / 已退货
+ * - 已取消：下单人在订单还未开始发货时取消
+ * - 已退货：下单人在订单已经开始运输时发起退货（见 isReturnedOrder）
+ */
+export type FulfillRowStatus = 'pending_accept' | 'accepted' | 'shipped' | 'delivered' | 'confirmed' | 'cancelled' | 'returned';
+
+/** 判断履约单是否已退货所需的退货单字段 */
+export type ReturnRef = Pick<PartnerReturn, 'sourceOrderId' | 'sourceOrderCode' | 'status'>;
+
+/**
+ * 履约单是否已退货：按履约单 id / 履约单编号 / 母销售单编号关联退货单（历史退货单可能只记母单号）；
+ * 已拒绝的退货单不计。
+ */
+export const isReturnedOrder = (order: ExternalOrder, returns: ReturnRef[]): boolean =>
+  returns.some((r) => r.status !== 'rejected'
+    && (r.sourceOrderId === order.id
+      || r.sourceOrderCode === order.code
+      || r.sourceOrderCode === (order.parentCode ?? order.code)));
 
 export interface FulfillRow {
   /** 唯一索引：履约单号 + 发货单号（剩余行为 `履约单号|`） */
@@ -91,10 +109,10 @@ export function virtualPackageOf(order: ExternalOrder, no: string, stage: Fulfil
 }
 
 const ROW_ORDER: Record<FulfillRowStatus, number> = {
-  pending_accept: 0, accepted: 1, shipped: 2, delivered: 3, confirmed: 4, cancelled: 5,
+  pending_accept: 0, accepted: 1, shipped: 2, delivered: 3, confirmed: 4, cancelled: 5, returned: 6,
 };
 
-/** 行状态标签与配色（三端一致：待接单 / 已接单 / 运输中 / 已妥投 / 已确收 / 已取消） */
+/** 行状态标签与配色（三端一致：待接单 / 已接单 / 运输中 / 已妥投 / 已确收 / 已取消 / 已退货） */
 export const ROW_STATUS_META: Record<FulfillRowStatus, { label: string; bg: string; color: string }> = {
   pending_accept: { label: '待接单', bg: '#FFF4E5', color: '#B26A00' },
   accepted: { label: '已接单', bg: '#E8F1FB', color: '#0F64B5' },
@@ -102,6 +120,7 @@ export const ROW_STATUS_META: Record<FulfillRowStatus, { label: string; bg: stri
   delivered: { label: '已妥投', bg: '#E6F5F0', color: '#01795D' },
   confirmed: { label: '已确收', bg: '#E8F5E9', color: '#2E7D32' },
   cancelled: { label: '已取消', bg: '#FFEBEE', color: '#C62828' },
+  returned: { label: '已退货', bg: '#FBE9E7', color: '#D84315' },
 };
 
 /** 唯一索引展示：履约单号 + 发货单号（未发货只显示履约单号） */
@@ -117,9 +136,10 @@ const statusOfStage = (stage: FulfillmentStage): FulfillRowStatus =>
 
 /**
  * 单张履约单 → 行集合（发货单行 + 未发完的剩余行）。
- * 已取消的履约单只保留一条已取消记录。
+ * 已取消的履约单只保留一条已取消记录；已退货的履约单只保留一条已退货记录。
+ * @param returns 全部退货单（用于判定该履约单是否已退货；不传则不判定）
  */
-export function buildFulfillGroup(order: ExternalOrder, poDocs: PurchaseDoc[]): FulfillGroup {
+export function buildFulfillGroup(order: ExternalOrder, poDocs: PurchaseDoc[], returns: ReturnRef[] = []): FulfillGroup {
   const docs = poDocsOfOrder(poDocs, order.code);
   const realPackages = packagesOf(order, docs);
   const orderedQty = order.items.reduce((s, it) => s + it.quantity, 0);
@@ -140,6 +160,8 @@ export function buildFulfillGroup(order: ExternalOrder, poDocs: PurchaseDoc[]): 
   const fulfillmentCode = fulfillmentCodeOf(order);
   const salesCode = salesOrderCodeOf(order);
   const cancelled = order.processStatus === 'cancelled';
+  /* 已退货：下单人在订单开始运输后发起退货（已拒绝的不计），整张履约单归入「已退货」 */
+  const returned = !cancelled && isReturnedOrder(order, returns);
 
   const base = {
     groupKey: order.id, fulfillmentCode, salesCode, order, stage, orderedQty, shippedQty, remainingQty, packages,
@@ -155,13 +177,14 @@ export function buildFulfillGroup(order: ExternalOrder, poDocs: PurchaseDoc[]): 
     ...patch,
   });
 
-  if (cancelled) {
-    return {
-      key: order.id, fulfillmentCode, salesCode, order, stage,
-      orderedQty, shippedQty, remainingQty, packages,
-      rows: [mkRow({ rowKind: 'stay', status: 'cancelled', qty: orderedQty })],
-    };
-  }
+  const singleRow = (status: FulfillRowStatus) => ({
+    key: order.id, fulfillmentCode, salesCode, order, stage,
+    orderedQty, shippedQty, remainingQty, packages,
+    rows: [mkRow({ rowKind: 'stay', status, qty: orderedQty })],
+  });
+
+  if (cancelled) return singleRow('cancelled');
+  if (returned) return singleRow('returned');
 
   const rows: FulfillRow[] = [];
   /* 未发完的剩余行排在最前：发货入口就在这里；全部发出后不再出现。
@@ -192,8 +215,8 @@ export function buildFulfillGroup(order: ExternalOrder, poDocs: PurchaseDoc[]): 
 }
 
 /** 批量构建分组（保持传入顺序） */
-export function buildFulfillGroups(orders: ExternalOrder[], poDocs: PurchaseDoc[]): FulfillGroup[] {
-  return orders.map((o) => buildFulfillGroup(o, poDocs));
+export function buildFulfillGroups(orders: ExternalOrder[], poDocs: PurchaseDoc[], returns: ReturnRef[] = []): FulfillGroup[] {
+  return orders.map((o) => buildFulfillGroup(o, poDocs, returns));
 }
 
 /** 分组 → 平铺行（默认平铺展示用） */

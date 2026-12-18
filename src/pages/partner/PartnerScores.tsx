@@ -2,6 +2,7 @@ import { useEffect, useMemo, useRef, useState } from 'react';
 import { PageHead, Pill } from './PartnerUI';
 import { getPartnerAuth } from './PartnerLayout';
 import Pagination from '../../components/common/Pagination';
+import HScrollBox from '../../components/common/HScrollBox';
 import Button from '../../components/common/Button';
 import { useScoreStore, computeScore, buildScoreRules, MARKETING_CLAIM_TYPE_LABELS } from '../../stores/scoreStore';
 import { useSupplierStore } from '../../stores/supplierStore';
@@ -233,6 +234,7 @@ export default function PartnerScores() {
       {/* 积分规则 */}
       {claimTab === 'rules' && (
         <div className="pk-table-panel">
+        <HScrollBox className="table-wrapper">
           <table>
             <thead><tr><th>维度</th><th>规则</th><th>来源</th></tr></thead>
             <tbody>
@@ -249,12 +251,14 @@ export default function PartnerScores() {
               ))}
             </tbody>
           </table>
+        </HScrollBox>
         </div>
       )}
 
       {/* 申报管理（已申报进展） */}
       {claimTab === 'claims' && (
         <div className="pk-table-panel">
+        <HScrollBox className="table-wrapper">
           <table>
             <thead><tr><th>编号</th><th>类型</th><th>事项标题</th><th>凭证</th><th>提交时间</th><th>申报进展</th></tr></thead>
             <tbody>
@@ -285,6 +289,7 @@ export default function PartnerScores() {
               )}
             </tbody>
           </table>
+        </HScrollBox>
         </div>
       )}
 
@@ -292,6 +297,7 @@ export default function PartnerScores() {
       {claimTab === 'ledger' && (
         <>
           <div className="pk-table-panel">
+          <HScrollBox className="table-wrapper">
             <table>
               <thead><tr><th>时间</th><th>维度</th><th>分值</th><th>原因</th><th>关联单号</th></tr></thead>
               <tbody>
@@ -309,6 +315,7 @@ export default function PartnerScores() {
                 )}
               </tbody>
             </table>
+          </HScrollBox>
           </div>
           {myEntries.length > 0 && (
             <Pagination total={myEntries.length} page={page} pageSize={pageSize} onPage={setPage} onPageSize={setPageSize} label="条台账" />

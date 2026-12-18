@@ -1,5 +1,6 @@
 import { useState, useMemo, useEffect, useRef } from 'react';
 import Pagination from '../../components/common/Pagination';
+import HScrollBox from '../../components/common/HScrollBox';
 import { PageHead, Pill } from './PartnerUI';
 import { getPartnerAuth } from './PartnerLayout';
 import { CUSTOMER_TYPE_LABELS } from '../../data/customers';
@@ -364,6 +365,7 @@ export default function PartnerCustomers() {
               {/* 右侧商品列表（分页位于其下方） */}
               <div style={{ flex: 1, minWidth: 0, display: 'flex', flexDirection: 'column', gap: 10 }}>
               <div className="pk-table-panel" style={{ margin: 0 }}>
+              <HScrollBox className="table-wrapper">
                 <table>
                   <thead>
                     <tr>
@@ -413,6 +415,7 @@ export default function PartnerCustomers() {
                     )}
                   </tbody>
                 </table>
+              </HScrollBox>
               </div>
               {(brandProducts.length > 0) && (
                 <Pagination total={brandProducts.length} page={prodPage} pageSize={prodPageSize} onPage={setProdPage} onPageSize={setProdPageSize} label="款商品" />

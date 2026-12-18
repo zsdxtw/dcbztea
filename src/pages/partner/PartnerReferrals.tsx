@@ -4,6 +4,7 @@ import QRCode from 'qrcode';
 import { PageHead, Pill } from './PartnerUI';
 import { getPartnerAuth } from './PartnerLayout';
 import Pagination from '../../components/common/Pagination';
+import HScrollBox from '../../components/common/HScrollBox';
 import Button from '../../components/common/Button';
 import DetailDrawer, { DrawerSection, InfoGrid, InfoItem } from '../../components/common/DetailDrawer';
 import { useReferralStore, REFERRAL_STATUS_LABELS, REFERRAL_BIZ_LABELS, TRAINING_KIND_OPTIONS } from '../../stores/referralStore';
@@ -238,6 +239,7 @@ export default function PartnerReferrals() {
 
       {/* 列表 */}
       <div className="pk-table-panel">
+      <HScrollBox className="table-wrapper">
         <table>
           <thead>
             <tr>
@@ -272,6 +274,7 @@ export default function PartnerReferrals() {
             )}
           </tbody>
         </table>
+      </HScrollBox>
       </div>
       {filtered.length > 0 && (
         <Pagination total={filtered.length} page={1} pageSize={filtered.length} onPage={() => {}} onPageSize={() => {}} label="条推介" />

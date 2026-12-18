@@ -11,6 +11,7 @@ import { specOfProduct } from '../../utils/productSpec';
 import Button from '../../components/common/Button';
 import DetailDrawer, { DrawerSection, InfoGrid, InfoItem } from '../../components/common/DetailDrawer';
 import Pagination from '../../components/common/Pagination';
+import HScrollBox from '../../components/common/HScrollBox';
 import { PageHead, Pill } from './PartnerUI';
 import { getPartnerAuth } from './PartnerLayout';
 import { useReturnStore } from '../../stores/returnStore';
@@ -238,6 +239,7 @@ export default function PartnerReturns({ embedded = false, variant = 'partner' }
         </div>
         <div className="pk-panel-body">
         <div className="pk-table-panel" style={{ margin: 0 }}>
+        <HScrollBox className="table-wrapper">
           <table>
             <thead>
               <tr>
@@ -272,6 +274,7 @@ export default function PartnerReturns({ embedded = false, variant = 'partner' }
               )}
             </tbody>
           </table>
+        </HScrollBox>
         </div>
         {(filtered.length > 0) && (
           <Pagination total={filtered.length} page={page} pageSize={pageSize} onPage={setPage} onPageSize={setPageSize} label="张退货单" />

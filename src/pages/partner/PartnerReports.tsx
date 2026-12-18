@@ -1,5 +1,6 @@
 import { useState, useMemo, useEffect } from 'react';
 import Pagination from '../../components/common/Pagination';
+import HScrollBox from '../../components/common/HScrollBox';
 import Button from '../../components/common/Button';
 import DetailDrawer, { DrawerSection, InfoGrid, InfoItem } from '../../components/common/DetailDrawer';
 import { PageHead, Pill, REPORT_STATUS_TONE, REPORT_TYPE_TONE } from './PartnerUI';
@@ -360,6 +361,7 @@ export default function PartnerReports() {
         </div>
         <div className="pk-panel-body">
         <div className="pk-table-panel" style={{ margin: 0 }}>
+        <HScrollBox className="table-wrapper">
           <table>
             <thead>
               <tr>
@@ -401,6 +403,7 @@ export default function PartnerReports() {
               )}
             </tbody>
           </table>
+        </HScrollBox>
         </div>
         {(filtered.length > 0) && (
           <Pagination total={filtered.length} page={page} pageSize={pageSize} onPage={setPage} onPageSize={setPageSize} label="条报备" />

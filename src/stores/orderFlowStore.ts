@@ -1210,7 +1210,10 @@ export const useOrderFlowStore = create<OrderFlowState>((set, get) => {
       const order = get().orders.find((o) => o.id === id);
       if (!order) return { ok: false, msg: '订单不存在' };
       if (order.processStatus === 'cancelled') return { ok: false, msg: '订单已取消' };
-      if (order.fulfillment?.stage === 'confirmed') return { ok: false, msg: '订单已确认收货，不可取消（如需退回请走销售退货）' };
+      /* 已取消仅指下单人在发货开始前取消：已开始运输（运输中 / 已妥投 / 已确收）的订单走销售退货 */
+      if (['shipping', 'transit', 'confirmed'].includes(order.fulfillment?.stage ?? '')) {
+        return { ok: false, msg: '订单已开始运输，不可取消（如需退回商品请走销售退货）' };
+      }
       /* P4：拆分家族母单不可直接取消——母单状态不参与聚合，直接取消会造成不可见矛盾 */
       if (!order.parentCode && get().orders.some((o) => o.parentCode === order.code)) {
         return { ok: false, msg: '该销售单已拆分为多张履约单，请逐张取消其下履约单' };

@@ -9,6 +9,7 @@ import Button from '../../components/common/Button';
 import Pagination from '../../components/common/Pagination';
 import { getPartnerAuth } from './PartnerLayout';
 import { usePurchaseStore } from '../../stores/purchaseStore';
+import HScrollBox from '../../components/common/HScrollBox';
 import { useInventoryStore } from '../../stores/inventoryStore';
 import { useSupplierStore } from '../../stores/supplierStore';
 import { PURCHASE_CONFIRM_LABELS, PURCHASE_EXEC_LABELS, PURCHASE_DESTINATION_LABELS, PURCHASE_BUSINESS_TYPE_LABELS, purchaseBusinessTypeOf } from '../../types';
@@ -153,6 +154,7 @@ export default function PartnerSupplyOrders() {
         <div className="pk-panel">
           <div className="pk-panel-body">
             <div className="pk-table-panel" style={{ margin: 0 }}>
+            <HScrollBox className="table-wrapper">
               <table>
                 <thead>
                   <tr><th>序号</th><th>退货单号</th><th>原采购单</th><th>退货商品/数量</th><th>退货金额</th><th>原因</th><th>状态</th><th>操作</th></tr>
@@ -175,6 +177,7 @@ export default function PartnerSupplyOrders() {
                   )}
                 </tbody>
               </table>
+              </HScrollBox>
             </div>
           </div>
         </div>
@@ -199,6 +202,7 @@ export default function PartnerSupplyOrders() {
             </div>
             <div className="pk-panel-body">
               <div className="pk-table-panel" style={{ margin: 0 }}>
+              <HScrollBox className="table-wrapper">
                 <table style={{ minWidth: 1080 }}>
                   <thead>
                     <tr>
@@ -237,6 +241,7 @@ export default function PartnerSupplyOrders() {
                     )}
                   </tbody>
                 </table>
+              </HScrollBox>
               </div>
               {shown.length > 0 && (
                 <Pagination total={shown.length} page={page} pageSize={pageSize} onPage={setPage} onPageSize={setPageSize} label="单供货订单" />
@@ -252,6 +257,7 @@ export default function PartnerSupplyOrders() {
               </div>
               <div className="pk-panel-body">
                 <div className="pk-table-panel" style={{ margin: 0 }}>
+                <HScrollBox className="table-wrapper">
                   <table>
                     <thead><tr><th>序号</th><th>出库单号</th><th>履约单</th><th>寄售仓</th><th>商品/数量</th><th>操作</th></tr></thead>
                     <tbody>
@@ -276,6 +282,7 @@ export default function PartnerSupplyOrders() {
                       ))}
                     </tbody>
                   </table>
+                </HScrollBox>
                 </div>
               </div>
             </div>

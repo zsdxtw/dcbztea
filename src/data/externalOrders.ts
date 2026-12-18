@@ -234,11 +234,20 @@ const baseSeeds: ExternalOrder[] = [
     partnerId: '11', partnerName: '杭州云茶供应链管理有限公司',
     transferSource: 'report', transferTime: '2026-12-12',
     partnerStatus: 'shipping',
+    fulfillment: { stage: 'shipping', arriveTime: '2026-12-13 09:30', acceptTime: '2026-12-13 10:05', shipTime: '2026-12-13 16:40' },
+    selfShipments: [{
+      id: 'ss_eo3_pt', packageNo: 'XSLY-261212000101-FH01',
+      source: 'partner',
+      warehouseId: 'partner', warehouseName: '杭州云茶供应链管理有限公司发货仓',
+      logisticsCompany: '顺丰速运', trackingNo: 'SF139088231109',
+      items: [{ productId: '36', productName: '雨花茶·特级', qty: 30 }],
+      status: 'shipped', shippedAt: '2026-12-13 16:40',
+    }],
     history: [
       { time: '2026-12-12', action: '直连推送订单', detail: '抖音平台 API 同步' },
       { time: '2026-12-12', action: '报备命中自动转出', detail: '命中客户报备 BB20261013004（南京翠竹茶行）→ 云茶供应链 · 等待合作商接单' },
       { time: '2026-12-13', action: '合作商接单', detail: '云茶供应链已接单备货 → 已处理' },
-      { time: '2026-12-13', action: '合作商发货', detail: '顺丰速运 · 已发出' },
+      { time: '2026-12-13', action: '合作商发货', detail: '发货单 XSLY-261212000101-FH01 · 顺丰速运 SF139088231109 · 雨花茶·特级×30 → 履约运输中' },
     ],
   },
 

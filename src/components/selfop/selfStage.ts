@@ -1,6 +1,6 @@
 /**
  * 自营订单阶段推导（自营订单页统一口径）
- * 主状态与履约状态链一致：待接单 → 已接单（待发货）→ 运输中 → 待确收（已妥投）→ 已确收；已取消贯穿。
+ * 主状态与履约状态链一致：待接单 → 已接单 → 运输中 → 已妥投 → 已确收；已取消 / 已退货贯穿（名称与自营订单列表页签一致）。
  * 待接单口径与合作商工作台完全一致（fulfillment.stage = pending_accept，分发状态 self_pending）。
  * 「部分发货」不作为主状态：未发完的订单主状态保持已接单，由进度副标签显示「部分发货 · 已发 x/M 件」；
  * 妥投 / 确收的「部分」同样用副标签（部分妥投 a/n、部分确收 a/n）表达，见 utils/shipmentProgress。
@@ -11,9 +11,9 @@ export type SelfStage = 'pending_accept' | 'accepted' | 'shipping' | 'transit' |
 
 export const STAGE_META: Record<SelfStage, { label: string; bg: string; color: string }> = {
   pending_accept: { label: '待接单', bg: '#FFF4E5', color: '#B26A00' },
-  accepted: { label: '待发货', bg: '#E3F2FD', color: '#0F64B5' },
+  accepted: { label: '已接单', bg: '#E3F2FD', color: '#0F64B5' },
   shipping: { label: '运输中', bg: '#EEF0FB', color: '#4A4FA0' },
-  transit: { label: '待确收', bg: '#E0F2F1', color: '#00695C' },
+  transit: { label: '已妥投', bg: '#E0F2F1', color: '#00695C' },
   confirmed: { label: '已确收', bg: '#E8F5E9', color: '#2E7D32' },
   cancelled: { label: '已取消', bg: '#FFEBEE', color: '#C62828' },
 };

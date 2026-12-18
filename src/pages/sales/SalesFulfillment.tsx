@@ -9,7 +9,8 @@ import { useOrderFlowStore } from '../../stores/orderFlowStore';
 import { usePurchaseStore } from '../../stores/purchaseStore';
 import { usePriceStore } from '../../stores/priceStore';
 import { useSettlementStore, statementOfOrder } from '../../stores/settlementStore';
-import { SalesOrderDetailTabs } from './SalesOrderDetail';
+import { useReturnStore } from '../../stores/returnStore';
+import { SalesOrderDetailTabs, LogisticsTrailDialog, logisticsViewOf, type LogisticsView } from './SalesOrderDetail';
 import { CUSTOMER_COL_WIDTH, PARTNER_COL_WIDTH } from './SalesOrders';
 import TakebackDialog from '../../components/business/TakebackDialog';
 import { EXTERNAL_PLATFORM_LABELS, EXTERNAL_CHANNEL_LABELS, SOURCE_TAG_LABELS, platformLabelOf } from '../../data/externalOrders';
@@ -44,18 +45,20 @@ const rowPill = (r: FulfillRow) => {
   return pill(m.bg, m.color, m.label);
 };
 
-/** 履约状态 TAB（按行状态筛选：一张履约单可同时出现在运输中 / 已妥投 等不同 TAB 下） */
-const FULFILL_CHAIN = ['待接单', '已接单', '运输中', '已妥投', '已确收'] as const;
+/** 履约状态 TAB（按行状态筛选：一张履约单可同时出现在运输中 / 已妥投 等不同 TAB 下）；已取消 / 已退货合并为一个页签，列表内状态各展示各的；默认选中待接单 */
+const FULFILL_CHAIN = ['待接单', '已接单', '运输中', '已妥投', '已确收', '已取消/退货'] as const;
 const TAB_OF_STATUS: Record<string, string> = {
-  pending_accept: '待接单', accepted: '已接单', shipped: '运输中', delivered: '已妥投', confirmed: '已确收', cancelled: '已取消',
+  pending_accept: '待接单', accepted: '已接单', shipped: '运输中', delivered: '已妥投', confirmed: '已确收',
+  cancelled: '已取消/退货', returned: '已取消/退货',
 };
 
 /** 履约单元：子订单 + 未被拆分的母销售单（有子单的母单由其子单代表），按「履约单号 + 发货单号」拆行 */
 export default function SalesFulfillment() {
   const orders = useOrderFlowStore((s) => s.orders);
   const purchaseDocs = usePurchaseStore((s) => s.docs);
+  const returns = useReturnStore((s) => s.returns);
   const products = usePriceStore((s) => s.products);
-  const [tab, setTab] = useState<string>('');
+  const [tab, setTab] = useState<string>('待接单');
   /** 列表分页：每页条数（10/20/50，右下角下拉）与当前页 */
   const [pageSize, setPageSize] = useState(10);
   const [page, setPage] = useState(1);
@@ -73,6 +76,8 @@ export default function SalesFulfillment() {
   const [actionMsg, setActionMsg] = useState('');
   /** 确认收货弹窗（已妥投发货单，人工确认后 → 已确收） */
   const [confirming, setConfirming] = useState<FulfillRow | null>(null);
+  /** 物流跟踪弹窗（点击列表包裹物流列） */
+  const [logView, setLogView] = useState<LogisticsView | null>(null);
 
   /** 品牌/数量：本单商品去重品牌数 + 商品总数量（与履约单分发列表同口径） */
   const brandQtyOf = (o: ExternalOrder) => {
@@ -85,8 +90,8 @@ export default function SalesFulfillment() {
   /** 履约单 → 分组（已在结算单中的履约单抽离到「履约单结算」阶段） */
   const groups = useMemo(() => {
     const list = orders
-      // 履约环节仅含已分发且未取消的订单（未分发 / 待分发 / 比单中留在销售单处理 / 履约单分发；已取消仅在销售单列表查看）
-      .filter((o) => !['unprocessed', 'pending', 'comparing', 'cancelled'].includes(o.processStatus))
+      // 履约环节含已分发及已取消的订单（未分发 / 待分发 / 比单中留在销售单处理 / 履约单分发）
+      .filter((o) => !['unprocessed', 'pending', 'comparing'].includes(o.processStatus))
       // 已纳入销售结算单的履约单抽离到「履约单结算」阶段，不在履约列表展示
       .filter((o) => !statementOfOrder(salesStatements, o.id))
       // 已拆单且不再承担履约的母销售单只作聚合（部分转出后原单仍有履约身份，保留展示）
@@ -94,8 +99,8 @@ export default function SalesFulfillment() {
     const withIdx = list
       .slice()
       .sort((a, b) => b.entryTime.localeCompare(a.entryTime));
-    return buildFulfillGroups(withIdx, purchaseDocs);
-  }, [orders, purchaseDocs, salesStatements]);
+    return buildFulfillGroups(withIdx, purchaseDocs, returns);
+  }, [orders, purchaseDocs, salesStatements, returns]);
 
   /** 关键字过滤（命中履约单号 / 销售单号时该履约单全部记录保留） */
   const matchedGroups = useMemo(() => {
@@ -141,6 +146,8 @@ export default function SalesFulfillment() {
         <div style={{ marginBottom: 'var(--space-4)', fontSize: 'var(--text-sm)', color: 'var(--color-neutral-500)', padding: 'var(--space-3) var(--space-4)', background: 'var(--color-module-current-lightest)', borderRadius: 'var(--radius-md)', lineHeight: 1.7 }}>
           按<strong>销售履约单号 + 销售发货单号</strong>维度跟踪履约进度（<strong>任何履约单都有独立编号</strong>：整单转履约为 `销售单编号-LY01`，拆单后为 `销售单编号-LYnn`；发货单号为 `履约单号-FHnn`，前缀与履约单号一致）：
           待接单 → 已接单 → 运输中 / 已妥投 → 已确收，并记录<strong>来单 / 接单 / 发货 / 妥投 / 确收</strong>五个时间节点。
+          <strong>已取消</strong>＝下单人在订单还未开始发货时取消；<strong>已退货</strong>＝下单人在订单已经开始运输时发起退货；
+          「取回 / 退回」是履约方把分发到名下的订单退回管理后台重新分发，不属于取消或退货。
           一张履约单可多次部分发货：每张发货单独立成行（保留履约单号并展示对应发货单号），未发完的剩余部分保留在已接单行（发货单号为空）；
           支持<strong>按履约单分组</strong>聚合查看，也可直接输入履约单号精准查询该履约单下的全部关联记录。
         </div>
@@ -196,12 +203,19 @@ export default function SalesFulfillment() {
                 <span key="c" className="cell-mono-emph" style={{ whiteSpace: 'nowrap' }}>
                   {r.groupIndex > 0 && <span style={{ color: 'var(--color-neutral-400)', marginRight: 4 }}>↳</span>}
                   {r.fulfillmentCode}
+                  {o.externalOrderNo && (
+                    <span className="mono" style={{ display: 'block', fontWeight: 400, fontSize: 'var(--text-xs)', color: 'var(--color-neutral-400)' }}>
+                      平台单号 {o.externalOrderNo}
+                    </span>
+                  )}
                 </span>,
                 <span key="sn" className="mono" style={{ fontSize: 'var(--text-sm)', whiteSpace: 'nowrap', color: r.shipmentNo ? 'var(--color-module-current-base)' : 'var(--color-neutral-400)' }}>
                   {r.shipmentNo || '—'}
-                  <span style={{ display: 'block', fontWeight: 400, fontSize: 'var(--text-xs)', color: 'var(--color-neutral-400)' }}>
-                    {r.rowKind === 'stay' ? (r.status === 'pending_accept' ? '待接单（未发货）' : `待发剩余 ${r.qty} 件`) : `本单 ${r.qty} 件`}
-                  </span>
+                  {r.rowKind === 'stay' && (r.status === 'pending_accept' || r.status === 'accepted') && (
+                    <span style={{ display: 'block', fontWeight: 400, fontSize: 'var(--text-xs)', color: 'var(--color-neutral-400)' }}>
+                      {r.status === 'pending_accept' ? '待接单（未发货）' : `待发剩余 ${r.qty} 件`}
+                    </span>
+                  )}
                 </span>,
                 <span key="src">
                   {o.salesPath === 'via_platform'
@@ -212,9 +226,6 @@ export default function SalesFulfillment() {
                     o.sourceChannel === 'push' ? '#7B1FA2' : '#0F64B5',
                     EXTERNAL_CHANNEL_LABELS[o.sourceChannel],
                   )}</span>
-                  {o.externalOrderNo && (
-                    <span className="mono" style={{ display: 'block', fontSize: 'var(--text-xs)', color: 'var(--color-neutral-400)' }}>平台单号 {o.externalOrderNo}</span>
-                  )}
                   {o.sourceTag && (
                     <span style={{ display: 'block', marginTop: 2 }}>{pill(
                       SOURCE_TAG_LABELS[o.sourceTag].bg,
@@ -239,10 +250,23 @@ export default function SalesFulfillment() {
                 <span key="pg" style={{ whiteSpace: 'nowrap' }}>{statePill(orderProgressOf(o))}</span>,
                 <span key="fs" style={{ whiteSpace: 'nowrap' }}>{rowPill(r)}</span>,
                 pkg
-                  ? <span key="pkg" style={{ fontSize: 'var(--text-sm)', whiteSpace: 'nowrap' }}>
-                      {pkg.source} · {pkg.logisticsCompany}
-                      <span className="mono" style={{ display: 'block', fontSize: 'var(--text-xs)', color: 'var(--color-neutral-400)' }}>{pkg.trackingNo}</span>
-                    </span>
+                  ? (pkg.logisticsCompany !== '—' && pkg.trackingNo !== '—'
+                    ? <span
+                        key="pkg"
+                        style={{ fontSize: 'var(--text-sm)', whiteSpace: 'nowrap', color: 'var(--color-module-current-base)', cursor: 'pointer', textDecoration: 'underline', textDecorationStyle: 'dotted' }}
+                        title="点击查看物流详情"
+                        onClick={() => setLogView(logisticsViewOf(o, {
+                          company: pkg.logisticsCompany,
+                          tracking: pkg.trackingNo,
+                          status: pkg.status,
+                          shippedAt: pkg.shippedAt,
+                          warehouseName: pkg.kind === 'self' ? pkg.sourceName : undefined,
+                          supplierName: pkg.kind === 'po' ? pkg.sourceName : undefined,
+                        }))}
+                      >
+                        {pkg.logisticsCompany} <span className="mono">{pkg.trackingNo}</span>
+                      </span>
+                    : <span key="pkg" style={{ fontSize: 'var(--text-sm)', color: 'var(--color-neutral-400)', whiteSpace: 'nowrap' }}>—</span>)
                   : <span key="pkg" style={{ fontSize: 'var(--text-sm)', color: 'var(--color-neutral-400)', whiteSpace: 'nowrap' }}>
                       {g.packages.length > 0 ? `${g.packages.length} 个发货单 · ${g.packages.filter((x) => x.status !== 'shipped').length} 妥投` : '—'}
                     </span>,
@@ -330,6 +354,9 @@ export default function SalesFulfillment() {
           return <SalesOrderDetailTabs family={fam} poDocs={purchaseDocs} initialTab={view?.child ?? 'info'} />;
         })()}
       </DetailDrawer>
+
+      {/* 物流跟踪弹窗（点击列表「包裹物流」列的物流公司 / 单号） */}
+      {logView && <LogisticsTrailDialog view={logView} onClose={() => setLogView(null)} />}
     </>
   );
 }

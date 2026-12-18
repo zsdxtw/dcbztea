@@ -137,7 +137,7 @@
   font-family: var(--font-family-serif); font-size: 26px; font-weight: 700;
   color: var(--pk-ink); letter-spacing: 0.02em; line-height: 1.25; margin: 0;
 }
-.pk-desc { font-size: 13px; color: var(--pk-ink2); margin-top: 9px; max-width: 760px; line-height: 1.7; }
+.pk-desc { font-size: 13px; color: var(--pk-ink2); margin-top: 9px; max-width: none; line-height: 1.7; }
 .pk-pagehead-actions { display: flex; gap: 10px; flex-shrink: 0; padding-bottom: 2px; }
 
 /* ── 统计带（一体式面板 + 细线分隔） ─────────────────────── */

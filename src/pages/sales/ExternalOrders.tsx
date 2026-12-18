@@ -238,19 +238,20 @@ export default function ExternalOrders() {
           <div style={{ marginBottom: 'var(--space-3)', padding: '10px 14px', background: '#E8F5E9', color: '#01795D', borderRadius: 'var(--radius-md)', fontSize: 'var(--text-sm)', fontWeight: 'var(--font-medium)' }}>{flowMsg}</div>
         )}
 
-        {/* 状态栏流程图：待处理(左中) ─ 顶中出线→[自营]→[自营待安排]→已处理顶中 / 底中出线→[2×2虚线框]→[转派待接单]→已处理底中，两个待接单右缘对齐 */}
+        {/* 状态栏流程图：待分发(左中) ─ 顶中出线→[自营待接单] / 底中出线→[2×2虚线框]→[转派待接单]，两个待接单右缘垂直对齐 */}
         <style>{`
           .eop-flowbar { display: flex; align-items: center; gap: 14px; margin-bottom: var(--space-4); flex-wrap: nowrap; overflow-x: auto; padding: 6px 0; }
           .eop-flow { display: flex; align-items: center; gap: 20px; }
           .eop-nodebox { position: relative; display: flex; flex: none; }
-          .eop-nodebox > .tab-card-simple { position: relative; z-index: 1; }
-          /* 上路线：从按钮顶中向上 39px，再向右横接分支区左缘 */
-          .eop-nodebox .up-v { position: absolute; left: 50%; transform: translateX(-1px); bottom: 100%; height: 39px; width: 2px; background: var(--color-neutral-300); }
-          .eop-nodebox .up-h { position: absolute; top: -39px; left: 50%; width: calc(50% + 20px); height: 2px; background: var(--color-neutral-300); }
+          /* 节点按钮固定高 50px，在 192px 高的分支区旁垂直居中（顶边 71px / 底边 121px），下方连线偏移由此为确定值 */
+          .eop-nodebox > .tab-card-simple { position: relative; z-index: 1; height: 50px; }
+          /* 上路线：横线落在分支区上行中线（y=32）上，与上行内的连线共为一条直线；竖线自按钮顶边向上接到横线 */
+          .eop-nodebox .up-v { position: absolute; left: 50%; transform: translateX(-1px); bottom: 100%; height: 40px; width: 2px; background: var(--color-neutral-300); }
+          .eop-nodebox .up-h { position: absolute; top: -40px; left: 50%; width: calc(50% + 20px); height: 2px; background: var(--color-neutral-300); }
           .eop-nodebox.right .up-h { left: auto; right: 50%; }
-          /* 下路线：从按钮底中向下 29px，再向右横接分支区左缘 */
-          .eop-nodebox .dn-v { position: absolute; left: 50%; transform: translateX(-1px); top: 100%; height: 29px; width: 2px; background: var(--color-neutral-300); }
-          .eop-nodebox .dn-h { position: absolute; top: calc(100% + 29px); left: 50%; width: calc(50% + 20px); height: 2px; background: var(--color-neutral-300); }
+          /* 下路线：横线落在分支区下行中线（y=150）上；竖线自按钮底边向下接到横线 */
+          .eop-nodebox .dn-v { position: absolute; left: 50%; transform: translateX(-1px); top: 100%; height: 28px; width: 2px; background: var(--color-neutral-300); }
+          .eop-nodebox .dn-h { position: absolute; top: calc(100% + 28px); left: 50%; width: calc(50% + 20px); height: 2px; background: var(--color-neutral-300); }
           .eop-nodebox.right .dn-h { left: auto; right: 50%; }
           /* 路线标签（嵌在待处理出线的横线上） */
           .eop-lbl { position: absolute; font-size: var(--text-xs); color: var(--color-neutral-500); background: var(--color-neutral-0); padding: 0 4px; line-height: 14px; z-index: 1; }
@@ -260,14 +261,14 @@ export default function ExternalOrders() {
           .eop-arr-r::after { content: ''; position: absolute; right: -1px; top: 50%; transform: translateY(-50%); border-left: 5px solid var(--color-neutral-300); border-top: 4px solid transparent; border-bottom: 4px solid transparent; }
           .eop-arr-d::after { content: ''; position: absolute; bottom: -1px; left: 50%; transform: translateX(-50%); border-top: 5px solid var(--color-neutral-300); border-left: 4px solid transparent; border-right: 4px solid transparent; }
           .eop-arr-u::after { content: ''; position: absolute; top: -1px; left: 50%; transform: translateX(-50%); border-bottom: 5px solid var(--color-neutral-300); border-left: 4px solid transparent; border-right: 4px solid transparent; }
-          .eop-nodebox.right .up-v { bottom: auto; top: -39px; height: 39px; }  /* 已处理侧竖线向下到顶中 */
-          .eop-nodebox.right .dn-v { top: auto; bottom: -29px; height: 29px; }  /* 已处理侧竖线向上到底中 */
+          .eop-nodebox.right .up-v { bottom: auto; top: -40px; height: 40px; }  /* 已处理侧竖线向下到顶中 */
+          .eop-nodebox.right .dn-v { top: auto; bottom: -28px; height: 28px; }  /* 已处理侧竖线向上到底中 */
           /* 分支区：固定行高保证连线锚点稳定（上行64 + 中缝44 + 下行84 = 192） */
           .eop-branches { display: flex; flex-direction: column; flex: none; }
           .eop-toprow { height: 64px; display: flex; align-items: center; }
           .eop-midgap { height: 44px; }
           .eop-botrow { height: 84px; display: flex; align-items: center; }
-          .eop-grow { flex: 1; min-width: 12px; height: 2px; background: var(--color-neutral-300); }
+          .eop-grow { position: relative; flex: 1; min-width: 12px; height: 2px; background: var(--color-neutral-300); }  /* position 使右端箭头锚定在线段自身右端 */
           .eop-hln { position: relative; width: 18px; height: 2px; background: var(--color-neutral-300); flex: none; }
           /* 虚线框：报备·指定·比单中 一行并列 */
           .eop-box { display: flex; gap: 12px; padding: 9px 12px; align-items: center; border: 1.5px dashed var(--color-neutral-300); border-radius: 12px; flex: none; }
@@ -284,7 +285,7 @@ export default function ExternalOrders() {
             {/* 待处理：顶中出上线(自营) / 底中出下线(分发) */}
             <div className="eop-nodebox">
               <i className="up-v" aria-hidden="true" />
-              <i className="up-h eop-arr-r" aria-hidden="true" />
+              <i className="up-h" aria-hidden="true" />
               <span className="eop-lbl up" aria-hidden="true">自营</span>
               <i className="dn-v" aria-hidden="true" />
               <i className="dn-h eop-arr-r" aria-hidden="true" />
@@ -296,14 +297,13 @@ export default function ExternalOrders() {
             </div>
 
             <div className="eop-branches">
-              {/* 上路：自营（待接单 → 自营订单处理） */}
+              {/* 上路：自营待接单（与下路「转派待接单」右缘垂直对齐） */}
               <div className="eop-toprow">
+                <i className="eop-grow eop-arr-r" aria-hidden="true" />
                 <button className={`tab-card-simple${filterStatus === 'self_pending' ? ' active' : ''}`} onClick={() => setFilterStatus('self_pending')}>
                   自营待接单
                   <span className="tab-card-simple-count">{countOf('self_pending')}</span>
                 </button>
-                <i className="eop-grow eop-arr-r" aria-hidden="true" />
-                <button className="tab-card-simple eop-dim" disabled title="自营订单在「销售 → 自营履约 → 自营订单」接单后出库发货 / 以销定采">自营订单处理</button>
               </div>
               <div className="eop-midgap" />
               {/* 下路：分发方式（报备 / 指定 / 比单中）→ 转派待接单 */}
@@ -336,7 +336,7 @@ export default function ExternalOrders() {
               </button>
             </div>
 
-            {/* 已取消不再在分发环节展示（已取消的履约单仅在销售单列表查看） */}
+            {/* 已取消不在分发环节展示（已取消的履约单在销售单列表 / 履约单履约「已取消」页签查看） */}
           </div>
         </div>
         <div style={{ display: 'flex', alignItems: 'center', gap: 'var(--space-2)', marginBottom: 'var(--space-4)', flexWrap: 'wrap' }}>
