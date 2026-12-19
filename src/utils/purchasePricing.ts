@@ -6,7 +6,8 @@
  * 转派（指定 / 比单 / 报备）仅服务商承接：
  *  服务商扣点模式 = 销售实价 ×（1 − 淡茶扣点），淡茶扣点 = 服务商淡茶扣点 + 平台扣点
  *  服务商差价模式 = 转派时手工输入
- *  比单 = 比单报价 ×（1 − 淡茶扣点）
+ *  比单 = 比单报价（向服务商的采购价 / 结算价即报价，不再乘扣点）
+ *  比单淡茶利润 = 销售单价 ×（1 − 平台扣点）− 报价（直接销售平台扣点按 0 计）
  *  报备 = 销售实价 ×（1 − 淡茶扣点）
  * 品牌商 / 供应商只用于自营采购入库、采购直发，取报价规则见上。
  * 取消「销售实价 × 55%」兜底。
@@ -83,20 +84,29 @@ export function commissionPriceOf(salesPrice: number, rate: number): number {
 }
 
 /**
- * 比单采购单价：先把整单比单报价按商品行金额占比分摊，再扣淡茶扣点
- * 采购价 = 比单报价 ×（1 − 淡茶扣点）
+ * 比单采购/结算单价：有逐商品报名单价时直接取报名单价（= 报价）；
+ * 仅整单报价的历史数据按商品行金额占比分摊为单价。比单路径不再扣减扣点。
  */
 export function compareLinePriceOf(
   quoteAmount: number,
   orderTotal: number,
   linePrice: number,
   lineQty: number,
-  rate: number,
 ): number {
   const total = Math.max(1, orderTotal);
   const lineAmount = linePrice * Math.max(1, lineQty);
   const allocated = (quoteAmount * lineAmount) / total;
-  return Math.round((allocated / Math.max(1, lineQty)) * (1 - rate / 100));
+  return Math.round(allocated / Math.max(1, lineQty));
+}
+
+/** 比单淡茶利润（整行）= 销售单价 ×（1 − 平台扣点/100 − 报价单价）× 数量；直接销售时平台扣点按 0 计 */
+export function compareProfitOf(
+  saleUnit: number,
+  platformRate: number,
+  quoteUnit: number,
+  qty: number,
+): number {
+  return Math.round((saleUnit * (1 - platformRate / 100) - quoteUnit) * Math.max(1, qty));
 }
 
 /** 淡茶利润（扣点模式/指定、报备）= 淡茶扣点 × 销售实价；比单另算差价部分 */

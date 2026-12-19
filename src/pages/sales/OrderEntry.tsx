@@ -9,7 +9,7 @@ import { useOrderFlowStore } from '../../stores/orderFlowStore';
 import { usePriceStore, effectiveCustomerQuote } from '../../stores/priceStore';
 import { calcPlatformNetPrice } from '../../data/prices';
 import { productCategoryLabels } from '../../data/productCategories';
-import { specOfProduct, specWithBox } from '../../utils/productSpec';
+import { productDisplayName, specOfProduct, specWithBox } from '../../utils/productSpec';
 import { getSalesDefaultPrice, getPersonalMinPrice } from '../../data/prices';
 import { PROVINCE_NAMES, getCityNames, getDistricts } from '../../data/regions';
 import type { ExternalOrder, ExternalOrderItem, PartnerDeliveryMode } from '../../types';
@@ -608,7 +608,7 @@ const l1OfProduct = (p: { category: string; categories?: string[] }): string =>
                       <span style={{ width: 44, height: 44, borderRadius: 'var(--radius-sm)', background: 'var(--color-neutral-100)', flexShrink: 0, display: 'flex', alignItems: 'center', justifyContent: 'center', fontSize: 10, color: 'var(--color-neutral-400)' }}>无图</span>
                     )}
                     <span style={{ flex: 1, minWidth: 0 }}>
-                      <span style={{ display: 'block', fontSize: 'var(--text-sm)', fontWeight: 'var(--font-medium)', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>{p.name}</span>
+                      <span style={{ display: 'block', fontSize: 'var(--text-sm)', fontWeight: 'var(--font-medium)', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>{productDisplayName(p.name, p.id)}</span>
                       <span style={{ display: 'block', fontSize: 'var(--text-xs)', color: 'var(--color-neutral-400)', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>{p.brand} · {specWithBox(p)}</span>
                       <span className="mono" style={{ display: 'block', fontSize: 'var(--text-xs)', color: 'var(--color-module-current-base)' }}>{money(defaultPriceOf(p.id))}{added ? ' · 已添加' : ''}</span>
                     </span>
@@ -653,7 +653,7 @@ const l1OfProduct = (p: { category: string; categories?: string[] }): string =>
                       <td className="mono" style={{ color: 'var(--color-neutral-400)' }}>{idx + 1}</td>
                       <td>{img ? <img src={img} alt={it.productName} style={{ width: 44, height: 44, objectFit: 'cover', borderRadius: 'var(--radius-sm)', border: '1px solid var(--color-neutral-100)' }} /> : <span style={{ display: 'inline-flex', width: 44, height: 44, borderRadius: 'var(--radius-sm)', background: 'var(--color-neutral-100)', alignItems: 'center', justifyContent: 'center', fontSize: 10, color: 'var(--color-neutral-400)' }}>无图</span>}</td>
                       <td>
-                        <div style={{ fontWeight: 'var(--font-medium)' }}>{it.productName}</div>
+                        <div style={{ fontWeight: 'var(--font-medium)' }}>{productDisplayName(it.productName, it.productId)}</div>
                         {warn && <div style={{ fontSize: 'var(--text-xs)', color: '#CB405D' }}>⚠ {warn}</div>}
                       </td>
                       <td style={{ overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }} title={p?.brand ?? ''}>{p?.brand ?? '—'}</td>

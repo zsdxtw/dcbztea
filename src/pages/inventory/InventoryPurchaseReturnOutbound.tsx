@@ -9,6 +9,7 @@ import Table from '../../components/common/Table';
 import Button from '../../components/common/Button';
 import { usePurchaseStore } from '../../stores/purchaseStore';
 import { useInventoryStore } from '../../stores/inventoryStore';
+import { productDisplayName } from '../../utils/productSpec';
 
 const money = (n: number) => `¥${Math.round(n).toLocaleString()}`;
 
@@ -42,7 +43,7 @@ export default function InventoryPurchaseReturnOutbound() {
               <span key="c" className="cell-mono-emph">{r.code}</span>,
               <span key="po" className="mono" style={{ fontSize: 'var(--text-sm)' }}>{r.docCode ?? '—'}</span>,
               <span key="s" className="cell-emph">{r.supplierName}</span>,
-              <span key="i" style={{ fontSize: 'var(--text-sm)' }}>{r.items.map((it) => `${it.productName}×${it.qty}`).join('、')}</span>,
+              <span key="i" style={{ fontSize: 'var(--text-sm)' }}>{r.items.map((it) => `${productDisplayName(it.productName, it.productId)}×${it.qty}`).join('、')}</span>,
               <span key="a" className="mono">{money(r.amount)}</span>,
               <span key="r" style={{ fontSize: 'var(--text-sm)' }}>{r.reason}</span>,
               <span key="st" style={{ padding: '2px 8px', borderRadius: 'var(--radius-full)', fontSize: 'var(--text-xs)', background: '#E1F5FE', color: '#0277BD' }}>待出库</span>,

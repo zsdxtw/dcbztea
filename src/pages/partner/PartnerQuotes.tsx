@@ -8,7 +8,15 @@ import { teaProducts } from '../../data/teaProducts';
 import { brandItems } from '../../data/brands';
 import { getMedianQuote, getMedianSalesPrice } from '../../data/prices';
 import type { TeaProduct, PartnerQuoteSetting, PartnerQuoteOverride } from '../../types';
+import { productDisplayName } from '../../utils/productSpec';
 import './partner.css';
+
+/** 新品提报记录的商品展示名：统一加 [品牌] 前缀 */
+const reminderDisplayName = (r: { brand: string; productName: string }) => {
+  const name = productDisplayName(r.productName);
+  if (name !== r.productName) return name;
+  return /^\[[^\]]+\]/.test(r.productName) ? name : `[${r.brand}]${r.productName}`;
+};
 
 /** 报价菜单：左侧主营品牌栏 + 右侧平台商品列表（市场价/中位数报价/中位数售价），
  *  支持品牌整体折扣、单品单独折扣/单独价格，及「新品提醒」提报 */
@@ -286,7 +294,7 @@ export default function PartnerQuotes() {
                     return (
                       <tr key={p.id}>
                         <td className="cell-mono-emph">{p.code}</td>
-                        <td className="cell-emph">{p.name}</td>
+                        <td className="cell-emph">{productDisplayName(p.name, p.id)}</td>
                         <td>{p.brand}</td>
                         <td className="cell-muted">{p.category}</td>
                         <td className="mono">{fmtMoney(p.marketPrice)}</td>
@@ -367,7 +375,7 @@ export default function PartnerQuotes() {
           <div className="category-dialog" onClick={e => e.stopPropagation()} style={{ width: 440 }}>
             <h3 style={{ fontSize: 'var(--text-lg)', fontWeight: 'var(--font-semibold)', marginBottom: 4 }}>设置单品报价</h3>
             <div style={{ fontSize: 'var(--text-xs)', color: 'var(--color-text-tertiary)', marginBottom: 'var(--space-4)' }}>
-              {overrideDialog.product.name} · {overrideDialog.product.brand} · 市场价 {fmtMoney(overrideDialog.product.marketPrice)}
+              {productDisplayName(overrideDialog.product.name, overrideDialog.product.id)} · {overrideDialog.product.brand} · 市场价 {fmtMoney(overrideDialog.product.marketPrice)}
             </div>
             <div style={{ display: 'flex', flexDirection: 'column', gap: 'var(--space-2)', marginBottom: 'var(--space-4)' }}>
               {([
@@ -460,7 +468,7 @@ export default function PartnerQuotes() {
                     <tr key={r.id}>
                       <td className="cell-mono-emph" style={{ padding: '8px 10px', borderBottom: '1px solid var(--color-neutral-100)' }}>{r.code}</td>
                       <td style={{ padding: '8px 10px', borderBottom: '1px solid var(--color-neutral-100)' }}>{r.brand}</td>
-                      <td className="cell-emph" style={{ padding: '8px 10px', borderBottom: '1px solid var(--color-neutral-100)' }}>{r.productName}</td>
+                      <td className="cell-emph" style={{ padding: '8px 10px', borderBottom: '1px solid var(--color-neutral-100)' }}>{reminderDisplayName(r)}</td>
                       <td className="cell-muted" style={{ padding: '8px 10px', borderBottom: '1px solid var(--color-neutral-100)', maxWidth: 220, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>{r.productUrl}</td>
                       <td className="cell-muted" style={{ padding: '8px 10px', borderBottom: '1px solid var(--color-neutral-100)', whiteSpace: 'nowrap' }}>{r.submitTime}</td>
                       <td style={{ padding: '8px 10px', borderBottom: '1px solid var(--color-neutral-100)' }}>

@@ -5,7 +5,7 @@
  * 管理后台保留「撤回（待受理）」与兜底「代处理」能力。
  */
 import { useMemo, useState } from 'react';
-import { specOfProduct } from '../../utils/productSpec';
+import { productDisplayName, specOfProduct } from '../../utils/productSpec';
 import ContentHeader from '../../components/layout/ContentHeader';
 import Card from '../../components/common/Card';
 import Table from '../../components/common/Table';
@@ -172,7 +172,7 @@ export default function SalesReturn() {
                   {r2.supplierName}
                 </span>,
                 <span key="i" style={{ fontSize: 'var(--text-sm)' }}>
-                  {r2.items.map((it) => `${it.productName}×${it.quantity}${it.orderQty && it.quantity < it.orderQty ? `/${it.orderQty}` : ''}`).join('、')}
+                  {r2.items.map((it) => `${productDisplayName(it.productName, it.productId)}×${it.quantity}${it.orderQty && it.quantity < it.orderQty ? `/${it.orderQty}` : ''}`).join('、')}
                 </span>,
                 <span key="a" className="mono" style={{ color: '#CB405D', fontWeight: 'var(--font-medium)' }}>{money(r2.refundAmount)}</span>,
                 <StatusTag key="sl" variant={r2.solution === 'refund' ? 'warning' : 'info'} label={r2.solution === 'refund' ? '退款' : '换货'} />,
@@ -314,7 +314,7 @@ export default function SalesReturn() {
                   )}
                   {current.items.map((it, i) => (
                     <InfoItem key={i} label={`退货商品${current.items.length > 1 ? i + 1 : ''}`} span={2} emph>
-                      {it.productName}（{specOfProduct(it.productId, it.spec)}）× {it.quantity}{it.orderQty ? `（原单 ${it.orderQty}）` : ''} · 单价 {money(it.price)}
+                      {productDisplayName(it.productName, it.productId)}（{specOfProduct(it.productId, it.spec)}）× {it.quantity}{it.orderQty ? `（原单 ${it.orderQty}）` : ''} · 单价 {money(it.price)}
                     </InfoItem>
                   ))}
                 </InfoGrid>

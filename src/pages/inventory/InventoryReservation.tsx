@@ -8,6 +8,7 @@ import Card from '../../components/common/Card';
 import Table from '../../components/common/Table';
 import Button from '../../components/common/Button';
 import { useInventoryStore } from '../../stores/inventoryStore';
+import { productDisplayName } from '../../utils/productSpec';
 
 export default function InventoryReservation() {
   const reservations = useInventoryStore((s) => s.reservations);
@@ -36,7 +37,7 @@ export default function InventoryReservation() {
               <span key="o" className="cell-mono-emph">{r.orderCode}</span>,
               <span key="c" style={{ fontSize: 'var(--text-sm)' }}>{r.customerName ?? '—'}</span>,
               <span key="w" style={{ fontSize: 'var(--text-sm)' }}>{r.warehouseName}</span>,
-              <span key="p" style={{ fontSize: 'var(--text-sm)' }}>{r.productName}</span>,
+              <span key="p" style={{ fontSize: 'var(--text-sm)' }}>{productDisplayName(r.productName, r.productId)}</span>,
               <span key="q" className="mono" style={{ color: r.status === 'active' ? '#B26A00' : undefined }}>{r.qty}</span>,
               <span key="s" style={{ padding: '2px 8px', borderRadius: 'var(--radius-full)', fontSize: 'var(--text-xs)', background: r.status === 'active' ? '#FBF3E2' : r.status === 'done' ? '#E8F5E9' : '#F5F5F5', color: r.status === 'active' ? '#9A7A1C' : r.status === 'done' ? '#01795D' : '#9E9E9E' }}>
                 {r.status === 'active' ? '有效' : r.status === 'done' ? '已完成' : '已释放'}

@@ -15,7 +15,7 @@ import { useSupplierStore } from '../../stores/supplierStore';
 import { useInventoryStore } from '../../stores/inventoryStore';
 import { teaProducts } from '../../data/teaProducts';
 import { resolveSupplierQuote } from '../../utils/purchasePricing';
-import { specOfProduct, specWithBox } from '../../utils/productSpec';
+import { productDisplayName, specOfProduct, specWithBox } from '../../utils/productSpec';
 import {
   PURCHASE_CONFIRM_LABELS, PURCHASE_DESTINATION_LABELS, PURCHASE_EXEC_LABELS, PURCHASE_SETTLE_LABELS,
   PURCHASE_SHIPMENT_STATUS_LABELS, PURCHASE_BUSINESS_TYPE_LABELS, purchaseBusinessTypeOf,
@@ -196,7 +196,7 @@ export default function PurchaseOrders() {
               <span key="t" style={{ fontSize: 'var(--text-sm)', fontWeight: 500 }}>{PURCHASE_BUSINESS_TYPE_LABELS[purchaseBusinessTypeOf(d)]}</span>,
               <span key="s" className="cell-emph">{d.supplierName}</span>,
               <span key="o" className="mono" style={{ fontSize: 'var(--text-xs)' }}>{d.childOrderCode === '—' ? '—' : d.childOrderCode}</span>,
-              <span key="i" style={{ fontSize: 'var(--text-sm)' }}>{d.items.map((it) => `${it.productName}×${it.quantity}`).join('、')}</span>,
+              <span key="i" style={{ fontSize: 'var(--text-sm)' }}>{d.items.map((it) => `${productDisplayName(it.productName, it.productId)}×${it.quantity}`).join('、')}</span>,
               <span key="a" className="mono" style={{ fontWeight: 500 }}>{money(d.amount)}</span>,
               <span key="ct">{pill(CONFIRM_TONE[d.confirmStatus ?? 'pending'].bg, CONFIRM_TONE[d.confirmStatus ?? 'pending'].color, PURCHASE_CONFIRM_LABELS[d.confirmStatus ?? 'pending'])}</span>,
               <span key="et">{pill('#E1F5FE', '#0277BD', PURCHASE_EXEC_LABELS[d.execStatus ?? 'pending_ship'])}</span>,
@@ -241,7 +241,7 @@ export default function PurchaseOrders() {
                   <input className="filter-input" placeholder="搜索商品..." value={productKw} onChange={(e) => setProductKw(e.target.value)} style={{ width: 220 }} />
                   <select className="filter-select" value="" onChange={(e) => { if (e.target.value) addLine(e.target.value); }}>
                     <option value="">+ 添加商品</option>
-                    {supplyProducts.filter((p) => !lines.some((l) => l.productId === p.id)).map((p) => <option key={p.id} value={p.id}>{p.name} · {specWithBox(p)}</option>)}
+                    {supplyProducts.filter((p) => !lines.some((l) => l.productId === p.id)).map((p) => <option key={p.id} value={p.id}>{productDisplayName(p.name, p.id)} · {specWithBox(p)}</option>)}
                   </select>
                 </div>
                 <table className="detail-inline-table" style={{ marginBottom: 'var(--space-3)' }}>
@@ -252,7 +252,7 @@ export default function PurchaseOrders() {
                       const quote = resolveSupplierQuote(supplierId, l.productId, p?.name).price;
                       return (
                         <tr key={l.productId}>
-                          <td style={{ fontWeight: 500 }}>{p?.name}<span style={{ display: 'block', fontSize: 'var(--text-xs)', color: 'var(--color-neutral-400)' }}>{specWithBox(p)}</span></td>
+                          <td style={{ fontWeight: 500 }}>{p ? productDisplayName(p.name, p.id) : ''}<span style={{ display: 'block', fontSize: 'var(--text-xs)', color: 'var(--color-neutral-400)' }}>{specWithBox(p)}</span></td>
                           <td className="mono">{money(quote)}</td>
                           <td><input className="filter-input mono" style={{ width: 100, minWidth: 0 }} type="number" min={1} value={l.price} onChange={(e) => setLines((ls) => ls.map((x, j) => (j === i ? { ...x, price: e.target.value } : x)))} /></td>
                           <td><input className="filter-input mono" style={{ width: 80, minWidth: 0 }} type="number" min={1} value={l.quantity} onChange={(e) => setLines((ls) => ls.map((x, j) => (j === i ? { ...x, quantity: e.target.value } : x)))} /></td>
@@ -325,7 +325,7 @@ export default function PurchaseOrders() {
               <tbody>
                 {shipping.items.map((it) => (
                   <tr key={it.productId}>
-                    <td style={{ fontWeight: 500 }}>{it.productName}</td>
+                    <td style={{ fontWeight: 500 }}>{productDisplayName(it.productName, it.productId)}</td>
                     <td className="mono">{it.quantity}</td>
                     <td className="mono">{it.shippedQty}</td>
                     <td><input className="filter-input mono" style={{ width: 100, minWidth: 0 }} type="number" min={0} value={shipQty[it.productId] ?? ''} onChange={(e) => setShipQty((m) => ({ ...m, [it.productId]: e.target.value }))} /></td>
@@ -352,7 +352,7 @@ export default function PurchaseOrders() {
               <tbody>
                 {returning.items.map((it) => (
                   <tr key={it.productId}>
-                    <td style={{ fontWeight: 500 }}>{it.productName}</td>
+                    <td style={{ fontWeight: 500 }}>{productDisplayName(it.productName, it.productId)}</td>
                     <td className="mono">{Math.max(0, (it.qualifiedQty ?? it.shippedQty) - (it.returnedQty ?? 0))}</td>
                     <td><input className="filter-input mono" style={{ width: 100 }} type="number" min={0} value={returnQty[it.productId] ?? '0'} onChange={(e) => setReturnQty((m) => ({ ...m, [it.productId]: e.target.value }))} /></td>
                   </tr>
@@ -405,7 +405,7 @@ export default function PurchaseOrders() {
                 <tbody>
                   {detail.items.map((it) => (
                     <tr key={it.productId}>
-                      <td style={{ fontWeight: 500 }}>{it.productName}<span style={{ display: 'block', fontSize: 'var(--text-xs)', color: 'var(--color-neutral-400)' }}>{specOfProduct(it.productId, it.spec)}</span></td>
+                      <td style={{ fontWeight: 500 }}>{productDisplayName(it.productName, it.productId)}<span style={{ display: 'block', fontSize: 'var(--text-xs)', color: 'var(--color-neutral-400)' }}>{specOfProduct(it.productId, it.spec)}</span></td>
                       <td className="mono">{it.quantity}{it.requestedQty !== undefined && it.requestedQty !== it.quantity && <span style={{ display: 'block', fontSize: 'var(--text-xs)', color: '#B26A00' }}>申请 {it.requestedQty}</span>}</td>
                       <td className="mono">{money(it.quotePrice ?? it.price)}</td>
                       <td className="mono">{money(it.price)}</td>
@@ -430,7 +430,7 @@ export default function PurchaseOrders() {
                         <td className="mono">{s.code}</td>
                         <td style={{ fontSize: 'var(--text-sm)' }}>{PURCHASE_DESTINATION_LABELS[s.destination]}</td>
                         <td style={{ fontSize: 'var(--text-sm)' }}>{s.destination === 'customer' ? `客户 · ${detail.childOrderCode}` : s.warehouseName ?? '—'}</td>
-                        <td style={{ fontSize: 'var(--text-sm)' }}>{s.items.map((x) => `${x.productName}×${x.qty}`).join('、')}</td>
+                        <td style={{ fontSize: 'var(--text-sm)' }}>{s.items.map((x) => `${productDisplayName(x.productName, x.productId)}×${x.qty}`).join('、')}</td>
                         <td style={{ fontSize: 'var(--text-xs)' }}>{s.logisticsCompany ? `${s.logisticsCompany} ${s.trackingNo}` : '—'}</td>
                         <td style={{ fontSize: 'var(--text-sm)' }}>{PURCHASE_SHIPMENT_STATUS_LABELS[s.status]}{s.inboundCode ? ` · ${s.inboundCode}` : ''}{s.salesShipmentCode ? ` · ${s.salesShipmentCode}` : ''}</td>
                         <td className="mono">{s.payableConfirmed ? money(s.payableAmount) : '—'}</td>

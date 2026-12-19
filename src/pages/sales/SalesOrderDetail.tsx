@@ -1,5 +1,5 @@
 import { useMemo, useState, type ReactNode } from 'react';
-import { specOfProduct } from '../../utils/productSpec';
+import { productDisplayName, specOfProduct } from '../../utils/productSpec';
 import { useNavigate, useParams, useSearchParams } from 'react-router-dom';
 import ContentHeader from '../../components/layout/ContentHeader';
 import Card from '../../components/common/Card';
@@ -186,7 +186,7 @@ export function ProductItemsTable({ items, customerCode, customerName, salesPath
                 ? <img src={img} alt={it.productName} style={{ width: 40, height: 40, objectFit: 'cover', borderRadius: 'var(--radius-sm)', border: '1px solid var(--color-neutral-100)' }} />
                 : <span style={{ display: 'inline-flex', width: 40, height: 40, borderRadius: 'var(--radius-sm)', background: 'var(--color-neutral-100)', alignItems: 'center', justifyContent: 'center', fontSize: 10, color: 'var(--color-neutral-400)' }}>无图</span>}
               </td>
-              <td style={{ fontWeight: 'var(--font-medium)' }}>{it.productName}</td>
+              <td style={{ fontWeight: 'var(--font-medium)' }}>{productDisplayName(it.productName, it.productId)}</td>
               <td>{p?.brand ?? '—'}</td>
               <td style={{ fontSize: 'var(--text-sm)', color: 'var(--color-neutral-500)' }}>{specOfProduct(it.productId, it.spec)}</td>
               <td>
@@ -343,8 +343,8 @@ export function FulfillmentProgressBlock({ order, poDocs }: { order: ExternalOrd
 
       {/* 发货情况（包裹1、包裹2…：该履约单下全部发货包裹，PO 包裹 + 自营分仓发货；不单独成标签组） */}
       {(() => {
-        const poPkgs = poDocs.flatMap((d) => d.packages.filter((x) => x.status !== 'void').map((x) => ({ id: x.id, no: x.packageNo, company: x.logisticsCompany, tracking: x.trackingNo, status: x.status as string, settled: x.settled, shippedAt: x.shippedAt, items: x.items.map((i) => `${i.productName}×${i.qty}`).join('、'), itemsList: x.items, poCode: d.code, supplierName: d.supplierName, deliveredAt: undefined, confirmedAt: undefined, warehouseName: undefined })));
-        const selfPkgs = (order.selfShipments ?? []).map((x) => ({ id: x.id, no: x.packageNo, company: x.logisticsCompany, tracking: x.trackingNo, status: x.status as string, settled: x.settled, shippedAt: x.shippedAt, deliveredAt: x.deliveredAt, confirmedAt: x.confirmedAt, items: x.items.map((i) => `${i.productName}×${i.qty}`).join('、'), itemsList: x.items, warehouseName: x.warehouseName, poCode: undefined, supplierName: undefined }));
+        const poPkgs = poDocs.flatMap((d) => d.packages.filter((x) => x.status !== 'void').map((x) => ({ id: x.id, no: x.packageNo, company: x.logisticsCompany, tracking: x.trackingNo, status: x.status as string, settled: x.settled, shippedAt: x.shippedAt, items: x.items.map((i) => `${productDisplayName(i.productName, i.productId)}×${i.qty}`).join('、'), itemsList: x.items, poCode: d.code, supplierName: d.supplierName, deliveredAt: undefined, confirmedAt: undefined, warehouseName: undefined })));
+        const selfPkgs = (order.selfShipments ?? []).map((x) => ({ id: x.id, no: x.packageNo, company: x.logisticsCompany, tracking: x.trackingNo, status: x.status as string, settled: x.settled, shippedAt: x.shippedAt, deliveredAt: x.deliveredAt, confirmedAt: x.confirmedAt, items: x.items.map((i) => `${productDisplayName(i.productName, i.productId)}×${i.qty}`).join('、'), itemsList: x.items, warehouseName: x.warehouseName, poCode: undefined, supplierName: undefined }));
         const all = [...poPkgs, ...selfPkgs];
         return all.length === 0 ? (
           <div style={{ fontSize: 'var(--text-sm)', color: 'var(--color-neutral-400)', padding: 'var(--space-2) 0' }}>暂无发货包裹（发货后此处按包裹 1、包裹 2… 展示物流信息）</div>
@@ -489,7 +489,7 @@ function FulfillmentUnitDetail({ family, poDocs, code }: { family: OrderFamily; 
             <div key={sh.id} style={{ display: 'flex', gap: 'var(--space-3)', fontSize: 'var(--text-sm)', padding: '2px 0' }}>
               <span className="mono">{sh.packageNo}</span>
               <span>{sh.warehouseName}</span>
-              <span style={{ flex: 1 }}>{sh.items.map((i) => `${i.productName}×${i.qty}`).join('、')}</span>
+              <span style={{ flex: 1 }}>{sh.items.map((i) => `${productDisplayName(i.productName, i.productId)}×${i.qty}`).join('、')}</span>
               <span style={{ color: 'var(--color-neutral-500)' }}>{sh.logisticsCompany} <span className="mono">{sh.trackingNo}</span></span>
               <span>{sh.status === 'confirmed' ? '已确收' : sh.status === 'delivered' ? '已妥投' : '运输中'}</span>
             </div>

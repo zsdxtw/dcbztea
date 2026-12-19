@@ -8,6 +8,7 @@ import Card from '../../components/common/Card';
 import Table from '../../components/common/Table';
 import Button from '../../components/common/Button';
 import { useInventoryStore } from '../../stores/inventoryStore';
+import { productDisplayName } from '../../utils/productSpec';
 import type { StocktakeDoc } from '../../types';
 
 export default function InventoryCheck() {
@@ -118,7 +119,7 @@ export default function InventoryCheck() {
                   const act = Number(actuals[key] ?? it.actualQty);
                   return (
                     <tr key={key}>
-                      <td style={{ fontWeight: 'var(--font-medium)' }}>{it.productName}</td>
+                      <td style={{ fontWeight: 'var(--font-medium)' }}>{productDisplayName(it.productName, it.productId)}</td>
                       <td className="mono" style={{ fontSize: 'var(--text-xs)' }}>{it.batchNo}</td>
                       <td className="mono">{it.bookQty}</td>
                       <td><input className="filter-input mono" style={{ width: 90 }} type="number" min={0} value={actuals[key] ?? ''} disabled={editing.status !== 'counting'} onChange={(e) => setActuals((m) => ({ ...m, [key]: e.target.value }))} /></td>

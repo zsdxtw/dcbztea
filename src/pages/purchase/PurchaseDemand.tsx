@@ -15,7 +15,7 @@ import { useOrderFlowStore } from '../../stores/orderFlowStore';
 import { useInventoryStore } from '../../stores/inventoryStore';
 import { teaProducts } from '../../data/teaProducts';
 import { productCategoryLabels } from '../../data/productCategories';
-import { specOfProduct, specWithBox } from '../../utils/productSpec';
+import { productDisplayName, specOfProduct, specWithBox } from '../../utils/productSpec';
 import { resolveSupplierQuote } from '../../utils/purchasePricing';
 import type { PurchaseApplication, PurchaseShipmentDestination } from '../../types';
 
@@ -215,7 +215,7 @@ export default function PurchaseDemand() {
                   : '入库采购'}
               </span>,
               <span key="o" className="mono" style={{ fontSize: 'var(--text-xs)' }}>{a.orderCode ?? '—'}</span>,
-              <span key="i" style={{ fontSize: 'var(--text-sm)' }}>{a.items.map((it) => `${it.productName}×${it.qty}`).join('、')}</span>,
+              <span key="i" style={{ fontSize: 'var(--text-sm)' }}>{a.items.map((it) => `${productDisplayName(it.productName, it.productId)}×${it.qty}`).join('、')}</span>,
               <span key="q" className="mono">{a.items.reduce((s, it) => s + it.qty, 0)}</span>,
               <span key="d" style={{ fontSize: 'var(--text-sm)' }}>
                 {a.kind === 'sales'
@@ -249,7 +249,7 @@ export default function PurchaseDemand() {
             rows={selfGaps.map((g) => [
               <span key="c" className="mono">{g.code}</span>,
               <span key="cu" style={{ fontSize: 'var(--text-sm)' }}>{g.customer}</span>,
-              <span key="i" style={{ fontSize: 'var(--text-sm)' }}>{g.items.map((x) => `${x.productName}×${x.netQty}`).join('、')}</span>,
+              <span key="i" style={{ fontSize: 'var(--text-sm)' }}>{g.items.map((x) => `${productDisplayName(x.productName)}×${x.netQty}`).join('、')}</span>,
               <Button key="act" size="sm" variant="ghost" onClick={() => navigate('/sales/order-distribute')}>去履约单 →</Button>,
             ])}
           />
@@ -303,7 +303,7 @@ export default function PurchaseDemand() {
                         <span style={{ width: 44, height: 44, borderRadius: 'var(--radius-sm)', background: 'var(--color-neutral-100)', flexShrink: 0, display: 'flex', alignItems: 'center', justifyContent: 'center', fontSize: 10, color: 'var(--color-neutral-400)' }}>无图</span>
                       )}
                       <span style={{ flex: 1, minWidth: 0 }}>
-                        <span style={{ display: 'block', fontSize: 'var(--text-sm)', fontWeight: 'var(--font-medium)', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>{p.name}</span>
+                        <span style={{ display: 'block', fontSize: 'var(--text-sm)', fontWeight: 'var(--font-medium)', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>{productDisplayName(p.name, p.id)}</span>
                         <span style={{ display: 'block', fontSize: 'var(--text-xs)', color: 'var(--color-neutral-400)', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>{p.brand} · {specWithBox(p)}</span>
                         <span className="mono" style={{ display: 'block', fontSize: 'var(--text-xs)', color: 'var(--color-module-current-base)' }}>市场价 {money(p.marketPrice)}{added ? ' · 已添加' : ''}</span>
                       </span>
@@ -348,7 +348,7 @@ export default function PurchaseDemand() {
                       <td className="mono" style={{ color: 'var(--color-neutral-400)' }}>{i + 1}</td>
                       <td>{img ? <img src={img} alt={p?.name ?? ''} style={{ width: 44, height: 44, objectFit: 'cover', borderRadius: 'var(--radius-sm)', border: '1px solid var(--color-neutral-100)' }} /> : <span style={{ display: 'inline-flex', width: 44, height: 44, borderRadius: 'var(--radius-sm)', background: 'var(--color-neutral-100)', alignItems: 'center', justifyContent: 'center', fontSize: 10, color: 'var(--color-neutral-400)' }}>无图</span>}</td>
                       <td>
-                        <div style={{ fontWeight: 'var(--font-medium)' }}>{p?.name ?? l.productId}</div>
+                        <div style={{ fontWeight: 'var(--font-medium)' }}>{p ? productDisplayName(p.name, p.id) : l.productId}</div>
                       </td>
                       <td style={{ overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }} title={p?.brand ?? ''}>{p?.brand ?? '—'}</td>
                       <td style={{ fontSize: 'var(--text-sm)', color: 'var(--color-neutral-500)', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }} title={specWithBox(p)}>{p ? specWithBox(p) : '—'}</td>
@@ -483,7 +483,7 @@ export default function PurchaseDemand() {
                   const allowDirect = ordering.allowDirect ?? true;
                   return (
                     <tr key={it.productId}>
-                      <td style={{ fontWeight: 500 }}>{it.productName}<span style={{ display: 'block', fontSize: 'var(--text-xs)', color: 'var(--color-neutral-400)' }}>{specOfProduct(it.productId, it.spec)}</span></td>
+                      <td style={{ fontWeight: 500 }}>{productDisplayName(it.productName, it.productId)}<span style={{ display: 'block', fontSize: 'var(--text-xs)', color: 'var(--color-neutral-400)' }}>{specOfProduct(it.productId, it.spec)}</span></td>
                       <td className="mono">{it.qty}</td>
                       {ordering.kind === 'sales' && (
                         <td>
@@ -542,7 +542,7 @@ export default function PurchaseDemand() {
               <tbody>
                 {detail.items.map((it) => (
                   <tr key={it.productId}>
-                    <td style={{ fontWeight: 500 }}>{it.productName}</td>
+                    <td style={{ fontWeight: 500 }}>{productDisplayName(it.productName, it.productId)}</td>
                     <td className="mono">{it.qty}</td>
                     <td style={{ fontSize: 'var(--text-sm)' }}>{detail.kind === 'sales'
                       ? '生成采购单时确定'

@@ -77,11 +77,11 @@ export const purchaseOrders: OrderItem[] = [
 
 /* ── 销售订单 ── */
 export const salesOrders: OrderItem[] = [
-  { id: '1', code: 'XS2025-0238', partner: '华茗堂茶庄', product: '正山小种', teaCategory: TeaCategory.RED, quantity: '30 kg', amount: '¥ 15,800', status: OrderStatus.APPROVED },
-  { id: '2', code: 'XS2025-0237', partner: '雅韵茶社', product: '碧螺春', teaCategory: TeaCategory.GREEN, quantity: '20 kg', amount: '¥ 8,600', status: OrderStatus.COMPLETED },
-  { id: '3', code: 'XS2025-0236', partner: '清心茶坊', product: '凤凰单丛', teaCategory: TeaCategory.OOLONG, quantity: '40 kg', amount: '¥ 22,400', status: OrderStatus.SHIPPING },
-  { id: '4', code: 'XS2025-0235', partner: '品茗轩', product: '白毫银针', teaCategory: TeaCategory.WHITE, quantity: '50 kg', amount: '¥ 38,000', status: OrderStatus.COMPLETED },
-  { id: '5', code: 'XS2025-0234', partner: '翠竹茶行', product: '六堡茶', teaCategory: TeaCategory.DARK, quantity: '25 kg', amount: '¥ 12,500', status: OrderStatus.PENDING },
+  { id: '1', code: 'XS2025-0238', partner: '华茗堂茶庄', product: '正山小种·特级', teaCategory: TeaCategory.RED, quantity: '30 kg', amount: '¥ 15,800', status: OrderStatus.APPROVED },
+  { id: '2', code: 'XS2025-0237', partner: '雅韵茶社', product: '碧螺春·一级', teaCategory: TeaCategory.GREEN, quantity: '20 kg', amount: '¥ 8,600', status: OrderStatus.COMPLETED },
+  { id: '3', code: 'XS2025-0236', partner: '清心茶坊', product: '凤凰单丛·蜜兰香', teaCategory: TeaCategory.OOLONG, quantity: '40 kg', amount: '¥ 22,400', status: OrderStatus.SHIPPING },
+  { id: '4', code: 'XS2025-0235', partner: '品茗轩', product: '白毫银针·特级', teaCategory: TeaCategory.WHITE, quantity: '50 kg', amount: '¥ 38,000', status: OrderStatus.COMPLETED },
+  { id: '5', code: 'XS2025-0234', partner: '翠竹茶行', product: '六堡茶·特级', teaCategory: TeaCategory.DARK, quantity: '25 kg', amount: '¥ 12,500', status: OrderStatus.PENDING },
 ];
 
 /* ── 库存数据 ── */

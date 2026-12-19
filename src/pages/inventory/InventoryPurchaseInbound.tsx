@@ -10,6 +10,7 @@ import Table from '../../components/common/Table';
 import Button from '../../components/common/Button';
 import { usePurchaseStore } from '../../stores/purchaseStore';
 import { useInventoryStore } from '../../stores/inventoryStore';
+import { productDisplayName } from '../../utils/productSpec';
 import { PURCHASE_BUSINESS_TYPE_LABELS, purchaseBusinessTypeOf } from '../../types';
 import type { PurchaseDoc, PurchaseShipment } from '../../types';
 
@@ -47,9 +48,9 @@ export default function InventoryPurchaseInbound() {
     const valid = lines.filter((l) => Number(l.arrivalQty) > 0 || Number(l.unqualifiedQty) > 0);
     if (valid.length === 0) { setNotice('请填写到货数量'); return; }
     for (const l of valid) {
-      if (!l.batchNo.trim()) { setNotice(`请填写「${l.productName}」批次号`); return; }
+      if (!l.batchNo.trim()) { setNotice(`请填写「${productDisplayName(l.productName, l.productId)}」批次号`); return; }
       if (Number(l.qualifiedQty) + Number(l.unqualifiedQty) !== Number(l.arrivalQty)) {
-        setNotice(`「${l.productName}」合格 + 不合格必须等于到货数量`); return;
+        setNotice(`「${productDisplayName(l.productName, l.productId)}」合格 + 不合格必须等于到货数量`); return;
       }
     }
     const warehouseId = shipment.warehouseId ?? useInventoryStore.getState().defaultInboundWarehouse()?.id ?? 'wh-ind-01';
@@ -108,7 +109,7 @@ export default function InventoryPurchaseInbound() {
               <span key="t" style={{ fontSize: 'var(--text-sm)' }}>{PURCHASE_BUSINESS_TYPE_LABELS[purchaseBusinessTypeOf(doc)]}</span>,
               <span key="s" className="cell-emph">{doc.supplierName}</span>,
               <span key="w" style={{ fontSize: 'var(--text-sm)' }}>{shipment.warehouseName ?? '—'}</span>,
-              <span key="i" style={{ fontSize: 'var(--text-sm)' }}>{shipment.items.map((it) => `${it.productName} ×${it.qty}`).join('、')}</span>,
+              <span key="i" style={{ fontSize: 'var(--text-sm)' }}>{shipment.items.map((it) => `${productDisplayName(it.productName, it.productId)} ×${it.qty}`).join('、')}</span>,
               <span key="l" style={{ fontSize: 'var(--text-sm)' }}>{shipment.logisticsCompany ?? '—'}<span className="mono" style={{ display: 'block', fontSize: 'var(--text-xs)', color: 'var(--color-neutral-400)' }}>{shipment.trackingNo ?? '—'}</span></span>,
               <span key="e" className="mono" style={{ fontSize: 'var(--text-sm)' }}>{shipment.expectedArrival ?? '—'}</span>,
               <span key="st" style={{ padding: '2px 8px', borderRadius: 'var(--radius-full)', fontSize: 'var(--text-xs)', fontWeight: 500, background: shipment.status === 'accepted' ? '#E8F5E9' : '#E1F5FE', color: shipment.status === 'accepted' ? '#01795D' : '#0277BD', whiteSpace: 'nowrap' }}>
@@ -136,7 +137,7 @@ export default function InventoryPurchaseInbound() {
               <tbody>
                 {lines.map((l, i) => (
                   <tr key={l.productId}>
-                    <td style={{ fontWeight: 'var(--font-medium)' }}>{l.productName}</td>
+                    <td style={{ fontWeight: 'var(--font-medium)' }}>{productDisplayName(l.productName, l.productId)}</td>
                     <td className="mono">{l.qty}</td>
                     <td><input className="filter-input mono" style={inputStyle} type="number" min={0} value={l.arrivalQty} onChange={(e) => setLines((ls) => ls.map((x, j) => (j === i ? { ...x, arrivalQty: e.target.value } : x)))} /></td>
                     <td><input className="filter-input mono" style={inputStyle} type="number" min={0} value={l.qualifiedQty} onChange={(e) => setLines((ls) => ls.map((x, j) => (j === i ? { ...x, qualifiedQty: e.target.value } : x)))} /></td>

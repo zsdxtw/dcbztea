@@ -4,6 +4,7 @@
  */
 import Button from '../common/Button';
 import { PACKAGE_STATUS_LABELS, type PackageRow } from '../../utils/shipmentProgress';
+import { productDisplayName } from '../../utils/productSpec';
 
 export default function ShipmentRecordsTable({ packages, onDeliver, onConfirm }: {
   packages: PackageRow[];
@@ -37,7 +38,7 @@ export default function ShipmentRecordsTable({ packages, onDeliver, onConfirm }:
                 {p.source}
                 <span style={{ display: 'block', fontSize: 'var(--text-xs)', color: 'var(--color-neutral-400)' }}>{p.sourceName}</span>
               </td>
-              <td style={{ fontSize: 'var(--text-sm)' }}>{p.items.map((i) => `${i.productName}×${i.qty}`).join('、')}</td>
+              <td style={{ fontSize: 'var(--text-sm)' }}>{p.items.map((i) => `${productDisplayName(i.productName, i.productId)}×${i.qty}`).join('、')}</td>
               <td style={{ fontSize: 'var(--text-sm)' }}>
                 {p.logisticsCompany}
                 <span className="mono" style={{ marginLeft: 6 }}>{p.trackingNo}</span>

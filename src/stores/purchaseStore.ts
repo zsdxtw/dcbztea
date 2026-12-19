@@ -11,7 +11,7 @@ import { create } from 'zustand';
 import { createJSONStorage, persist } from 'zustand/middleware';
 import type {
   ExternalOrder, PurchaseApplication, PurchaseApplicationItem, PurchaseConfirmStatus, PurchaseDoc, PurchaseDocItem,
-  PurchaseDocSource, PurchaseDocType, PurchaseExecStatus, PurchasePriceMode, PurchaseReturnDoc, PurchaseSettleStatus,
+  PurchaseDocSource, PurchaseDocType, PurchaseExecStatus, PurchasePriceMode, PurchaseReturnDoc, PurchaseReturnSource, PurchaseSettleStatus,
   PurchaseShipment, PurchaseShipmentDestination, PurchaseShipmentItem, ShipmentPackage,
 } from '../types';
 import { externalOrderSeeds } from '../data/externalOrders';
@@ -181,8 +181,9 @@ function seedDocs(): PurchaseDoc[] {
       const winQuote = o.compare?.quotes.find((q) => q.supplierId === o.partnerId);
       const priceOf = o.transferSource === 'compare' && winQuote
         ? (it: { productId: string; price: number; quantity: number }) => {
+          // 比单：采购价 / 结算价即比单报价（不乘扣点）
           const unit = winQuote.unitPrices?.[it.productId];
-          if (unit !== undefined) return Math.round(unit * (1 - (o.dachaRateSnapshot ?? 0) / 100));
+          if (unit !== undefined) return Math.round(unit);
           const totalAmt = Math.max(1, o.items.reduce((s, i) => s + i.price * i.quantity, 0));
           return Math.round((winQuote.amount * (it.price * it.quantity)) / totalAmt / Math.max(1, it.quantity));
         }
@@ -298,6 +299,87 @@ function seedDocs(): PurchaseDoc[] {
     inv.addInTransit(ownWh.id, '2', productNameOf('2'), 120);
     inv.addInTransit(consignWh.id, '15', productNameOf('15'), 50);
   }
+
+  /** 追加覆盖各类状态的备货采购种子单（已拒绝 / 已取消 / 已结算 / 待预付） */
+  const mkStockDoc = (
+    id: string,
+    supplierId: string,
+    productId: string,
+    quantity: number,
+    createTime: string,
+    patch: Partial<PurchaseDoc>,
+  ): PurchaseDoc | null => {
+    const supplier = useSupplierStore.getState().suppliers.find((x) => x.id === supplierId);
+    if (!supplier) return null;
+    const quote = resolveSupplierQuote(supplier.id, productId);
+    const item: PurchaseDocItem = {
+      productId, productName: productNameOf(productId), spec: productSpecOf(productId),
+      quantity, shippedQty: 0, price: quote.price, quotePrice: quote.price, priceMode: 'quote',
+      destination: 'own_warehouse', warehouseId: ownWh?.id, warehouseName: ownWh?.name,
+    };
+    return {
+      id, code: genPurchaseCode(docs), source: 'manual', type: 'stock',
+      deliveryMode: 'warehouse', childOrderId: '', childOrderCode: '—', motherCode: '—',
+      supplierId: supplier.id, supplierName: supplier.name,
+      items: [item], amount: item.price * item.quantity,
+      status: 'pending', confirmStatus: 'confirmed', settleStatus: 'none', createTime,
+      packages: [], paymentStage: 'after_receipt', shipments: [],
+      history: [{ time: createTime, action: '新建采购单', detail: `备货采购 · ${supplier.name}` }],
+      ...patch,
+    };
+  };
+
+  const rejected = mkStockDoc('po_seed_rejected_1', '8', '3', 40, '2026-12-08 10:00', {
+    confirmStatus: 'rejected',
+    history: [
+      { time: '2026-12-08 10:00', action: '新建采购单', detail: '备货采购 · 四川省峨眉山竹叶青茶业有限公司' },
+      { time: '2026-12-08 15:20', action: '供货方拒绝', detail: '该规格库存不足，暂无法接单' },
+    ],
+  });
+  if (rejected) docs.push(recalcDoc(rejected));
+
+  const cancelled = mkStockDoc('po_seed_cancelled_1', '5', '13', 20, '2026-12-09 09:30', {
+    confirmStatus: 'cancelled',
+    history: [
+      { time: '2026-12-09 09:30', action: '新建采购单', detail: '备货采购 · 福建品品香茶业有限公司' },
+      { time: '2026-12-09 11:05', action: '取消采购单', detail: '备货计划调整，取消采购' },
+    ],
+  });
+  if (cancelled) docs.push(recalcDoc(cancelled));
+
+  const settled = mkStockDoc('po_seed_settled_1', '4', '18', 60, '2026-12-05 09:00', {
+    settleStatus: 'settled',
+    history: [
+      { time: '2026-12-05 09:00', action: '新建采购单', detail: '备货采购 · 云南大益茶业集团有限公司' },
+      { time: '2026-12-05 10:30', action: '供货方确认', detail: '已确认，安排发货' },
+      { time: '2026-12-07 14:00', action: '到货入库', detail: '杭州总仓 · 60 件全部合格' },
+      { time: '2026-12-10 10:00', action: '采购结算完成', detail: '已结算' },
+    ],
+  });
+  if (settled) {
+    const price = settled.items[0].price;
+    settled.shipments = [{
+      id: 'ps_seed_settled_1', code: `${settled.code}-FH01`, docId: settled.id, docCode: settled.code,
+      destination: 'own_warehouse', warehouseId: ownWh?.id, warehouseName: ownWh?.name,
+      items: [{
+        productId: '18', productName: productNameOf('18'), spec: productSpecOf('18'), qty: 60,
+        arrivalQty: 60, qualifiedQty: 60, signedQty: 60, batchNo: 'B20261205001',
+      }],
+      logisticsCompany: '顺丰速运', trackingNo: 'SF7000060001', createTime: '2026-12-05 11:00',
+      status: 'accepted', payableConfirmed: true, payableAmount: price * 60,
+      inboundCode: 'RK-2612070001', operator: '仓管',
+    }];
+    docs.push(recalcDoc(settled));
+  }
+
+  const prepay = mkStockDoc('po_seed_prepay_1', '3', '30', 15, '2026-12-16 10:20', {
+    paymentStage: 'prepay', settleStatus: 'pending_prepay',
+    history: [
+      { time: '2026-12-16 10:20', action: '新建采购单', detail: '备货采购 · 八马茶业股份有限公司' },
+      { time: '2026-12-16 11:00', action: '供货方确认', detail: '已确认，等待预付货款' },
+    ],
+  });
+  if (prepay) docs.push(recalcDoc(prepay));
 
   return docs;
 }
@@ -598,7 +680,7 @@ export const usePurchaseStore = create<PurchaseState>()(persist((set, get) => {
       id: 'pa_seed_1', code: 'CGSQ-2612010001', source: 'warning', kind: 'stock',
       items: [
         { productId: '7', productName: productNameOf('7'), spec: '50g/罐', qty: 60, destination: 'own_warehouse', warehouseId: 'wh-ind-01', warehouseName: '杭州总仓' },
-        { productId: '21', productName: productNameOf('21'), spec: '3g/袋', qty: 200, destination: 'own_warehouse', warehouseId: 'wh-ind-01', warehouseName: '杭州总仓' },
+        { productId: '21', productName: productNameOf('21'), spec: productSpecOf('21'), qty: 200, destination: 'own_warehouse', warehouseId: 'wh-ind-01', warehouseName: '杭州总仓' },
       ],
       expectedDate: '2026-12-10', applicant: '采购员小陈', createTime: '2026-12-01 10:20', status: 'pending',
       remark: '安全库存预警转采购申请',
@@ -612,19 +694,44 @@ export const usePurchaseStore = create<PurchaseState>()(persist((set, get) => {
       expectedDate: '2026-12-05', applicant: '销售运营', createTime: seed[0].createTime, status: 'ordered' as const,
       docCode: seed[0].code, remark: '直接下单补录的需求来源',
     }] : []),
+    {
+      id: 'pa_seed_3', code: 'CGSQ-2612020001', source: 'manual', kind: 'stock',
+      items: [
+        { productId: '10', productName: productNameOf('10'), spec: productSpecOf('10'), qty: 30, destination: 'own_warehouse', warehouseId: 'wh-ind-02', warehouseName: '武夷仓区' },
+      ],
+      expectedDate: '2026-12-12', applicant: '采购员小陈', createTime: '2026-12-02 09:40', status: 'cancelled',
+      remark: '备货计划调整，申请已取消',
+    },
   ];
-  /** 种子采购退货：一张待确认（入库后发现质量问题） */
-  const seedReturns: PurchaseReturnDoc[] = seed[1] ? [{
-    id: 'pr_seed_1', code: 'CGTH-2612010001', source: 'manual',
-    docId: seed[1].id, docCode: seed[1].code, supplierId: seed[1].supplierId, supplierName: seed[1].supplierName,
-    items: seed[1].items.slice(0, 1).map((it) => ({
-      productId: it.productId, productName: it.productName, spec: it.spec,
-      qty: Math.min(2, it.quantity), price: it.price, amount: Math.min(2, it.quantity) * it.price,
-    })),
-    amount: seed[1].items.slice(0, 1).reduce((s, it) => s + Math.min(2, it.quantity) * it.price, 0),
-    reason: '入库后发现受潮', scheme: 'refund',
-    consign: false, status: 'pending', createTime: '2026-12-01 15:10',
-  }] : [];
+  /** 种子采购退货：基于真实种子采购单派生，覆盖待确认 / 已确认 / 待出库 / 退货中 / 待供货方 / 已完成 / 已取消 */
+  const seedReturns: PurchaseReturnDoc[] = (() => {
+    const list: PurchaseReturnDoc[] = [];
+    const docOf = (id: string) => seed.find((d) => d.id === id);
+    const mk = (
+      id: string, code: string, docId: string, productId: string, qty: number,
+      status: PurchaseReturnDoc['status'], scheme: PurchaseReturnDoc['scheme'], consign: boolean,
+      reason: string, createTime: string, source: PurchaseReturnSource = 'manual',
+    ) => {
+      const doc = docOf(docId);
+      const it = doc?.items.find((x) => x.productId === productId);
+      if (!doc || !it) return;
+      const q = Math.min(qty, it.quantity);
+      list.push({
+        id, code, source,
+        docId: doc.id, docCode: doc.code, supplierId: doc.supplierId, supplierName: doc.supplierName,
+        items: [{ productId: it.productId, productName: it.productName, spec: it.spec, qty: q, price: it.price, amount: q * it.price }],
+        amount: q * it.price, reason, scheme, consign, status, createTime,
+      });
+    };
+    mk('pr_seed_1', 'CGTH-2612120001', 'po_seed_stock_1', '2', 5, 'pending', 'refund', false, '入库后发现受潮', '2026-12-12 15:10');
+    mk('pr_seed_2', 'CGTH-2612120002', 'po_seed_settled_1', '18', 3, 'confirmed', 'replace', false, '包装破损，申请换货', '2026-12-12 16:30');
+    mk('pr_seed_3', 'CGTH-2612130001', 'po_seed_settled_1', '18', 2, 'pending_outbound', 'refund', false, '日期喷码不清晰', '2026-12-13 10:00');
+    mk('pr_seed_4', 'CGTH-2612140001', 'po_seed_settled_1', '18', 2, 'returning', 'refund', false, '客户反馈口感异常', '2026-12-14 11:20');
+    mk('pr_seed_5', 'CGTH-2612140002', 'po_seed_stock_1', '15', 10, 'pending_supplier', 'refund', true, '寄售仓临期批次退回', '2026-12-14 14:00');
+    mk('pr_seed_6', 'CGTH-2612150001', 'po_seed_settled_1', '18', 4, 'done', 'refund', false, '到货数量短少，退回冲减应付', '2026-12-15 09:30');
+    mk('pr_seed_7', 'CGTH-2612150002', 'po_seed_stock_1', '2', 1, 'cancelled', 'refund', false, '误操作发起，已撤回', '2026-12-15 10:10');
+    return list;
+  })();
 
   return {
     docs: seed,
@@ -1271,7 +1378,7 @@ export const usePurchaseStore = create<PurchaseState>()(persist((set, get) => {
   /* 采购单需跨工作台标签页共享：管理后台新建后，合作商工作台新标签页可直接看到 */
   name: 'dacha-purchase-store',
   storage: createJSONStorage(() => localStorage),
-  version: 1,
+  version: 2,
   partialize: (s) => ({ docs: s.docs, applications: s.applications, returns: s.returns }),
 }));
 

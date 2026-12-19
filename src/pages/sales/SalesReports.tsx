@@ -8,6 +8,7 @@ import DetailDrawer, { DrawerSection, InfoGrid, InfoItem } from '../../component
 import { useReportStore, getReportMatchedOrders } from '../../stores/reportStore';
 import type { PartnerReport } from '../../types';
 import { PARTNER_REPORT_TYPE_LABELS, PARTNER_ORDER_KIND_LABELS } from '../../data/partner';
+import { productDisplayName } from '../../utils/productSpec';
 
 const STATUS_LABELS: Record<string, string> = { pending: '待审批', approved: '已通过', rejected: '已驳回' };
 const STATUS_STYLE: Record<string, { bg: string; color: string }> = {
@@ -57,7 +58,7 @@ export default function SalesReports() {
   /** 报备对象摘要（列表展示） */
   const targetText = (r: PartnerReport) => {
     if (r.type === 'order') return `${r.customerName ?? '—'} · ${r.expectOrderDate ?? '—'} 下单 · ${r.contactPhone ?? '—'}`;
-    if (r.type === 'product') return `${r.productNames?.join('、') ?? '—'} · ${regionOf(r)}`;
+    if (r.type === 'product') return `${r.productNames?.map((n) => productDisplayName(n)).join('、') ?? '—'} · ${regionOf(r)}`;
     return regionOf(r);
   };
 
@@ -194,14 +195,14 @@ export default function SalesReports() {
                       <InfoItem label="下单地区">{regionOf(selected)}</InfoItem>
                       <InfoItem label="下单\收件人">{selected.contactName ?? '—'}</InfoItem>
                       <InfoItem label="下单\收件电话" mono>{selected.contactPhone ?? '—'}</InfoItem>
-                      <InfoItem label="下单商品（多选）" span={3}>{selected.productNames?.length ? selected.productNames.join('、') : '—（未填）'}</InfoItem>
+                      <InfoItem label="下单商品（多选）" span={3}>{selected.productNames?.length ? selected.productNames.map((n) => productDisplayName(n)).join('、') : '—（未填）'}</InfoItem>
                       <InfoItem label="内部 SKU" mono>{selected.sku ?? '—（未填）'}</InfoItem>
                       <InfoItem label="内部下单编号" mono>{selected.internalOrderNo ?? '—（未填）'}</InfoItem>
                     </>
                   )}
                   {selected.type === 'product' && (
                     <>
-                      <InfoItem label="报备商品（多选）" emph span={3}>{selected.productNames?.join('、') ?? '—'}</InfoItem>
+                      <InfoItem label="报备商品（多选）" emph span={3}>{selected.productNames?.map((n) => productDisplayName(n)).join('、') ?? '—'}</InfoItem>
                       <InfoItem label="报备地区" span={3}>{regionOf(selected)}</InfoItem>
                     </>
                   )}
@@ -225,7 +226,7 @@ export default function SalesReports() {
                           <td className="mono" style={{ fontWeight: 'var(--font-medium)' }}>{mo.code}</td>
                           <td>{mo.customerName}（{mo.customerType}）</td>
                           <td>{mo.customerRegion}</td>
-                          <td>{mo.items.map(it => `${it.productName}×${it.quantity}`).join('、')}</td>
+                          <td>{mo.items.map(it => `${productDisplayName(it.productName)}×${it.quantity}`).join('、')}</td>
                           <td className="mono">¥{mo.totalAmount.toLocaleString()}</td>
                         </tr>
                       ))}

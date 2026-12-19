@@ -3,7 +3,7 @@ import ContentHeader from '../../components/layout/ContentHeader';
 import Card from '../../components/common/Card';
 import Button from '../../components/common/Button';
 import { teaProducts } from '../../data/teaProducts';
-import { specWithBox } from '../../utils/productSpec';
+import { productDisplayName, specWithBox } from '../../utils/productSpec';
 import { useSupplierStore } from '../../stores/supplierStore';
 import type { SupplierItem, SupplierType, TeaProduct } from '../../types';
 
@@ -17,7 +17,7 @@ function ProductThumb({ p }: { p: TeaProduct }) {
   const src = p.mainImages?.[0];
   if (!src || failed) {
     return (
-      <div style={{ width: 70, height: 70, borderRadius: 'var(--radius-sm)', background: 'var(--color-neutral-100)', display: 'flex', alignItems: 'center', justifyContent: 'center', flexShrink: 0 }} title={p.name}>
+      <div style={{ width: 70, height: 70, borderRadius: 'var(--radius-sm)', background: 'var(--color-neutral-100)', display: 'flex', alignItems: 'center', justifyContent: 'center', flexShrink: 0 }} title={productDisplayName(p.name, p.id)}>
         <svg viewBox="0 0 20 20" fill="none" style={{ width: 18, height: 18, color: 'var(--color-neutral-300)' }}>
           <path d="M10 3C6.8 6.5 5 9.2 5 11.4a5 5 0 0010 0C15 9.2 13.2 6.5 10 3z" stroke="currentColor" strokeWidth="1.3" />
         </svg>
@@ -317,7 +317,7 @@ function PurchaseQuoteConfigurator({ partners, selectedId, onSelect }: {
                       <td className="mono" style={{ color: 'var(--color-neutral-500)' }}>{(page - 1) * pageSize + idx + 1}</td>
                       <td><ProductThumb p={p} /></td>
                       <td>
-                        <div className="cell-emph" style={{ maxWidth: 200, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>{p.name}</div>
+                        <div className="cell-emph" style={{ maxWidth: 200, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>{productDisplayName(p.name, p.id)}</div>
                         <div style={{ fontSize: 'var(--text-xs)', color: 'var(--color-neutral-400)' }}>{specWithBox(p)}</div>
                       </td>
                       <td style={{ fontSize: 'var(--text-sm)' }}>{p.brand}</td>
@@ -411,7 +411,7 @@ function PurchaseQuoteConfigurator({ partners, selectedId, onSelect }: {
           <div className="category-dialog" onClick={(e) => e.stopPropagation()} style={{ width: 440, maxWidth: '94vw' }}>
             <h3 style={{ fontSize: 'var(--text-lg)', fontWeight: 'var(--font-semibold)', marginBottom: 4 }}>设置单品供货报价</h3>
             <div style={{ fontSize: 'var(--text-xs)', color: 'var(--color-text-tertiary)', marginBottom: 'var(--space-4)', lineHeight: 1.8 }}>
-              {partner.name} · {overrideDialog.product.name} · {overrideDialog.product.brand} · 市场价 {formatMoney(overrideDialog.product.marketPrice)}
+              {partner.name} · {productDisplayName(overrideDialog.product.name, overrideDialog.product.id)} · {overrideDialog.product.brand} · 市场价 {formatMoney(overrideDialog.product.marketPrice)}
               {setting.brandDiscounts[overrideDialog.product.brand] !== undefined ? ` · 品牌折扣 ${setting.brandDiscounts[overrideDialog.product.brand]}%` : ''}
               {isSupplied(overrideDialog.product.id) ? ' · 该商品该合作商已选择供货' : ' · 该商品该合作商未选择供货（设置报价后仍需合作商供货才有供货价）'}
             </div>

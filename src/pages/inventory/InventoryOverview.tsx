@@ -12,6 +12,7 @@ import Button from '../../components/common/Button';
 import { useInventoryStore } from '../../stores/inventoryStore';
 import { usePurchaseStore } from '../../stores/purchaseStore';
 import { useOrderFlowStore } from '../../stores/orderFlowStore';
+import { productDisplayName } from '../../utils/productSpec';
 
 const money = (n: number) => `¥${Math.round(n).toLocaleString()}`;
 
@@ -98,7 +99,7 @@ export default function InventoryOverview() {
           <Table
             headers={['商品', '平台可用', '安全库存', '建议补货量']}
             rows={warnings.map((r) => [
-              <span key="p" className="cell-emph">{r.productName}</span>,
+              <span key="p" className="cell-emph">{productDisplayName(r.productName, r.productId)}</span>,
               <span key="a" className="mono" style={{ color: '#C13A54' }}>{r.available}</span>,
               <span key="s" className="mono">{r.safety}</span>,
               <span key="g" className="mono" style={{ color: '#B26A00', fontWeight: 600 }}>{r.suggest}</span>,
@@ -114,7 +115,7 @@ export default function InventoryOverview() {
           <Table
             headers={['商品', '仓库', '批次', '生产日期', '剩余天数', '数量', '批次成本']}
             rows={expiring.slice(0, 20).map((b) => [
-              <span key="p" className="cell-emph">{b.productName}</span>,
+              <span key="p" className="cell-emph">{productDisplayName(b.productName, b.productId)}</span>,
               <span key="w" style={{ fontSize: 'var(--text-sm)' }}>{b.warehouseName}</span>,
               <span key="b" className="mono" style={{ fontSize: 'var(--text-xs)' }}>{b.batchNo}</span>,
               <span key="d" className="mono" style={{ fontSize: 'var(--text-sm)' }}>{b.productionDate ?? '—'}</span>,

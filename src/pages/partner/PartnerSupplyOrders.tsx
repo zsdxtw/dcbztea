@@ -12,6 +12,7 @@ import { usePurchaseStore } from '../../stores/purchaseStore';
 import HScrollBox from '../../components/common/HScrollBox';
 import { useInventoryStore } from '../../stores/inventoryStore';
 import { useSupplierStore } from '../../stores/supplierStore';
+import { productDisplayName } from '../../utils/productSpec';
 import { PURCHASE_CONFIRM_LABELS, PURCHASE_EXEC_LABELS, PURCHASE_DESTINATION_LABELS, PURCHASE_BUSINESS_TYPE_LABELS, purchaseBusinessTypeOf } from '../../types';
 import type {
   PurchaseConfirmStatus, PurchaseDoc, PurchaseExecStatus, PurchaseShipment, PurchaseShipmentDestination,
@@ -165,7 +166,7 @@ export default function PartnerSupplyOrders() {
                       <td className="mono" style={{ color: 'var(--pk-ink3)' }}>{idx + 1}</td>
                       <td className="cell-mono-emph">{r.code}</td>
                       <td className="mono" style={{ fontSize: 12 }}>{r.docCode}</td>
-                      <td style={{ fontSize: 13 }}>{r.items.map((x) => `${x.productName}×${x.qty}`).join('、')}</td>
+                      <td style={{ fontSize: 13 }}>{r.items.map((x) => `${productDisplayName(x.productName, x.productId)}×${x.qty}`).join('、')}</td>
                       <td className="mono">¥{r.amount.toLocaleString()}</td>
                       <td style={{ fontSize: 13 }}>{r.reason}</td>
                       <td><Pill tone={r.status === 'returning' ? 'blue' : 'amber'}>{r.status === 'returning' ? '退货在途' : '待确认收回'}</Pill></td>
@@ -219,7 +220,7 @@ export default function PartnerSupplyOrders() {
                         <td style={{ fontSize: 13 }}>
                           {[...new Set(d.items.map((it) => it.destination).filter(Boolean))].map((x) => PURCHASE_DESTINATION_LABELS[x as PurchaseShipmentDestination]).join(' / ') || '—'}
                         </td>
-                        <td style={{ fontSize: 13, maxWidth: 240 }}>{d.items.map((it) => `${it.productName}×${it.quantity}`).join('、')}</td>
+                        <td style={{ fontSize: 13, maxWidth: 240 }}>{d.items.map((it) => `${productDisplayName(it.productName, it.productId)}×${it.quantity}`).join('、')}</td>
                         <td className="mono">¥{d.amount.toLocaleString()}</td>
                         <td><Pill tone={CONFIRM_TONE[d.confirmStatus ?? 'pending']}>{PURCHASE_CONFIRM_LABELS[d.confirmStatus ?? 'pending']}</Pill></td>
                         <td><Pill tone={EXEC_TONE[d.execStatus ?? 'pending_ship']}>{PURCHASE_EXEC_LABELS[d.execStatus ?? 'pending_ship']}</Pill></td>
@@ -267,7 +268,7 @@ export default function PartnerSupplyOrders() {
                           <td className="cell-mono-emph">{o.code}</td>
                           <td className="mono" style={{ fontSize: 12 }}>{o.orderCode}</td>
                           <td style={{ fontSize: 13 }}>{o.warehouseName}</td>
-                          <td style={{ fontSize: 13 }}>{o.items.map((x) => `${x.productName}×${x.qty}`).join('、')}</td>
+                          <td style={{ fontSize: 13 }}>{o.items.map((x) => `${productDisplayName(x.productName, x.productId)}×${x.qty}`).join('、')}</td>
                           <td>
                             <div className="row-actions">
                               <Button size="sm" onClick={() => {
@@ -336,7 +337,7 @@ export default function PartnerSupplyOrders() {
               <tbody>
                 {shipping.items.map((it) => (
                   <tr key={it.productId}>
-                    <td style={{ fontWeight: 500 }}>{it.productName}</td>
+                    <td style={{ fontWeight: 500 }}>{productDisplayName(it.productName, it.productId)}</td>
                     <td className="mono">{it.quantity}</td>
                     <td className="mono">{it.shippedQty}</td>
                     <td><input className="filter-input mono" style={{ width: 90 }} type="number" min={0} value={qtys[it.productId] ?? ''} onChange={(e) => setQtys((m) => ({ ...m, [it.productId]: e.target.value }))} /></td>
@@ -360,7 +361,7 @@ export default function PartnerSupplyOrders() {
             <div style={{ fontSize: 13, color: 'var(--color-neutral-500)', marginBottom: 12 }}>寄存仓：{consignShipment.shipment.warehouseName}</div>
             {consignShipment.shipment.items.map((it) => (
               <div key={it.productId} style={{ display: 'flex', alignItems: 'center', gap: 12, marginBottom: 8 }}>
-                <span style={{ flex: 1, fontSize: 13 }}>{it.productName}</span>
+                <span style={{ flex: 1, fontSize: 13 }}>{productDisplayName(it.productName, it.productId)}</span>
                 <span style={{ fontSize: 12, color: 'var(--color-neutral-400)' }}>应寄存 {it.qty}</span>
                 <input className="filter-input mono" style={{ width: 100 }} type="number" value={consignQty[it.productId] ?? ''} onChange={(e) => setConsignQty((m) => ({ ...m, [it.productId]: e.target.value }))} />
               </div>

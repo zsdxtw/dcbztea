@@ -7,6 +7,7 @@ import { usePurchaseStore } from '../../stores/purchaseStore';
 import { useInventoryStore } from '../../stores/inventoryStore';
 import { useSettlementStore, statementOfOrder, receivedOf } from '../../stores/settlementStore';
 import { receiveStateOf } from '../../utils/salesOrderFamily';
+import { productDisplayName } from '../../utils/productSpec';
 import type {} from '../../types';
 
 const money = (n: number) => `¥${n.toLocaleString()}`;
@@ -127,7 +128,7 @@ export default function FinanceProfit() {
             <Table
               headers={[dim === 'customer' ? '客户' : dim === 'product' ? '商品' : '合作商/自营', '订单数', '销售收入', '商品成本', '毛利', '毛利率']}
               rows={(dimRows ?? []).map((r) => [
-                <span key="k" className="cell-emph">{r.key}</span>,
+                <span key="k" className="cell-emph">{dim === 'product' ? productDisplayName(r.key) : r.key}</span>,
                 <span key="o" className="mono">{r.orders}</span>,
                 <span key="rev" className="mono" style={{ fontWeight: 'var(--font-medium)' }}>{money(r.revenue)}</span>,
                 <span key="c" className="mono">{money(r.cost)}</span>,

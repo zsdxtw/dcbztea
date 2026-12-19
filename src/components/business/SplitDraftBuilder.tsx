@@ -1,5 +1,5 @@
 import { useMemo, useState } from 'react';
-import { specOfProduct } from '../../utils/productSpec';
+import { productDisplayName, specOfProduct } from '../../utils/productSpec';
 import Button from '../common/Button';
 import { usePriceStore } from '../../stores/priceStore';
 import type { ExternalOrderItem } from '../../types';
@@ -67,7 +67,7 @@ export default function SplitDraftBuilder({ items, drafts, onChange, selectedId,
       .filter((x) => x.q > 0);
     if (picked.length === 0) { setErr('请至少填写一种商品的拆出数量'); return; }
     const over = picked.find((x) => x.q > remainOf(x.it));
-    if (over) { setErr(`${over.it.productName} 拆出数量超出剩余数量（${remainOf(over.it)}）`); return; }
+    if (over) { setErr(`${productDisplayName(over.it.productName, over.it.productId)} 拆出数量超出剩余数量（${remainOf(over.it)}）`); return; }
     const draft: DraftFulfillment = {
       id: `draft_${Date.now()}_${drafts.length}`,
       items: picked.map((x) => ({ ...x.it, quantity: x.q })),
@@ -130,7 +130,7 @@ export default function SplitDraftBuilder({ items, drafts, onChange, selectedId,
                     ? <img src={img} alt={it.productName} style={{ width: 40, height: 40, objectFit: 'cover', borderRadius: 'var(--radius-sm)', border: '1px solid var(--color-neutral-100)' }} />
                     : <span style={{ display: 'inline-flex', width: 40, height: 40, borderRadius: 'var(--radius-sm)', background: 'var(--color-neutral-100)', alignItems: 'center', justifyContent: 'center', fontSize: 10, color: 'var(--color-neutral-400)' }}>无图</span>}
                 </td>
-                <td style={{ fontWeight: 'var(--font-medium)' }}>{it.productName}</td>
+                <td style={{ fontWeight: 'var(--font-medium)' }}>{productDisplayName(it.productName, it.productId)}</td>
                 <td>{p?.brand ?? '—'}</td>
                 <td style={{ fontSize: 'var(--text-sm)', color: 'var(--color-neutral-500)' }}>{specOfProduct(it.productId, it.spec)}</td>
                 <td className="mono">{it.quantity}</td>
@@ -237,7 +237,7 @@ export default function SplitDraftBuilder({ items, drafts, onChange, selectedId,
                     <td>{img
                       ? <img src={img} alt={it.productName} style={{ width: 32, height: 32, objectFit: 'cover', borderRadius: 'var(--radius-sm)' }} />
                       : <span style={{ display: 'inline-flex', width: 32, height: 32, borderRadius: 'var(--radius-sm)', background: 'var(--color-neutral-100)' }} />}</td>
-                    <td style={{ fontWeight: 'var(--font-medium)' }}>{it.productName}</td>
+                    <td style={{ fontWeight: 'var(--font-medium)' }}>{productDisplayName(it.productName, it.productId)}</td>
                     <td className="mono">{it.quantity}</td>
                   </tr>
                 );
@@ -249,7 +249,7 @@ export default function SplitDraftBuilder({ items, drafts, onChange, selectedId,
 
       {!remainderTab && remainingItems.length > 0 && drafts.length > 0 && (
         <div style={{ marginTop: 'var(--space-2)', fontSize: 'var(--text-xs)', color: 'var(--color-neutral-400)' }}>
-          剩余 {remainingItems.reduce((s, it) => s + it.quantity, 0)} 份（{remainingItems.map((it) => `${it.productName}×${it.quantity}`).join('、')}）将合并为最后一张履约单
+          剩余 {remainingItems.reduce((s, it) => s + it.quantity, 0)} 份（{remainingItems.map((it) => `${productDisplayName(it.productName, it.productId)}×${it.quantity}`).join('、')}）将合并为最后一张履约单
         </div>
       )}
     </div>

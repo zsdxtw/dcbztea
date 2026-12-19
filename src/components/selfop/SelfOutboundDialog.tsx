@@ -5,7 +5,7 @@
  */
 import { useMemo, useState } from 'react';
 import Button from '../common/Button';
-import { specOfProduct } from '../../utils/productSpec';
+import { specOfProduct, productDisplayName } from '../../utils/productSpec';
 import { useInventoryStore } from '../../stores/inventoryStore';
 import { useOrderFlowStore } from '../../stores/orderFlowStore';
 import type { SelfLedger } from '../../utils/selfLedger';
@@ -62,9 +62,9 @@ export default function SelfOutboundDialog({
       .filter((x) => x.value > 0);
     if (lines.length === 0) { setNotice('请填写本次发货数量（留空表示该商品暂不发货）'); return; }
     for (const { line, value } of lines) {
-      if (value > line.allocatable) { setNotice(`「${line.productName}」超出可安排数量（${line.allocatable}）`); return; }
+      if (value > line.allocatable) { setNotice(`「${productDisplayName(line.productName, line.productId)}」超出可安排数量（${line.allocatable}）`); return; }
       const avail = inv.availableOf(line.productId, wh.id);
-      if (value > avail) { setNotice(`「${line.productName}」在 ${wh.name} 可用库存不足（${avail}）`); return; }
+      if (value > avail) { setNotice(`「${productDisplayName(line.productName, line.productId)}」在 ${wh.name} 可用库存不足（${avail}）`); return; }
     }
     const r = inv.createSalesOutbound({
       orderId: order.id,
@@ -79,7 +79,7 @@ export default function SelfOutboundDialog({
     useOrderFlowStore.getState().noteSelfAction(
       order.id,
       '提交出库发货',
-      `${r.doc?.code ?? ''} · ${wh.name} · ${lines.map(({ line, value }) => `${line.productName}×${value}`).join('、')} → 待仓库出库（仓储 → 销售出库）`,
+      `${r.doc?.code ?? ''} · ${wh.name} · ${lines.map(({ line, value }) => `${productDisplayName(line.productName, line.productId)}×${value}`).join('、')} → 待仓库出库（仓储 → 销售出库）`,
     );
     onDone(`已生成出库单 ${r.doc?.code ?? ''}，请到「仓储 → 出入库作业 → 销售出库」拣货出库并填物流单号`);
   };
@@ -120,7 +120,7 @@ export default function SelfOutboundDialog({
               const avail = inv.availableOf(l.productId, warehouseId);
               return (
                 <tr key={l.productId}>
-                  <td style={{ fontWeight: 'var(--font-medium)' }}>{l.productName}</td>
+                  <td style={{ fontWeight: 'var(--font-medium)' }}>{productDisplayName(l.productName, l.productId)}</td>
                   <td style={{ fontSize: 'var(--text-sm)' }}>{specOfProduct(l.productId, order.items.find((x) => x.productId === l.productId)?.spec)}</td>
                   <td className="mono">{l.ordered}</td>
                   <td className="mono" style={{ color: l.shipped > 0 ? '#01795D' : 'var(--color-neutral-400)' }}>{l.shipped}</td>

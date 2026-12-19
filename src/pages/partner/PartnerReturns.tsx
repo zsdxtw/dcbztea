@@ -7,7 +7,7 @@
  * embedded=true 时作为弹窗嵌入订单管理页（省去页头）。
  */
 import { useState, useMemo, useEffect } from 'react';
-import { specOfProduct } from '../../utils/productSpec';
+import { specOfProduct, productDisplayName } from '../../utils/productSpec';
 import Button from '../../components/common/Button';
 import DetailDrawer, { DrawerSection, InfoGrid, InfoItem } from '../../components/common/DetailDrawer';
 import Pagination from '../../components/common/Pagination';
@@ -260,7 +260,7 @@ export default function PartnerReturns({ embedded = false, variant = 'partner' }
                     </span>
                   </td>
                   <td style={{ fontSize: 13 }}>
-                    {r.items.map((i) => `${i.productName}×${i.quantity}${i.orderQty && i.quantity < i.orderQty ? `/${i.orderQty}` : ''}`).join('、')}
+                    {r.items.map((i) => `${productDisplayName(i.productName, i.productId)}×${i.quantity}${i.orderQty && i.quantity < i.orderQty ? `/${i.orderQty}` : ''}`).join('、')}
                   </td>
                   <td className="mono" style={{ fontWeight: 'var(--font-semibold)', color: 'var(--pk-accent)' }}>{money(r.refundAmount)}</td>
                   <td>{solutionPill(r)}</td>
@@ -320,7 +320,7 @@ export default function PartnerReturns({ embedded = false, variant = 'partner' }
                 <tbody>
                   {selected.items.map((it, i) => (
                     <tr key={i}>
-                      <td style={{ fontWeight: 'var(--font-medium)' }}>{it.productName}</td>
+                      <td style={{ fontWeight: 'var(--font-medium)' }}>{productDisplayName(it.productName, it.productId)}</td>
                       <td>{specOfProduct(it.productId, it.spec)}</td>
                       <td className="mono">{money(it.price)}</td>
                       <td className="mono">{it.orderQty ?? '—'}</td>
@@ -359,7 +359,7 @@ export default function PartnerReturns({ embedded = false, variant = 'partner' }
               {action.ret.customerName}
               {action.ret.customerContact && <> · {action.ret.customerContact.name} <span className="mono">{action.ret.customerContact.phone}</span></>}
               <br />
-              {action.ret.items.map((i) => `${i.productName}×${i.quantity}`).join('、')} · 处理方案：
+              {action.ret.items.map((i) => `${productDisplayName(i.productName, i.productId)}×${i.quantity}`).join('、')} · 处理方案：
               <strong>{action.ret.solution === 'refund' ? `退款 ${money(action.ret.refundAmount)}` : '换货（重新补发）'}</strong>
               <br />
               退货原因：{action.ret.reason}

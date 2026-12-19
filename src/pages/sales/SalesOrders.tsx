@@ -1,5 +1,5 @@
 import { useState, useEffect, useMemo } from 'react';
-import { specOfProduct } from '../../utils/productSpec';
+import { productDisplayName, specOfProduct } from '../../utils/productSpec';
 import { useCustomerStore } from '../../stores/customerStore';
 import HScrollBox from '../../components/common/HScrollBox';
 import DetailDrawer, { DrawerSection } from '../../components/common/DetailDrawer';
@@ -645,7 +645,7 @@ export default function SalesOrders() {
                         <tbody>
                           {orderEdit.items.map((it, i) => (
                             <tr key={i}>
-                              <td style={{ fontWeight: 'var(--font-medium)' }}>{it.productName}</td>
+                              <td style={{ fontWeight: 'var(--font-medium)' }}>{productDisplayName(it.productName, it.productId)}</td>
                               <td>{specOfProduct(it.productId, it.spec)}</td>
                               <td><input className="filter-input mono" type="number" min={1} style={{ width: 72 }} value={it.quantity} onChange={(e) => setOrderEdit((f) => (f ? { ...f, items: f.items.map((x, j) => (j === i ? { ...x, quantity: Number(e.target.value) || 0 } : x)) } : f))} /></td>
                               <td><input className="filter-input mono" type="number" min={0} style={{ width: 92 }} value={it.price} onChange={(e) => setOrderEdit((f) => (f ? { ...f, items: f.items.map((x, j) => (j === i ? { ...x, price: Number(e.target.value) || 0 } : x)) } : f))} /></td>

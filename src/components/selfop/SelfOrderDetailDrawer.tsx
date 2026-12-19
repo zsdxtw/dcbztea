@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useState } from 'react';
-import { specOfProduct } from '../../utils/productSpec';
+import { specOfProduct, productDisplayName } from '../../utils/productSpec';
 import Button from '../common/Button';
 import DetailDrawer, { DrawerSection, InfoGrid, InfoItem } from '../common/DetailDrawer';
 import { useOrderFlowStore } from '../../stores/orderFlowStore';
@@ -88,7 +88,7 @@ export default function SelfOrderDetailDrawer({ orderId, onClose }: { orderId: s
     <div key={pkg.id} style={{ display: 'flex', alignItems: 'center', gap: 'var(--space-3)', padding: 'var(--space-2) var(--space-3)', border: '1px solid var(--color-neutral-100)', borderRadius: 'var(--radius-md)', flexWrap: 'wrap' }}>
       <span className="mono" style={{ fontWeight: 500, minWidth: 130 }}>{pkg.packageNo}</span>
       <span style={{ fontSize: 'var(--text-sm)', minWidth: 80 }}>{pkg.warehouseName}</span>
-      <span style={{ fontSize: 'var(--text-sm)', flex: 1 }}>{pkg.items.map((i) => `${i.productName}×${i.qty}`).join('、')}</span>
+      <span style={{ fontSize: 'var(--text-sm)', flex: 1 }}>{pkg.items.map((i) => `${productDisplayName(i.productName, i.productId)}×${i.qty}`).join('、')}</span>
       <span style={{ fontSize: 'var(--text-sm)', color: 'var(--color-neutral-500)' }}>{pkg.logisticsCompany} <span className="mono">{pkg.trackingNo}</span></span>
       {pkg.status === 'delivered' ? pill('#E0F2F1', '#00695C', '已妥投') : pill('#E1F5FE', '#0277BD', '运输中')}
       {pkg.status !== 'delivered' && <Button size="sm" variant="ghost" onClick={() => store.getState().deliverSelfShipment(current.id, pkg.id)}>模拟妥投</Button>}
@@ -172,7 +172,7 @@ export default function SelfOrderDetailDrawer({ orderId, onClose }: { orderId: s
                     <td className="mono">{a.code}</td>
                     <td style={{ fontSize: 'var(--text-sm)' }}>{a.kind === 'sales' ? '以销定采' : '采购备货'}</td>
                     <td style={{ fontSize: 'var(--text-sm)' }}>{(a.allowDirect ?? true) ? '允许' : '仅入库'}</td>
-                    <td style={{ fontSize: 'var(--text-sm)' }}>{a.items.map((x) => `${x.productName}×${x.qty}`).join('、')}</td>
+                    <td style={{ fontSize: 'var(--text-sm)' }}>{a.items.map((x) => `${productDisplayName(x.productName, x.productId)}×${x.qty}`).join('、')}</td>
                     <td className="mono" style={{ fontSize: 'var(--text-sm)' }}>{a.expectedDate ?? '—'}</td>
                     <td style={{ fontSize: 'var(--text-sm)' }}>{a.status === 'pending' ? '待下单' : a.status === 'ordered' ? '已转采购单' : '已取消'}</td>
                     <td className="mono" style={{ fontSize: 'var(--text-xs)' }}>{a.docCode ?? '—'}</td>
@@ -190,7 +190,7 @@ export default function SelfOrderDetailDrawer({ orderId, onClose }: { orderId: s
                     <td className="mono">{d.code}</td>
                     <td style={{ fontSize: 'var(--text-sm)' }}>{PURCHASE_BUSINESS_TYPE_LABELS[purchaseBusinessTypeOf(d)]}</td>
                     <td style={{ fontSize: 'var(--text-sm)' }}>{d.supplierName}</td>
-                    <td style={{ fontSize: 'var(--text-sm)' }}>{d.items.map((x) => `${x.productName}×${x.quantity}`).join('、')}</td>
+                    <td style={{ fontSize: 'var(--text-sm)' }}>{d.items.map((x) => `${productDisplayName(x.productName, x.productId)}×${x.quantity}`).join('、')}</td>
                     <td style={{ fontSize: 'var(--text-sm)' }}>{PURCHASE_CONFIRM_LABELS[d.confirmStatus ?? 'pending']}</td>
                     <td style={{ fontSize: 'var(--text-sm)' }}>{PURCHASE_EXEC_LABELS[d.execStatus ?? 'pending_ship']}</td>
                     <td className="mono">{(d.shipments ?? []).length}</td>
@@ -247,7 +247,7 @@ export default function SelfOrderDetailDrawer({ orderId, onClose }: { orderId: s
             <tbody>
               {ledger.lines.map((l) => (
                 <tr key={l.productId}>
-                  <td>{l.productName}</td>
+                  <td>{productDisplayName(l.productName, l.productId)}</td>
                   <td className="mono">{l.allocatable}</td>
                   <td><input className="filter-input mono" type="number" min={0} max={l.allocatable} placeholder="0" value={splitQty[l.productName] ?? ''} style={{ width: 90 }} onChange={(e) => setSplitQty((f) => ({ ...f, [l.productName]: e.target.value }))} /></td>
                 </tr>

@@ -200,8 +200,11 @@ export default function ReportMatchDialog({ open, order, items, onClose, onConfi
         onClick={(e) => e.stopPropagation()}
         style={{ width: 900, maxWidth: '94vw', height: '80vh', maxHeight: 'calc(100vh - 48px)' }}
       >
-        <div style={{ fontSize: 'var(--text-lg)', fontWeight: 'var(--font-semibold)', marginBottom: 'var(--space-2)', flexShrink: 0 }}>
+        <div style={{ fontSize: 'var(--text-lg)', fontWeight: 'var(--font-semibold)', marginBottom: 'var(--space-1)', flexShrink: 0 }}>
           匹配报备 · {order.code}
+        </div>
+        <div style={{ fontSize: 'var(--text-sm)', color: 'var(--color-neutral-600)', marginBottom: 'var(--space-2)', flexShrink: 0 }}>
+          销售路径：<strong>{order.salesPath === 'via_platform' ? `经平台销售（${order.platformCustomerName ?? '—'}）` : '直接销售'}</strong>
         </div>
         <div style={{ fontSize: 'var(--text-sm)', color: 'var(--color-neutral-500)', marginBottom: 'var(--space-3)', lineHeight: 1.7, flexShrink: 0 }}>
           {order.customerName} · {order.customerRegion} · {money(order.totalAmount)} · 共 {items.length} 种商品。

@@ -1472,7 +1472,13 @@ export interface PartnerOrder {
   customerType: string;
   /** 收件地区（省+市，如"江苏南京"） */
   customerRegion?: string;
-  items: { productName: string; spec: string; quantity: number; price: number }[];
+  items: {
+    productId?: string; productName: string; spec: string; quantity: number; price: number;
+    /** 结算价：淡茶向该合作商采购的价格 */
+    settlementPrice?: number;
+    /** 比单报价：参加比单时的单价（仅比单订单） */
+    quotePrice?: number;
+  }[];
   /** 订单总金额 */
   totalAmount: number;
   /** 配送方式：直送 / 入库 */
@@ -1501,7 +1507,7 @@ export interface PartnerOrder {
   compareSigned?: boolean;
   /** 比单报名截止时间戳（毫秒，仅进行中比单） */
   compareDeadline?: number;
-  /** 比单底价说明 */
+  /** 比单报价规则说明（含最低报价与最高报价） */
   compareFloorNote?: string;
   /** 比单当前报名家数 */
   compareQuoteCount?: number;
@@ -1839,6 +1845,8 @@ export interface CompareQuote {
   items?: string[];
   /** 分商品报名单价：商品 ID → 报名单价（元，数量按订单数量固定） */
   unitPrices?: Record<string, number>;
+  /** 合作商已取消报名（保留记录供比单管理展示，不参与评分定标且不可再次报名） */
+  cancelled?: boolean;
 }
 
 /** 比单评分明细（报价分 + 积分分，10 分制；按商品分别计分，展示值为所报商品金额加权） */
@@ -1858,9 +1866,10 @@ export interface CompareScoreBreakdown {
 }
 
 /**
- * 比单底价规则（按商品单价设定）：
- * - discount：各商品底价单价 = 该商品售价 × value%（统一折扣，须 < 100）；
- * - unitPrice：逐商品设定最低单价（商品 ID → 元，须大于 0 且低于该商品售价）。
+ * 比单最低报价规则（按商品单价设定）：
+ * - discount：各商品最低报价单价 = 该商品售价 × value%（统一折扣，须 < 100），界面同步展示具体最低价；
+ * - unitPrice：逐商品设定最低单价（商品 ID → 元，须大于 0 且不高于该商品最高报价），界面同步展示对应折扣。
+ * 最低报价不得高于最高报价 =（1 − 平台扣点 − 淡茶扣点）× 售价（直接销售平台扣点按 0 计）。
  */
 export interface CompareFloorRule {
   type: 'discount' | 'unitPrice';
@@ -1871,15 +1880,17 @@ export interface CompareFloorRule {
 }
 
 /**
- * 比单会话（公开报名制：全部合作商可在期限内报名，报价带出系统报价可调但不低于底价，
+ * 比单会话（公开报名制：全部合作商可在期限内报名，报价须在最低报价 ~ 最高报价之间，
  * 截止后按「报价 + 积分」评分排名定标，也支持管理台直接选定合作商）
  */
 export interface CompareSession {
   deadline: number;
-  /** 底价规则（发起时设定） */
+  /** 最低报价规则（发起时设定） */
   floorRule: CompareFloorRule;
-  /** 底价说明（弹窗/列表展示） */
+  /** 报价规则说明（弹窗/列表展示） */
   floorNote: string;
+  /** 最高报价单价快照：商品 ID → 最高报价单价（元）=（1 − 平台扣点 − 淡茶扣点）× 售价 */
+  maxQuotes?: Record<string, number>;
   /** 评分权重快照（发起比单时设定并固化）：报价 / 积分，百分比，合计 100 */
   weights: { quote: number; score: number };
   quotes: CompareQuote[];

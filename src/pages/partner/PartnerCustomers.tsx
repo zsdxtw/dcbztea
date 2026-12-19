@@ -3,8 +3,8 @@ import Pagination from '../../components/common/Pagination';
 import HScrollBox from '../../components/common/HScrollBox';
 import { PageHead, Pill } from './PartnerUI';
 import { getPartnerAuth } from './PartnerLayout';
-import { CUSTOMER_TYPE_LABELS } from '../../data/customers';
 import { getInitials } from '../../utils/pinyinInitials';
+import { productDisplayName } from '../../utils/productSpec';
 import { useCustomerStore, dachaRateSettingOfCustomer } from '../../stores/customerStore';
 import { usePriceStore, effectiveCustomerQuote } from '../../stores/priceStore';
 import { useSupplierStore } from '../../stores/supplierStore';
@@ -19,7 +19,7 @@ function ProductThumb({ p }: { p: TeaProduct }) {
   const src = p.mainImages?.[0];
   if (!src || failed) {
     return (
-      <div style={{ width: 70, height: 70, borderRadius: 'var(--radius-sm)', background: 'var(--color-neutral-100)', display: 'flex', alignItems: 'center', justifyContent: 'center', flexShrink: 0 }} title={p.name}>
+      <div style={{ width: 70, height: 70, borderRadius: 'var(--radius-sm)', background: 'var(--color-neutral-100)', display: 'flex', alignItems: 'center', justifyContent: 'center', flexShrink: 0 }} title={productDisplayName(p.name, p.id)}>
         <svg viewBox="0 0 20 20" fill="none" style={{ width: 18, height: 18, color: 'var(--color-neutral-300)' }}>
           <path d="M10 3C6.8 6.5 5 9.2 5 11.4a5 5 0 0010 0C15 9.2 13.2 6.5 10 3z" stroke="currentColor" strokeWidth="1.3" />
         </svg>
@@ -28,7 +28,7 @@ function ProductThumb({ p }: { p: TeaProduct }) {
   }
   return (
     <img
-      src={src} alt={p.name}
+      src={src} alt={productDisplayName(p.name, p.id)}
       onError={() => setFailed(true)}
       style={{ width: 70, height: 70, objectFit: 'cover', borderRadius: 'var(--radius-sm)', border: '1px solid var(--color-neutral-100)', display: 'block', flexShrink: 0 }}
     />
@@ -294,7 +294,7 @@ export default function PartnerCustomers() {
             <div className="pk-panel-title">
               {selected.shortName || selected.name}
               <span style={{ fontSize: 12, fontWeight: 500, color: 'var(--pk-ink3)' }}>
-                {CUSTOMER_TYPE_LABELS[selected.type]} · {selected.level} · 可报商品 {orderableProducts.length} 款 · 报价由平台「报品报（调）价」设置
+                {selected.level} · 可报商品 {orderableProducts.length} 款 · 报价由平台「报品报（调）价」设置
               </span>
             </div>
             <input className="filter-input" placeholder="搜索商品名称..." style={{ width: 180, height: 32, fontSize: 13 }} value={brand} onChange={(e) => setBrand(e.target.value)} />
@@ -400,7 +400,7 @@ export default function PartnerCustomers() {
                               </div>
                             )}
                           </td>
-                          <td className="cell-emph">{p.name}</td>
+                          <td className="cell-emph">{productDisplayName(p.name, p.id)}</td>
                           <td>{p.brand}</td>
                           <td className="cell-muted">{p.category}</td>
                           <td className="mono">{money(p.marketPrice)}</td>

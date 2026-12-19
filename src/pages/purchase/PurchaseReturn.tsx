@@ -9,6 +9,7 @@ import Card from '../../components/common/Card';
 import Table from '../../components/common/Table';
 import Button from '../../components/common/Button';
 import { usePurchaseStore } from '../../stores/purchaseStore';
+import { productDisplayName } from '../../utils/productSpec';
 
 const money = (n: number) => `¥${Math.round(n).toLocaleString()}`;
 const SOURCE_LABELS: Record<string, string> = { receive_reject: '收货拒收', manual: '入库后质量问题', sales_return: '销售退货联动' };
@@ -72,7 +73,7 @@ export default function PurchaseReturn() {
                 <span key="s" style={{ fontSize: 'var(--text-sm)' }}>{SOURCE_LABELS[r.source]}</span>,
                 <span key="po" className="mono" style={{ fontSize: 'var(--text-sm)' }}>{r.docCode ?? '—'}</span>,
                 <span key="sp" className="cell-emph">{r.supplierName}</span>,
-                <span key="i" style={{ fontSize: 'var(--text-sm)' }}>{r.items.map((it) => `${it.productName}×${it.qty}`).join('、')}</span>,
+                <span key="i" style={{ fontSize: 'var(--text-sm)' }}>{r.items.map((it) => `${productDisplayName(it.productName, it.productId)}×${it.qty}`).join('、')}</span>,
                 <span key="a" className="mono">{money(r.amount)}</span>,
                 <span key="sc" style={{ fontSize: 'var(--text-sm)' }}>{r.scheme === 'refund' ? '退款' : '换货'}{r.consign ? ' · 寄售' : ''}</span>,
                 <span key="st" style={{ padding: '2px 8px', borderRadius: 'var(--radius-full)', fontSize: 'var(--text-xs)', background: meta.bg, color: meta.color, whiteSpace: 'nowrap' }}>{meta.label}</span>,
@@ -109,7 +110,7 @@ export default function PurchaseReturn() {
                 <tbody>
                   {doc.items.map((it) => (
                     <tr key={it.productId}>
-                      <td style={{ fontWeight: 500 }}>{it.productName}</td>
+                      <td style={{ fontWeight: 500 }}>{productDisplayName(it.productName, it.productId)}</td>
                       <td className="mono">{Math.max(0, (it.qualifiedQty ?? it.shippedQty) - (it.returnedQty ?? 0))}</td>
                       <td><input className="filter-input mono" style={{ width: 100 }} type="number" min={0} value={qtys[it.productId] ?? '0'} onChange={(e) => setQtys((m) => ({ ...m, [it.productId]: e.target.value }))} /></td>
                     </tr>

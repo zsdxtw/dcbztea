@@ -15,7 +15,7 @@ export default function CompareRuleDialog({ onClose }: { onClose: () => void }) 
   return (
     <div className="category-dialog-overlay" onClick={onClose}>
       <div className="category-dialog" onClick={(e) => e.stopPropagation()} style={{ width: 720, maxWidth: '94vw', maxHeight: '86vh', overflowY: 'auto' }}>
-        <div style={{ fontSize: 'var(--text-lg)', fontWeight: 'var(--font-semibold)', marginBottom: 6 }}>比单规则</div>
+        <div style={{ fontSize: 'var(--text-lg)', fontWeight: 'var(--font-semibold)', marginBottom: 6 }}>比单设置</div>
         <div style={{ padding: '10px 14px', background: 'var(--color-module-current-lightest)', borderRadius: 'var(--radius-md)', fontSize: 'var(--text-sm)', lineHeight: 1.9, color: 'var(--color-neutral-600)', whiteSpace: 'pre-line' }}>
           {lines.join('\n')}
         </div>

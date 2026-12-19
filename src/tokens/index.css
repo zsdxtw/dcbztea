@@ -935,6 +935,7 @@ div:hover > .img-hover-label { opacity: 1 !important; }
 .detail-info-item { min-width: 0; }
 .detail-info-item.span-2 { grid-column: span 2; }
 .detail-info-item.span-3 { grid-column: span 3; }
+.detail-info-item.span-4 { grid-column: span 4; }
 .detail-info-item .drawer-label { margin-bottom: var(--space-1); }
 .detail-info-value { font-size: var(--text-sm); color: var(--color-neutral-800); line-height: var(--leading-base); word-break: break-all; }
 .detail-info-value.emph { font-weight: var(--font-medium); }

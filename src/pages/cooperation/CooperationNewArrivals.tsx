@@ -7,6 +7,14 @@ import StatusTag from '../../components/common/StatusTag';
 import { useSupplierStore } from '../../stores/supplierStore';
 import { brandItems } from '../../data/brands';
 import type { NewArrivalReminder, NewArrivalStatus } from '../../types';
+import { productDisplayName } from '../../utils/productSpec';
+
+/** 新品提醒商品展示名：统一显示为 [品牌名]商品名称 */
+const reminderDisplayName = (r: NewArrivalReminder) => {
+  const name = productDisplayName(r.productName);
+  if (name !== r.productName) return name;
+  return /^\[[^\]]+\]/.test(r.productName) ? name : `[${r.brand}]${r.productName}`;
+};
 
 /** 状态 → StatusTag 映射 */
 const statusTag = (status: NewArrivalStatus) => {
@@ -63,8 +71,8 @@ export default function CooperationNewArrivals() {
     if (!dialog) return;
     handleArrivalReminder(dialog.reminder.id, dialog.action, dialog.note.trim());
     setToast(dialog.action === 'listed'
-      ? `已标记「${dialog.reminder.productName}」为已上架`
-      : `已忽略「${dialog.reminder.productName}」的提醒`);
+      ? `已标记「${reminderDisplayName(dialog.reminder)}」为已上架`
+      : `已忽略「${reminderDisplayName(dialog.reminder)}」的提醒`);
     setDialog(null);
     window.setTimeout(() => setToast(''), 2600);
   };
@@ -128,7 +136,7 @@ export default function CooperationNewArrivals() {
             rows={filtered.map(r => [
               <span className="cell-mono-emph">{r.code}</span>,
               <span className="cell-emph">{r.brand}</span>,
-              <span className="cell-emph" title={r.productName}>{r.productName}</span>,
+              <span className="cell-emph" title={reminderDisplayName(r)}>{reminderDisplayName(r)}</span>,
               <a
                 href={r.productUrl}
                 target="_blank"
@@ -173,7 +181,7 @@ export default function CooperationNewArrivals() {
                 {dialog.action === 'listed' ? '标记为已上架' : '忽略该提醒'}
               </h3>
               <div style={{ fontSize: 'var(--text-xs)', color: 'var(--color-text-tertiary)', marginBottom: 'var(--space-4)' }}>
-                {dialog.reminder.code} · {dialog.reminder.brand} · {dialog.reminder.productName} · 提报方：{dialog.reminder.supplierName}
+                {dialog.reminder.code} · {dialog.reminder.brand} · {reminderDisplayName(dialog.reminder)} · 提报方：{dialog.reminder.supplierName}
               </div>
               <label className="drawer-label" style={{ display: 'block', marginBottom: 6 }}>处理备注</label>
               <textarea

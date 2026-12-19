@@ -297,6 +297,9 @@
 .partner-shell .btn { border-radius: 9px; }
 .partner-shell .btn-primary { background: var(--pk-accent); box-shadow: none; }
 .partner-shell .btn-primary:hover { background: var(--pk-accent-dark); box-shadow: none; }
+/* 辅色调实心按钮（接单 / 报名）：形状同主按钮，色调取管理后台仓储主色（合作商工作台辅色调） */
+.partner-shell .btn-primary.btn-secondary-fill { background: var(--color-module-inventory-base); box-shadow: none; }
+.partner-shell .btn-primary.btn-secondary-fill:hover { background: var(--color-module-inventory-dark); box-shadow: none; }
 .partner-shell .btn-ghost:hover { background: #F0F2F0; }
 
 /* ── 抽屉 / 弹窗覆盖 ────────────────────────────────────── */

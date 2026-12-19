@@ -6,6 +6,7 @@ import Card from '../../components/common/Card';
 import PieChart from '../../components/charts/PieChart';
 import Table from '../../components/common/Table';
 import { useInventoryStore } from '../../stores/inventoryStore';
+import { productDisplayName } from '../../utils/productSpec';
 
 const COLORS = ['#01795D', '#0F64B5', '#CB405D', '#eb5c20', '#9D73BD', '#5F4027', '#7BA6D1'];
 
@@ -19,7 +20,7 @@ export default function StatisticsInventory() {
   }).filter((x) => x.value > 0 || x.amount > 0);
   const productMap = new Map<string, { name: string; qty: number; value: number }>();
   for (const b of batches) {
-    const cur = productMap.get(b.productId) ?? { name: b.productName, qty: 0, value: 0 };
+    const cur = productMap.get(b.productId) ?? { name: productDisplayName(b.productName, b.productId), qty: 0, value: 0 };
     cur.qty += Math.max(0, b.qty - b.reserved - b.unavailable);
     cur.value += b.qty * b.cost;
     productMap.set(b.productId, cur);

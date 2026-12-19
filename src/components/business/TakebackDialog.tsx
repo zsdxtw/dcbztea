@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useState } from 'react';
-import { specOfProduct } from '../../utils/productSpec';
+import { productDisplayName, specOfProduct } from '../../utils/productSpec';
 import Button from '../common/Button';
 import { useOrderFlowStore } from '../../stores/orderFlowStore';
 import { usePurchaseStore } from '../../stores/purchaseStore';
@@ -79,7 +79,7 @@ export default function TakebackDialog({ order, onClose, onDone }: {
               const remain = Math.max(0, it.quantity - shipped);
               return (
                 <tr key={it.productName}>
-                  <td style={{ fontWeight: 'var(--font-medium)' }}>{it.productName}</td>
+                  <td style={{ fontWeight: 'var(--font-medium)' }}>{productDisplayName(it.productName, it.productId)}</td>
                   <td>{specOfProduct(it.productId, it.spec)}</td>
                   <td className="mono">{it.quantity}</td>
                   <td className="mono" style={{ color: shipped > 0 ? '#01795D' : 'var(--color-neutral-400)' }}>{shipped}</td>

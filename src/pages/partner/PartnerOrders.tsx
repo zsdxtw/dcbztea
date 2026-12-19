@@ -1,10 +1,7 @@
 import { useState, useMemo, useEffect, Fragment, type ReactNode } from 'react';
-import { specOfProductName } from '../../utils/productSpec';
+import { specOfProductName, productDisplayName } from '../../utils/productSpec';
 import Button from '../../components/common/Button';
 import DetailDrawer, { DrawerSection, InfoGrid, InfoItem } from '../../components/common/DetailDrawer';
-import {
-  FULFILLMENT_STAGE_LABELS, FULFILLMENT_STAGE_COLORS, stageOfOrder, fulfillmentTimes,
-} from '../../utils/fulfillment';
 import { PageHead, Pill, ORDER_STATUS_TONE } from './PartnerUI';
 import { getPartnerAuth } from './PartnerLayout';
 import { useReportStore, getTransferredOrders } from '../../stores/reportStore';
@@ -20,10 +17,11 @@ import ShipmentRecordsTable from '../../components/business/ShipmentRecordsTable
 import HScrollBox from '../../components/common/HScrollBox';
 import { packagesOf, type PackageRow } from '../../utils/shipmentProgress';
 import { fulfillmentNoOf } from '../../utils/orderCodes';
-import { itemFloorUnitOf } from '../../utils/compareScoring';
+import { itemFloorUnitOf, maxQuoteUnitOf } from '../../utils/compareScoring';
+import { dachaRateOf } from '../../utils/purchasePricing';
 import { buildFulfillGroup, virtualShipmentNoOf, ROW_STATUS_META, type FulfillRowStatus } from '../../utils/fulfillmentRows';
 import { teaProducts } from '../../data/teaProducts';
-import type { ExternalOrder, PartnerOrder, PartnerOrderStatus, FulfillmentStage } from '../../types';
+import type { ExternalOrder, PartnerOrder, PartnerOrderStatus } from '../../types';
 import { LogisticsTrailDialog, logisticsViewOf, type LogisticsView } from '../sales/SalesOrderDetail';
 import {
   partnerOrders as initialOrders,
@@ -35,6 +33,14 @@ import {
 
 const money = (n: number) => `¥${n.toLocaleString()}`;
 
+/** 销售路径（列表简版）：直接销售 / 经平台销售 */
+const salesPathLabelOf = (o: Pick<PartnerOrder, 'salesPath'>) => (o.salesPath === 'via_platform' ? '经平台销售' : '直接销售');
+
+/** 销售路径（详情版）：经平台销售展示具体平台名字 */
+const salesPathTextOf = (o: Pick<PartnerOrder, 'salesPath' | 'platformCustomerName'>) => (o.salesPath === 'via_platform'
+  ? `经平台销售（${o.platformCustomerName ?? '—'}）`
+  : '直接销售');
+
 /** 转入类型 → 来源类型标签（指定转入 / 报备转入 / 比单转入） */
 const SOURCE_TYPE_LABELS: Record<string, string> = {
   assign: '指定转入',
@@ -43,21 +49,6 @@ const SOURCE_TYPE_LABELS: Record<string, string> = {
   customer: '报备转入',
   compare: '比单转入',
   'order-opportunity': '商机报备转入',
-};
-
-/** 非平台流转订单（手工 / 演示数据）状态 → 履约阶段（无时间线时兜底） */
-const partnerStageOf = (s: PartnerOrderStatus): FulfillmentStage =>
-  s === 'pending' ? 'pending_accept'
-    : s === 'accepted' ? 'accepted'
-      : s === 'shipping' ? 'shipping'
-        : s === 'transit' ? 'transit'
-          : s === 'confirmed' ? 'confirmed' : 'cancelled';
-
-/** 履约时间线步骤（与合作商工作台订单状态页签一致：待接单 → 已接单 → 运输中 → 已妥投 → 已确收） */
-const TIMELINE_STEPS: FulfillmentStage[] = ['pending_accept', 'accepted', 'shipping', 'transit', 'confirmed'];
-/** 时间线节点文案（与合作商工作台状态页签同名，妥投 → 已妥投） */
-const TIMELINE_LABELS: Partial<Record<FulfillmentStage, string>> = {
-  pending_accept: '待接单', accepted: '已接单', shipping: '运输中', transit: '已妥投', confirmed: '已确收',
 };
 
 /** 物流公司选项（发货弹窗下拉，与销售退货 / 合作商退货保持一致） */
@@ -167,6 +158,10 @@ interface PartnerRow {
   settling: boolean;
 }
 
+/** 已报名的进行中比单订单（合作商端归入「已接单」状态） */
+const isSignedCompareRow = (r: PartnerRow): boolean =>
+  r.status === 'pending_accept' && r.o.transferKind === 'compare' && !!r.o.compareSigned;
+
 /** 发货弹窗状态 */
 interface ShipDialogState {
   order: PartnerOrder;
@@ -217,11 +212,17 @@ function CompareMgmtDialog({ myId, myName, tick, onClose }: { myId: string; myNa
               {sessions.map(({ cmp, mother, wonFul }) => {
                 const myQuote = cmp.quotes.find((q) => q.supplierId === myId);
                 const bd = cmp.scores?.[myId];
-                const myItems = myQuote?.items ?? mother.items.map((i) => i.productName);
+                /* 未报名直接取消写入的占位记录（items 为空），不展示商品与报价 */
+                const cancelledNoSign = !!myQuote?.cancelled && (myQuote.items?.length ?? 0) === 0;
+                const myItems = cancelledNoSign ? [] : (myQuote?.items ?? mother.items.map((i) => i.productName));
                 const rankText = bd?.itemRanks
-                  ? myItems.map((n) => `${n} 第${bd.itemRanks?.[n] ?? '—'}名`).join('、')
+                  ? myItems.map((n) => `${productDisplayName(n)} 第${bd.itemRanks?.[n] ?? '—'}名`).join('、')
                   : '—';
-                const scoreText = bd ? `${bd.quoteScore} / ${bd.scoreScore}` : '—';
+                /* 按比单权重计算实际得分：报价得分 × 报价权重% / 积分得分 × 积分权重% */
+                const w = cmp.weights ?? { quote: 50, score: 50 };
+                const scoreText = bd
+                  ? `${Math.round((bd.quoteScore * w.quote / 100) * 100) / 100} / ${Math.round((bd.scoreScore * w.score / 100) * 100) / 100}`
+                  : '—';
                 const wonItems = cmp.itemAwards
                   ? Object.entries(cmp.itemAwards).filter(([, p]) => p === myName).map(([n]) => n)
                   : [];
@@ -230,7 +231,9 @@ function CompareMgmtDialog({ myId, myName, tick, onClose }: { myId: string; myNa
                 const failNote = expired && !cmp.scored
                   ? mother.history.filter((h) => h.action === '自动定标失败').slice(-1)[0]
                   : undefined;
-                const result = !cmp.scored
+                const result = myQuote?.cancelled
+                  ? <Pill tone="gray">已取消</Pill>
+                  : !cmp.scored
                   ? (expired
                     ? <span>
                         <Pill tone="gray">已截止 · 等待定标</Pill>
@@ -241,7 +244,7 @@ function CompareMgmtDialog({ myId, myName, tick, onClose }: { myId: string; myNa
                     ? <span>
                         <Pill tone="green">中选</Pill>
                         <span style={{ display: 'block', fontSize: 12, color: 'var(--pk-ink3)', marginTop: 2 }}>
-                          {wonItems.join('、')}{wonFul ? ` · 履约单 ${fulfillmentNoOf(wonFul.code, wonFul.parentCode)}` : ''}
+                          {wonItems.map((n) => productDisplayName(n)).join('、')}{wonFul ? ` · 履约单 ${fulfillmentNoOf(wonFul.code, wonFul.parentCode)}` : ''}
                         </span>
                       </span>
                     : <Pill tone="gray">未中选</Pill>;
@@ -249,16 +252,16 @@ function CompareMgmtDialog({ myId, myName, tick, onClose }: { myId: string; myNa
                   <tr key={`${cmp.deadline}|${cmp.floorNote}`}>
                     <td className="cell-mono-emph">{fulfillmentNoOf(mother.code, mother.parentCode)}</td>
                     <td>{mother.customerName}</td>
-                    <td style={{ fontSize: 13, maxWidth: 200, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>{myItems.join('、')}</td>
+                    <td style={{ fontSize: 13, maxWidth: 200, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>{myItems.length ? myItems.map((n) => productDisplayName(n)).join('、') : '—'}</td>
                     <td className="mono">
-                      {myQuote ? money(myQuote.amount) : '—'}
+                      {myQuote && myQuote.amount > 0 ? money(myQuote.amount) : '—'}
                       {myQuote?.unitPrices && (
                         <span style={{ display: 'block', fontSize: 11, color: 'var(--color-neutral-400)', marginTop: 2, whiteSpace: 'normal' }}>
-                          {Object.entries(myQuote.unitPrices).map(([pid, u]) => `${mother.items.find((x) => x.productId === pid)?.productName ?? pid} ¥${u}`).join('、')}
+                          {Object.entries(myQuote.unitPrices).map(([pid, u]) => { const pn = mother.items.find((x) => x.productId === pid)?.productName; return `${pn ? productDisplayName(pn, pid) : pid} ¥${u}`; }).join('、')}
                         </span>
                       )}
                     </td>
-                    <td className="mono">{scoreText}</td>
+                    <td className="mono" title={bd ? `报价得分 × ${w.quote}% / 积分得分 × ${w.score}%` : undefined}>{scoreText}</td>
                     <td style={{ fontSize: 12.5 }}>{rankText}</td>
                     <td>{result}</td>
                   </tr>
@@ -278,7 +281,7 @@ function CompareMgmtDialog({ myId, myName, tick, onClose }: { myId: string; myNa
   );
 }
 
-/** 比单报名弹窗（按商品单价报名：勾选商品 + 逐商品输入报名单价，单价区间 = 底价单价 ~ 售价，底价校验由 store 完成） */
+/** 比单报名弹窗（按商品单价报名：勾选商品 + 逐商品输入报名单价，单价区间 = 最低报价 ~ 最高报价，校验由 store 完成） */
 function SignUpDialog({ state, tick, myId, myName, onClose, onDone }: {
   state: SignUpDialogState;
   tick: number;
@@ -294,8 +297,15 @@ function SignUpDialog({ state, tick, myId, myName, onClose, onDone }: {
   const signed = !!myQuote;
   /** 合作商订单行无商品 ID：按商品名回查流转订单行取 productId（unitPrices 按商品 ID 键提交） */
   const productIdOf = (name: string) => flowOrder?.items.find((x) => x.productName === name)?.productId ?? '';
+  /** 商品最高报价 =（1 − 平台扣点 − 淡茶扣点）× 售价，优先取比单发起时的快照；直接销售平台扣点按 0 计 */
+  const maxQuoteOf = (name: string, price: number) => {
+    const pid = productIdOf(name);
+    const snap = pid ? flowOrder?.compare?.maxQuotes?.[pid] : undefined;
+    if (snap !== undefined) return snap;
+    return flowOrder ? maxQuoteUnitOf(price, dachaRateOf(flowOrder)) : price;
+  };
   const [sel, setSel] = useState<string[]>(state.sel ?? o.items.map((it) => it.productName));
-  /** 逐商品报名单价（商品名 → 输入值）：默认按合作商品牌折扣折算，已报名时回显报名单价 */
+  /** 逐商品报名单价（商品名 → 输入值）：默认按合作商品牌折扣折算（不高于最高报价），已报名时回显报名单价 */
   const [units, setUnits] = useState<Record<string, string>>(() => {
     const setting = useSupplierStore.getState().quoteSettings[myId];
     const init: Record<string, string> = {};
@@ -305,11 +315,13 @@ function SignUpDialog({ state, tick, myId, myName, onClose, onDone }: {
       const brand = teaProducts.find((p) => p.id === productIdOf(it.productName))?.brand
         ?? teaProducts.find((p) => p.name === it.productName)?.brand;
       const discount = brand ? setting?.brandDiscounts?.[brand] : undefined;
-      init[it.productName] = String(Math.round(it.price * ((discount ?? 100) / 100) * 100) / 100);
+      const computed = Math.round(it.price * ((discount ?? 100) / 100) * 100) / 100;
+      init[it.productName] = String(Math.min(computed, maxQuoteOf(it.productName, it.price)));
     }
     return init;
   });
   const [err, setErr] = useState('');
+  const [confirmCancel, setConfirmCancel] = useState(false);
   const selItems = o.items.filter((it) => sel.includes(it.productName));
   const totalAmt = selItems.reduce((s, it) => s + Number(units[it.productName] || 0) * it.quantity, 0);
   const floorUnitOf = (name: string, price: number) => {
@@ -322,10 +334,11 @@ function SignUpDialog({ state, tick, myId, myName, onClose, onDone }: {
     const unitPrices: Record<string, number> = {};
     for (const it of selItems) {
       const v = Number(units[it.productName]);
-      if (!Number.isFinite(v) || v <= 0) { setErr(`请填写「${it.productName}」的报名单价`); return; }
+      if (!Number.isFinite(v) || v <= 0) { setErr(`请填写「${productDisplayName(it.productName, it.productId)}」的报名单价`); return; }
       const fu = floorUnitOf(it.productName, it.price);
-      if (v < fu) { setErr(`「${it.productName}」报名单价不得低于底价 ¥${fu}`); return; }
-      if (v > it.price) { setErr(`「${it.productName}」报名单价不得高于售价 ¥${it.price}`); return; }
+      if (v < fu) { setErr(`「${productDisplayName(it.productName, it.productId)}」报名单价不得低于最低报价 ¥${fu}`); return; }
+      const mq = maxQuoteOf(it.productName, it.price);
+      if (v > mq) { setErr(`「${productDisplayName(it.productName, it.productId)}」报名单价不得高于最高报价 ¥${mq}`); return; }
       unitPrices[productIdOf(it.productName) || it.productName] = v;
     }
     const res = useOrderFlowStore.getState().signUpCompare(o.id.replace('ext_', ''), myId, myName, unitPrices, sel);
@@ -345,17 +358,18 @@ function SignUpDialog({ state, tick, myId, myName, onClose, onDone }: {
         </div>
         <div style={{ flex: 1, minHeight: 0, overflowY: 'auto' }}>
           <table className="detail-inline-table" style={{ margin: 0 }}>
-            <thead><tr><th style={{ width: 40 }}></th><th>商品名称</th><th>规格</th><th>数量</th><th>售价</th><th>报名单价（元）</th><th>单价区间</th><th>小计</th></tr></thead>
+            <thead><tr><th style={{ width: 40 }}></th><th>商品名称</th><th>规格</th><th>数量</th><th>售价</th><th>报名单价（元）</th><th>报价区间</th><th>小计</th></tr></thead>
             <tbody>
               {o.items.map((it) => {
                 const fu = floorUnitOf(it.productName, it.price);
+                const mq = maxQuoteOf(it.productName, it.price);
                 const u = Number(units[it.productName]);
                 const picked = sel.includes(it.productName);
-                const bad = picked && Number.isFinite(u) && (u < fu || u > it.price);
+                const bad = picked && Number.isFinite(u) && (u < fu || u > mq);
                 return (
                   <tr key={it.productName}>
                     <td><input type="checkbox" checked={picked} disabled={signed} onChange={() => setSel((f) => (f.includes(it.productName) ? f.filter((x) => x !== it.productName) : [...f, it.productName]))} /></td>
-                    <td style={{ fontWeight: 'var(--font-medium)' }}>{it.productName}</td>
+                    <td style={{ fontWeight: 'var(--font-medium)' }}>{productDisplayName(it.productName, (it as { productId?: string }).productId)}</td>
                     <td>{specOfProductName(it.productName, it.spec)}</td>
                     <td className="mono">{it.quantity}</td>
                     <td className="mono">{money(it.price)}</td>
@@ -367,7 +381,7 @@ function SignUpDialog({ state, tick, myId, myName, onClose, onDone }: {
                         style={{ width: 110, borderColor: bad ? '#C62828' : undefined }}
                       />
                     </td>
-                    <td className="mono" style={{ fontSize: 12.5, color: 'var(--color-neutral-500)' }}>¥{fu} ~ ¥{it.price}</td>
+                    <td className="mono" style={{ fontSize: 12.5, color: 'var(--color-neutral-500)' }}>¥{fu} ~ ¥{mq}</td>
                     <td className="mono">{picked && Number.isFinite(u) && u > 0 ? money(u * it.quantity) : '—'}</td>
                   </tr>
                 );
@@ -381,8 +395,8 @@ function SignUpDialog({ state, tick, myId, myName, onClose, onDone }: {
             </span>
           </div>
           <div style={{ marginTop: 6, fontSize: 'var(--text-xs)', color: 'var(--color-neutral-400)', lineHeight: 1.7 }}>
-            按商品单价报名：数量按订单数量固定、不可修改；每个商品的报名单价不得低于该商品底价、不得高于该商品售价。
-            定标规则：总分（10 分制）= 报价得分 × 报价权重% + 积分得分 × 积分权重%，每个商品取总分第 1 名履约（完整规则见管理后台「履约单分发 → 比单规则」）。
+            按商品单价报名：数量按订单数量固定、不可修改；每个商品的报名单价不得低于最低报价、不得高于最高报价（最高报价 = 售价 ×（1 − 平台扣点 − 淡茶扣点），直接销售平台扣点按 0 计）。
+            比单路径下您的结算价即所报单价；定标规则：总分（10 分制）= 报价得分 × 报价权重% + 积分得分 × 积分权重%，每个商品取总分第 1 名履约（完整规则见管理后台「履约单分发 → 比单设置」）。
           </div>
           {err && <div style={{ marginTop: 'var(--space-2)', fontSize: 'var(--text-sm)', color: '#C62828' }}>{err}</div>}
         </div>
@@ -390,8 +404,40 @@ function SignUpDialog({ state, tick, myId, myName, onClose, onDone }: {
           <Button variant="ghost" onClick={onClose}>关闭</Button>
           {!signed && <Button onClick={submit}>提交报名</Button>}
           {signed && <span style={{ fontSize: 'var(--text-sm)', color: 'var(--color-neutral-400)', alignSelf: 'center' }}>已报名 · 仅可查看</span>}
+          {signed && flowOrder?.processStatus === 'comparing' && (
+            <Button variant="danger" onClick={() => { setErr(''); setConfirmCancel(true); }}>取消报名</Button>
+          )}
         </div>
       </div>
+      {confirmCancel && (
+        <div
+          onClick={(e) => { e.stopPropagation(); setConfirmCancel(false); }}
+          style={{ position: 'fixed', inset: 0, zIndex: 1200, background: 'rgba(15,23,42,0.45)', display: 'flex', alignItems: 'center', justifyContent: 'center' }}
+        >
+          <div
+            className="category-dialog" onClick={(e) => e.stopPropagation()}
+            style={{ width: 400, maxWidth: '92vw', textAlign: 'center', padding: 'var(--space-5)' }}
+          >
+            <div style={{ fontSize: 'var(--text-lg)', fontWeight: 'var(--font-semibold)', marginBottom: 'var(--space-2)' }}>确认取消报名？</div>
+            <div style={{ fontSize: 'var(--text-sm)', color: 'var(--color-neutral-500)', lineHeight: 1.8, marginBottom: 'var(--space-4)' }}>
+              取消后将放弃本次比单报名，已提交的报名报价将被撤回，如需参与需在报名截止前重新报名。
+            </div>
+            <div style={{ display: 'flex', justifyContent: 'center', gap: 'var(--space-2)' }}>
+              <Button variant="ghost" onClick={() => setConfirmCancel(false)}>再想想</Button>
+              <Button
+                variant="danger"
+                onClick={() => {
+                  const res = useOrderFlowStore.getState().cancelCompareSignUp(o.id.replace('ext_', ''), myId);
+                  if (!res.ok) { setErr(res.msg); setConfirmCancel(false); return; }
+                  setConfirmCancel(false);
+                  onDone(res.msg);
+                  onClose();
+                }}
+              >确认取消报名</Button>
+            </div>
+          </div>
+        </div>
+      )}
     </div>
   );
 }
@@ -504,7 +550,7 @@ function ShipDialog({ state, onClose, onDone }: {
                   const remain = it.quantity - it.shipped;
                   return (
                     <tr key={it.productName}>
-                      <td style={{ fontWeight: 'var(--font-medium)' }}>{it.productName}</td>
+                      <td style={{ fontWeight: 'var(--font-medium)' }}>{productDisplayName(it.productName, (it as { productId?: string }).productId)}</td>
                       <td className="mono">{it.quantity}</td>
                       <td className="mono">{it.shipped}</td>
                       <td className="mono" style={{ color: remain > 0 ? '#9A7A1C' : 'var(--color-neutral-400)' }}>{remain}</td>
@@ -586,7 +632,7 @@ function ReturnDialog({ order, onClose, onDone }: {
 
   return (
     <div className="category-dialog-overlay" onClick={onClose}>
-      <div className="category-dialog" onClick={(e) => e.stopPropagation()} style={{ width: 720, maxWidth: '94vw' }}>
+      <div className="category-dialog" onClick={(e) => e.stopPropagation()} style={{ width: 780, maxWidth: '94vw' }}>
         <div style={{ fontSize: 'var(--text-lg)', fontWeight: 'var(--font-semibold)', marginBottom: 8 }}>退回订单 · {order.code}</div>
         <div style={{ fontSize: 13, color: 'var(--color-neutral-600)', lineHeight: 1.8, marginBottom: 16 }}>
           可退回数量 = 订单数量 − <strong>已发货数量</strong>（已发货部分不可退回）。
@@ -595,25 +641,39 @@ function ReturnDialog({ order, onClose, onDone }: {
             : <>退回整单后订单进入平台<strong>待分发</strong>，原履约单编号不变；也可只退回部分商品，退走部分生成新履约单。</>}
         </div>
         <table className="detail-inline-table">
-          <thead><tr><th>商品名称</th><th>数量</th><th>已发</th><th>可退</th><th>退回数量</th></tr></thead>
+          <thead><tr><th style={{ width: 44 }}>序号</th><th style={{ width: 48 }}>图片</th><th>商品名称</th><th>规格</th><th>数量</th><th>已发</th><th>可退</th><th>退回数量</th></tr></thead>
           <tbody>
-            {lines.map((l) => (
-              <tr key={l.productName}>
-                <td style={{ fontWeight: 'var(--font-medium)' }}>{l.productName}</td>
-                <td className="mono">{l.quantity}</td>
-                <td className="mono" style={{ color: l.shipped > 0 ? '#01795D' : 'var(--color-neutral-400)' }}>{l.shipped}</td>
-                <td className="mono" style={{ color: l.remain > 0 ? '#B26A00' : 'var(--color-neutral-400)' }}>{l.remain}</td>
-                <td>
-                  <input
-                    className="filter-input mono" type="number" min={0} max={l.remain} disabled={l.remain <= 0}
-                    placeholder={l.remain > 0 ? String(l.remain) : '—'}
-                    value={qty[l.productName] ?? ''}
-                    onChange={(e) => { setQty((f) => ({ ...f, [l.productName]: e.target.value })); setErr(''); }}
-                    style={{ width: 90 }}
-                  />
-                </td>
-              </tr>
-            ))}
+            {lines.map((l, i) => {
+              const prod = teaProducts.find((x) => x.id === (l as { productId?: string }).productId) ?? teaProducts.find((x) => x.name === l.productName);
+              const img = prod?.mainImages?.[0];
+              return (
+                <tr key={l.productName}>
+                  <td className="mono" style={{ color: 'var(--color-neutral-400)' }}>{i + 1}</td>
+                  <td>{img
+                    ? <img
+                        src={img}
+                        alt={productDisplayName(l.productName, (l as { productId?: string }).productId)}
+                        style={{ width: 25, height: 25, objectFit: 'cover', borderRadius: 'var(--radius-sm)', border: '1px solid var(--color-neutral-100)' }}
+                      />
+                    : <span title="无图" style={{ display: 'inline-block', width: 25, height: 25, borderRadius: 'var(--radius-sm)', background: 'var(--color-neutral-100)' }} />}
+                  </td>
+                  <td style={{ fontWeight: 'var(--font-medium)' }}>{productDisplayName(l.productName, (l as { productId?: string }).productId)}</td>
+                  <td>{specOfProductName(l.productName, l.spec)}</td>
+                  <td className="mono">{l.quantity}</td>
+                  <td className="mono" style={{ color: l.shipped > 0 ? '#01795D' : 'var(--color-neutral-400)' }}>{l.shipped}</td>
+                  <td className="mono" style={{ color: l.remain > 0 ? '#B26A00' : 'var(--color-neutral-400)' }}>{l.remain}</td>
+                  <td>
+                    <input
+                      className="filter-input mono" type="number" min={0} max={l.remain} disabled={l.remain <= 0}
+                      placeholder={l.remain > 0 ? String(l.remain) : '—'}
+                      value={qty[l.productName] ?? ''}
+                      onChange={(e) => { setQty((f) => ({ ...f, [l.productName]: e.target.value })); setErr(''); }}
+                      style={{ width: 90 }}
+                    />
+                  </td>
+                </tr>
+              );
+            })}
           </tbody>
         </table>
         <div style={{ marginTop: 8, fontSize: 12, color: 'var(--color-neutral-400)' }}>
@@ -687,14 +747,27 @@ export default function PartnerOrders() {
   const [selected, setSelected] = useState<PartnerOrder | null>(null);
   /** 弹窗：比单报名 / 比单管理 / 发货 / 退货处理 */
   const [signUpOf, setSignUpOf] = useState<SignUpDialogState | null>(null);
+  /** 待接单比单订单取消确认 */
+  const [cancelCompareOf, setCancelCompareOf] = useState<PartnerOrder | null>(null);
   const [compareMgmtOpen, setCompareMgmtOpen] = useState(false);
   const [returnsOpen, setReturnsOpen] = useState(false);
   const [shipOf, setShipOf] = useState<ShipDialogState | null>(null);
   /** 待接单：接单确认弹窗 / 退回确认弹窗 */
   const [acceptOf, setAcceptOf] = useState<PartnerOrder | null>(null);
   const [returnOf, setReturnOf] = useState<PartnerOrder | null>(null);
+  /** 商品图片大图预览 */
+  const [imgPreview, setImgPreview] = useState<string | null>(null);
   const [msg, setMsg] = useState('');
   const flash = (text: string) => { setMsg(text); setTimeout(() => setMsg(''), 3500); };
+  /** 一键复制字段内容 */
+  const copyField = async (text: string, label: string) => {
+    try {
+      await navigator.clipboard.writeText(text);
+      flash(`已复制${label}`);
+    } catch {
+      flash('复制失败，请手动复制');
+    }
+  };
 
   const allOrders = useMemo(() => [
     ...flowOrders,
@@ -824,9 +897,12 @@ export default function PartnerOrders() {
       || r.o.customerName.includes(kw) || r.o.receiver.includes(kw));
   }, [displayRows, keyword]);
 
-  /** 记录是否属于某状态 Tab：结算中 / 已结算按履约单结算标记，其余按行状态（运输中 / 已妥投按发货单行分列） */
+  /** 记录是否属于某状态 Tab：结算中 / 已结算按履约单结算标记，已报名的比单订单归「已接单」，其余按行状态 */
   const inStatusTab = (r: PartnerRow, key: string): boolean =>
-    key === 'settling' ? r.settling : key === 'settled' ? r.settled : ROW_TAB[r.status] === key;
+    key === 'settling' ? r.settling
+      : key === 'settled' ? r.settled
+        : isSignedCompareRow(r) ? key === 'accepted'
+          : ROW_TAB[r.status] === key;
 
   /** 各状态 Tab 的记录数 */
   const statusCounts = useMemo(() => {
@@ -883,7 +959,11 @@ export default function PartnerOrders() {
           <span className="mono" style={{ fontWeight: 'var(--font-semibold)', color: 'var(--pk-accent)' }}>{r.fulfillmentCode}</span>
           <span style={{ color: 'var(--pk-ink2)' }}>{r.o.customerName}</span>
           <span style={{ color: 'var(--pk-ink3)' }}>已发 {r.shippedQty}/{r.orderedQty} 件 · {r.packages.length} 个发货单</span>
-          <span style={{ marginLeft: 'auto' }}><Pill tone={ROW_STATUS_TONE[r.status]}>{ROW_STATUS_META[r.status].label}</Pill></span>
+          <span style={{ marginLeft: 'auto' }}>
+            {isSignedCompareRow(r)
+              ? <Pill tone="blue">已接单</Pill>
+              : <Pill tone={ROW_STATUS_TONE[r.status]}>{ROW_STATUS_META[r.status].label}</Pill>}
+          </span>
         </div>
       );
     });
@@ -903,8 +983,6 @@ export default function PartnerOrders() {
     (o.transferKind === 'compare' && (o.compareSigned || o.status !== 'pending' || o.status === 'pending' && o.compareSigned)) ||
     (o.compareMyQuote !== undefined),
   ), [allOrders]);
-  /** 比单中的单数（参与中、尚未定标） */
-  const comparingCount = myCompareOrders.filter((o) => o.status === 'pending').length;
 
   /** 退货单（本合作商）：退货处理弹窗数据；处理中 = 未完成 / 未拒绝。仅统计管理后台推送给本合作商的（handlerType='partner'） */
   const myReturns = returns.filter((r) => r.handlerType === 'partner' && r.supplierId === myId);
@@ -943,24 +1021,24 @@ export default function PartnerOrders() {
   const rowActions = (r: PartnerRow) => {
     const o = r.o;
     const platformHandled = o.transferKind === 'order-opportunity';
-    if (platformHandled) return <Button size="sm" variant="ghost" onClick={() => setSelected(o)}>查看</Button>;
+    if (platformHandled) return <Button size="sm" onClick={() => setSelected(o)}>查看</Button>;
     /* 发货单行：运输中可确认妥投；已妥投由管理后台按发货单确认收货 */
     if (r.rowKind === 'shipment') {
       return (
         <>
           {r.status === 'shipped' && <Button size="sm" onClick={() => deliverShipmentOf(r)}>确认妥投</Button>}
           {r.status === 'delivered' && <span style={{ fontSize: 12, color: 'var(--color-neutral-400)', alignSelf: 'center' }}>待管理后台确收</span>}
-          <Button size="sm" variant="ghost" onClick={() => setSelected(o)}>查看</Button>
+          <Button size="sm" onClick={() => setSelected(o)}>查看</Button>
         </>
       );
     }
-    if (r.status === 'cancelled' || r.status === 'returned') return <Button size="sm" variant="ghost" onClick={() => setSelected(o)}>查看</Button>;
-    if (r.status === 'confirmed') return <Button size="sm" variant="ghost" onClick={() => setSelected(o)}>查看</Button>;
+    if (r.status === 'cancelled' || r.status === 'returned') return <Button size="sm" onClick={() => setSelected(o)}>查看</Button>;
+    if (r.status === 'confirmed') return <Button size="sm" onClick={() => setSelected(o)}>查看</Button>;
     if (r.status === 'delivered') {
       return (
         <>
           <span style={{ fontSize: 12, color: 'var(--color-neutral-400)', alignSelf: 'center' }}>已全部妥投 · 管理后台按发货单确认收货</span>
-          <Button size="sm" variant="ghost" onClick={() => setSelected(o)}>查看</Button>
+          <Button size="sm" onClick={() => setSelected(o)}>查看</Button>
         </>
       );
     }
@@ -970,32 +1048,42 @@ export default function PartnerOrders() {
         return (
           <>
             {o.compareSigned ? (
-              <>
-                <span style={{ fontSize: 'var(--text-xs)', color: '#B26A00', fontWeight: 500 }}>已报名{ o.compareMyQuote ? ` ${money(o.compareMyQuote)}` : '' }</span>
-                <Button size="sm" variant="ghost" onClick={() => setSignUpOf({ order: o })}>查看报名</Button>
-              </>
+              <button
+                type="button"
+                onClick={() => setSignUpOf({ order: o })}
+                title="点击查看报名情况"
+                style={{ display: 'inline-flex', flexDirection: 'column', alignItems: 'flex-start', gap: 2, background: 'none', border: 0, padding: 0, cursor: 'pointer', fontFamily: 'inherit' }}
+              >
+                <span style={{ fontSize: 'var(--text-xs)', color: '#B26A00', fontWeight: 500 }}>已报名</span>
+                <span style={{ fontSize: 11, color: 'var(--pk-ink3)' }}>
+                  {o.compareDeadline ? `[${countdownOf(o.compareDeadline, tick)}]` : '[—]'}
+                </span>
+              </button>
             ) : (
-              <Button size="sm" onClick={() => setSignUpOf({ order: o })}>报名</Button>
+              <>
+                <Button size="sm" className="btn-secondary-fill" onClick={() => setSignUpOf({ order: o })}>报名</Button>
+                <Button size="sm" variant="danger" onClick={() => setCancelCompareOf(o)}>取消</Button>
+              </>
             )}
-            <Button size="sm" variant="ghost" onClick={() => setSelected(o)}>查看</Button>
+            <Button size="sm" onClick={() => setSelected(o)}>查看</Button>
           </>
         );
       }
       return (
         <>
-          <Button size="sm" onClick={() => setAcceptOf(o)}>接单</Button>
-          {o.id.startsWith('ext_') && <Button size="sm" variant="ghost" onClick={() => setReturnOf(o)}>退回</Button>}
-          <Button size="sm" variant="ghost" onClick={() => setSelected(o)}>查看</Button>
+          <Button size="sm" className="btn-secondary-fill" onClick={() => setAcceptOf(o)}>接单</Button>
+          {o.id.startsWith('ext_') && <Button size="sm" onClick={() => setReturnOf(o)}>退回</Button>}
+          <Button size="sm" onClick={() => setSelected(o)}>查看</Button>
         </>
       );
     }
     /* 已接单（含部分发货的剩余部分）：继续发货；有在途发货单可确认妥投；未发部分可退回 */
     return (
       <>
-        <Button size="sm" onClick={() => setShipOf({ order: o, mode: 'logistics', company: '', trackingNo: '', qty: {}, err: '' })}>发货</Button>
-        {o.id.startsWith('ext_') && r.remainingQty > 0 && <Button size="sm" variant="ghost" onClick={() => setReturnOf(o)}>退回</Button>}
+        <Button size="sm" className="btn-secondary-fill" onClick={() => setShipOf({ order: o, mode: 'logistics', company: '', trackingNo: '', qty: {}, err: '' })}>发货</Button>
+        {o.id.startsWith('ext_') && r.remainingQty > 0 && <Button size="sm" onClick={() => setReturnOf(o)}>退回</Button>}
         {r.packages.some((pk) => pk.status === 'shipped') && <Button size="sm" variant="ghost" onClick={() => confirmDelivered(o)}>确认妥投</Button>}
-        <Button size="sm" variant="ghost" onClick={() => setSelected(o)}>查看</Button>
+        <Button size="sm" onClick={() => setSelected(o)}>查看</Button>
       </>
     );
   };
@@ -1005,7 +1093,7 @@ export default function PartnerOrders() {
       <PageHead
         eyebrow="合作商终端 · 订单管理"
         title="销售订单"
-        desc="订单来源：指定转入 / 报备转入 / 比单转入（转派仅服务商承接；进行中的比单订单在待接单点击「报名」参与，中单后进入已接单）。配送方式：直送订单（服务商直发客户）与入仓订单（先入合作仓再发）；合作模式：扣点模式 / 差价模式（分发时确定）。列表按「销售履约单号 + 销售发货单号」唯一，可多次部分发货：每次发货独立成行归入运输中 / 已妥投，未发完的剩余部分保留在已接单。已取消＝下单人在订单还未开始发货时取消；已退货＝下单人在订单已经开始运输时发起退货；「退回」是把分发到名下的订单退回管理后台重新分发，不属于取消或退货。"
+        desc="订单来源：指定转入 / 报备转入 / 比单转入（转派仅服务商承接；进行中的比单订单在待接单点击「报名」参与，已报名的比单订单归入已接单并显示报名截止倒计时，点击「已报名」可查看报名情况，中单后进入履约）。配送方式：直送订单（服务商直发客户）与入仓订单（先入合作仓再发）；合作模式：扣点模式 / 差价模式（分发时确定）。列表按「销售履约单号 + 销售发货单号」唯一，可多次部分发货：每次发货独立成行归入运输中 / 已妥投，未发完的剩余部分保留在已接单。已取消＝下单人在订单还未开始发货时取消；已退货＝下单人在订单已经开始运输时发起退货；「退回」是把分发到名下的订单退回管理后台重新分发，不属于取消或退货。"
       />
 
       {/* 订单状态 Tab 卡片 */}
@@ -1067,19 +1155,7 @@ export default function PartnerOrders() {
             <Button variant={grouped ? 'primary' : 'ghost'} onClick={() => setGrouped((v) => !v)} title="同一履约单下的多条记录聚合展示">
               {grouped ? '按履约单分组：开' : '按履约单分组：关'}
             </Button>
-            <span style={{ position: 'relative', display: 'inline-flex' }}>
-              <Button onClick={() => setCompareMgmtOpen(true)}>比单管理</Button>
-              {comparingCount > 0 && (
-                <span
-                  title={`比单中的订单数 ${comparingCount}`}
-                  style={{
-                    position: 'absolute', top: -7, right: -7, minWidth: 18, height: 18, padding: '0 5px', borderRadius: 999,
-                    display: 'inline-flex', alignItems: 'center', justifyContent: 'center', fontSize: 11, fontWeight: 600,
-                    background: 'var(--color-semantic-error)', color: '#fff', border: '2px solid #fff', lineHeight: 1, zIndex: 1,
-                  }}
-                >{comparingCount}</span>
-              )}
-            </span>
+            <Button onClick={() => setCompareMgmtOpen(true)}>比单管理</Button>
             <span style={{ position: 'relative', display: 'inline-flex' }}>
               <Button onClick={() => setReturnsOpen(true)} title="退货处理（处理客户退货）">退货处理</Button>
               {processingReturns > 0 && (
@@ -1098,15 +1174,15 @@ export default function PartnerOrders() {
         <div className="pk-panel-body">
         <div className="pk-table-panel" style={{ margin: 0 }}>
         <HScrollBox className="table-wrapper">
-        <table style={{ minWidth: 1440, tableLayout: 'fixed', width: '100%' }}>
+        <table style={{ minWidth: 1536, tableLayout: 'fixed', width: '100%' }}>
           <colgroup>
             {/* 客户列加宽：公司全称（如「杭州云茶供应链管理有限公司」）不换行完整展示；发货单号列靠近包裹物流，放宽到完整单号（XSLY-xxxxxxxxxx-FHnn 共 22 字符） */}
-            <col style={{ width: 52 }} /><col style={{ width: 178 }} /><col style={{ width: 210 }} /><col style={{ width: 200 }} /><col style={{ width: 100 }} />
-            <col style={{ width: 128 }} /><col style={{ width: 186 }} /><col style={{ width: 88 }} /><col style={{ width: 88 }} /><col style={{ width: 88 }} /><col style={{ width: 212 }} /><col style={{ width: 186 }} /><col style={{ width: 105 }} /><col style={{ width: 90 }} /><col style={{ width: 160 }} />
+            <col style={{ width: 52 }} /><col style={{ width: 178 }} /><col style={{ width: 210 }} /><col style={{ width: 96 }} /><col style={{ width: 200 }} /><col style={{ width: 100 }} />
+            <col style={{ width: 128 }} /><col style={{ width: 186 }} /><col style={{ width: 88 }} /><col style={{ width: 88 }} /><col style={{ width: 88 }} /><col style={{ width: 212 }} /><col style={{ width: 186 }} /><col style={{ width: 105 }} /><col style={{ width: 112 }} /><col style={{ width: 184 }} />
           </colgroup>
           <thead>
             <tr>
-              <th>序号</th><th>销售履约单号</th><th>客户</th><th>商品</th><th>订单金额</th>
+              <th>序号</th><th>销售履约单号</th><th>客户</th><th>销售路径</th><th>商品</th><th>订单金额</th>
               <th>收件人 / 电话</th><th>收货地区</th><th>合作模式</th><th>来源类型</th><th>配送方式</th><th>销售发货单号</th><th>包裹物流</th><th>状态</th><th>下单日期</th><th>操作</th>
             </tr>
           </thead>
@@ -1122,7 +1198,7 @@ export default function PartnerOrders() {
                 <Fragment key={r.key}>
                 {grouped && groupHeaders?.[idx] != null && (
                   <tr>
-                    <td colSpan={15} style={{ padding: 0, background: 'var(--color-neutral-50)' }}>{groupHeaders[idx]}</td>
+                    <td colSpan={16} style={{ padding: 0, background: 'var(--color-neutral-50)' }}>{groupHeaders[idx]}</td>
                   </tr>
                 )}
                 <tr>
@@ -1135,8 +1211,9 @@ export default function PartnerOrders() {
                     </div>
                   </td>
                   <td className="cell-emph">{o.customerName}</td>
+                  <td style={{ fontSize: 13, whiteSpace: 'nowrap' }}>{salesPathLabelOf(o)}</td>
                   <td style={{ fontSize: 13, whiteSpace: 'nowrap' }}>
-                    {o.items[0].productName}{o.items.length > 1 ? ` 等${o.items.length}种` : ''}
+                    {productDisplayName(o.items[0].productName, (o.items[0] as { productId?: string }).productId)}{o.items.length > 1 ? ` 等${o.items.length}种` : ''}
                     {' '}<span style={{ color: 'var(--pk-accent)' }}>（共{r.orderedQty}份）</span>
                   </td>
                   <td className="mono" style={{ fontWeight: 'var(--font-semibold)', color: 'var(--pk-accent)' }}>{money(o.totalAmount)}</td>
@@ -1174,18 +1251,18 @@ export default function PartnerOrders() {
                   {/* 状态：记录状态 + 进度副标签（部分发货 / 本单件数） */}
                   <td>
                     {r.status === 'pending_accept' && o.compareSigned
-                      ? <span style={{ display: 'inline-flex', alignItems: 'center', gap: 4 }}><Pill tone="amber">待接单</Pill><span style={{ color: 'var(--pk-ink3)', fontSize: 12 }}>-</span><Pill tone="purple">比单中</Pill></span>
+                      ? <span style={{ display: 'inline-flex', alignItems: 'center', gap: 4 }}><Pill tone="blue">已接单</Pill><span style={{ color: 'var(--pk-ink3)', fontSize: 12 }}>-</span><Pill tone="purple">比单中</Pill></span>
                       : <Pill tone={ROW_STATUS_TONE[r.status]}>{ROW_STATUS_META[r.status].label}</Pill>}
                     {subLabel && <div style={{ fontSize: 12, color: 'var(--pk-ink3)', marginTop: 2, whiteSpace: 'nowrap' }}>{subLabel}</div>}
                   </td>
-                  <td className="cell-muted">{o.orderDate}</td>
+                  <td className="cell-muted" style={{ whiteSpace: 'nowrap' }}>{o.orderDate}</td>
                   <td><div className="row-actions">{rowActions(r)}</div></td>
                 </tr>
                 </Fragment>
               );
             })}
             {filtered.length === 0 && (
-              <tr><td colSpan={15} style={{ textAlign: 'center', color: 'var(--pk-ink3)', padding: '28px 0' }}>暂无订单</td></tr>
+              <tr><td colSpan={16} style={{ textAlign: 'center', color: 'var(--pk-ink3)', padding: '28px 0' }}>暂无订单</td></tr>
             )}
           </tbody>
         </table>
@@ -1203,8 +1280,12 @@ export default function PartnerOrders() {
         onClose={() => setSelected(null)}
         badge="PO"
         title={selected?.code ?? ''}
-        statusTag={selected ? (selected.status === 'pending' && selected.compareSigned ? <><Pill tone="amber">待接单</Pill><Pill tone="purple">比单中</Pill></> : statusPill(selected.status)) : null}
-        subtitle={selected ? `${selected.customerName}（${selected.customerType}）· ${PARTNER_DELIVERY_LABELS[selected.deliveryMode]} · ${PARTNER_COOP_LABELS[selected.coopMode]}${selected.transferKind ? ` · ${SOURCE_TYPE_LABELS[selected.transferKind]}` : ''}` : ''}
+        statusTag={selected ? (selected.status === 'pending' && selected.compareSigned ? <><Pill tone="blue">已接单</Pill><span style={{ color: 'var(--pk-ink3)', fontSize: 12 }}>-</span><Pill tone="purple">比单中</Pill></> : statusPill(selected.status)) : null}
+        subtitle={selected ? (
+          <span style={{ color: 'var(--color-module-current-base)', fontWeight: 'normal' }}>
+            {`${selected.customerName} · ${PARTNER_DELIVERY_LABELS[selected.deliveryMode]} · ${PARTNER_COOP_LABELS[selected.coopMode]}${selected.transferKind ? ` · ${SOURCE_TYPE_LABELS[selected.transferKind]}` : ''} · ${salesPathTextOf(selected)}`}
+          </span>
+        ) : ''}
         hideFooter
         footer={
           selected && (
@@ -1219,12 +1300,12 @@ export default function PartnerOrders() {
               )}
               {selected.transferKind !== 'order-opportunity' && selected.status === 'pending' && !selected.compareSigned && selected.transferKind !== 'compare' && (
                 <>
-                  <Button variant="ghost" onClick={() => setReturnOf(selected)}>退回</Button>
-                  <Button onClick={() => setAcceptOf(selected)}>接单</Button>
+                  <Button onClick={() => setReturnOf(selected)}>退回</Button>
+                  <Button className="btn-secondary-fill" onClick={() => setAcceptOf(selected)}>接单</Button>
                 </>
               )}
-              {selected.status === 'accepted' && <Button onClick={() => setShipOf({ order: selected, mode: 'logistics', company: '', trackingNo: '', qty: {}, err: '' })}>发货</Button>}
-              {selected.status === 'accepted' && selected.id.startsWith('ext_') && <Button variant="ghost" onClick={() => setReturnOf(selected)}>退回</Button>}
+              {selected.status === 'accepted' && <Button className="btn-secondary-fill" onClick={() => setShipOf({ order: selected, mode: 'logistics', company: '', trackingNo: '', qty: {}, err: '' })}>发货</Button>}
+              {selected.status === 'accepted' && selected.id.startsWith('ext_') && <Button onClick={() => setReturnOf(selected)}>退回</Button>}
               {selected.status === 'shipping' && <Button onClick={() => confirmDelivered(selected)}>确认妥投</Button>}
               {selected.status === 'transit' && <span style={{ fontSize: 12, color: 'var(--color-neutral-400)', alignSelf: 'center' }}>已妥投 · 待管理后台确认收货</span>}
             </>
@@ -1233,117 +1314,138 @@ export default function PartnerOrders() {
       >
         {selected && (
           <>
-            {/* 履约时间线（置顶，紧随标题横线）：按合作商工作台最新状态口径 待接单 → 已接单 → 运输中 → 已妥投 → 已确收，已取消单独标记 */}
-            {(() => {
-              const fo = flowOrdersVersion.find((o) => o.code === selected.code);
-              const stage: FulfillmentStage = fo ? stageOfOrder(fo) : partnerStageOf(selected.status);
-              const cancelled = stage === 'cancelled';
-              const activeIdx = cancelled ? -1 : Math.max(0, TIMELINE_STEPS.indexOf(stage));
-              const sc = FULFILLMENT_STAGE_COLORS[stage];
-              const times: Record<string, string> = {};
-              if (fo) {
-                const list = fulfillmentTimes(fo);
-                ['来单时间', '接单时间', '发货时间', '妥投时间', '确收时间'].forEach((k, i) => { times[k] = list[i]?.value ?? '—'; });
-              }
-              const arrival = times['来单时间'] ?? (selected.orderDate || '—');
-              const progress = progressOf(selected);
-              return (
-                <DrawerSection title="履约时间线">
-                  <div style={{ display: 'flex', alignItems: 'center', gap: 10, marginBottom: 'var(--space-3)', flexWrap: 'wrap' }}>
-                    <span style={{ padding: '2px 10px', borderRadius: 999, fontSize: 12, fontWeight: 600, background: sc.bg, color: sc.color }}>
-                      {FULFILLMENT_STAGE_LABELS[stage]}
-                    </span>
-                    <span style={{ fontSize: 12, color: 'var(--color-neutral-400)' }}>
-                      {cancelled
-                        ? '订单已取消（下单人未开始发货前取消，或已发起退货），不再进入履约流程'
-                        : `已发 ${progress.shipped} / ${progress.ordered} 件 · 发货单 ${progress.packages.length} 个`}
-                    </span>
-                  </div>
-                  <div style={{ display: 'flex', alignItems: 'flex-start' }}>
-                    {TIMELINE_STEPS.map((st, i) => {
-                      const done = !cancelled && i < activeIdx;
-                      const active = !cancelled && i === activeIdx;
-                      const reached = done || active;
-                      const accent = 'var(--pk-accent)';
-                      const timeOf = [arrival, times['接单时间'] ?? '—', times['发货时间'] ?? '—', times['妥投时间'] ?? '—', times['确收时间'] ?? '—'][i];
-                      return (
-                        <div key={st} style={{ flex: 1, minWidth: 0, display: 'flex', flexDirection: 'column', alignItems: 'center' }}>
-                          <div style={{ display: 'flex', alignItems: 'center', width: '100%' }}>
-                            <span style={{ flex: 1, height: 2, background: i === 0 ? 'transparent' : (i <= activeIdx ? accent : 'var(--color-neutral-200)') }} />
-                            <span
-                              style={{
-                                width: 22, height: 22, borderRadius: '50%', flexShrink: 0, display: 'flex', alignItems: 'center', justifyContent: 'center',
-                                fontSize: 11, fontWeight: 600,
-                                background: reached ? accent : 'var(--color-neutral-0)',
-                                border: `2px solid ${reached ? accent : 'var(--color-neutral-200)'}`,
-                                color: reached ? '#fff' : 'var(--color-neutral-400)',
-                                boxShadow: active ? '0 0 0 4px rgba(192,137,43,0.16)' : undefined,
-                              }}
-                            >
-                              {done ? '✓' : i + 1}
-                            </span>
-                            <span style={{ flex: 1, height: 2, background: i === TIMELINE_STEPS.length - 1 ? 'transparent' : (i < activeIdx ? accent : 'var(--color-neutral-200)') }} />
-                          </div>
-                          <div style={{ marginTop: 8, fontSize: 12, fontWeight: active ? 600 : 500, color: active ? 'var(--pk-accent)' : reached ? 'var(--color-neutral-800)' : 'var(--color-neutral-400)', whiteSpace: 'nowrap' }}>
-                            {TIMELINE_LABELS[st] ?? FULFILLMENT_STAGE_LABELS[st]}
-                          </div>
-                          <div className="mono" style={{ marginTop: 2, fontSize: 12, color: reached ? 'var(--color-neutral-600)' : 'var(--color-neutral-400)', whiteSpace: 'nowrap' }}>
-                            {timeOf}
-                          </div>
-                        </div>
-                      );
-                    })}
-                  </div>
-                  <div style={{ marginTop: 'var(--space-3)', fontSize: 'var(--text-xs)', color: 'var(--color-neutral-400)', lineHeight: 1.7 }}>
-                    接单后按商品填写本次发货数量生成销售发货单；<strong>全部数量发出</strong>才进入「运输中」，全部发货单妥投进入「已妥投」，全部确收进入「已确收」。
-                    未发完的剩余部分仍停留在「已接单」，可多次部分发货。
-                  </div>
-                </DrawerSection>
-              );
-            })()}
-
             {/* 商品明细置顶：合作商打开订单先看到要发什么；不展示平台对客户的市场价 / 销售报价 */}
             {(() => {
               const progress = progressOf(selected);
+              const hasQuote = selected.items.some((it) => it.quotePrice !== undefined);
               return (
                 <DrawerSection title={`商品明细（${selected.items.length} 种 · 已发 ${progress.shipped}/${progress.ordered} 件）`}>
                   <table className="detail-inline-table">
                     <thead>
                       <tr>
-                        <th style={{ width: 44 }}>序号</th><th style={{ width: 60 }}>图片</th><th>商品名称</th><th style={{ width: 90 }}>品牌</th>
-                        <th style={{ width: 110 }}>规格</th><th style={{ width: 80 }}>数量</th><th style={{ width: 100 }}>单价</th>
-                        <th style={{ width: 100, textAlign: 'right' }}>小计</th><th style={{ width: 110 }}>发货进度</th>
+                        <th style={{ width: 44 }}>序号</th><th style={{ width: 70 }}>图片</th><th>商品名称</th><th style={{ width: 90 }}>品牌</th>
+                        <th style={{ width: 110 }}>规格</th><th style={{ width: 80 }}>数量</th><th style={{ width: 120 }}>单价（结算价）</th>
+                        {hasQuote && <th style={{ width: 100 }}>报价</th>}
+                        <th style={{ width: 100, textAlign: 'right' }}>小计</th>
                       </tr>
                     </thead>
                     <tbody>
                       {selected.items.map((it, i) => {
                         const prod = teaProducts.find((x) => x.id === (it as { productId?: string }).productId) ?? teaProducts.find((x) => x.name === it.productName);
                         const img = prod?.mainImages?.[0];
-                        const shippedQty = progress.packages.reduce((sum, pk) => sum + pk.items.filter((x) => x.productName === it.productName).reduce((a, x) => a + x.qty, 0), 0);
                         return (
                           <tr key={i}>
                             <td className="mono" style={{ color: 'var(--color-neutral-400)' }}>{i + 1}</td>
                             <td>{img
-                              ? <img src={img} alt={it.productName} style={{ width: 40, height: 40, objectFit: 'cover', borderRadius: 'var(--radius-sm)', border: '1px solid var(--color-neutral-100)' }} />
-                              : <span style={{ display: 'inline-flex', width: 40, height: 40, borderRadius: 'var(--radius-sm)', background: 'var(--color-neutral-100)', alignItems: 'center', justifyContent: 'center', fontSize: 10, color: 'var(--color-neutral-400)' }}>无图</span>}
+                              ? <img
+                                  src={img}
+                                  alt={productDisplayName(it.productName, (it as { productId?: string }).productId)}
+                                  title="点击查看大图"
+                                  onClick={() => setImgPreview(img)}
+                                  style={{ width: 50, height: 50, objectFit: 'cover', borderRadius: 'var(--radius-sm)', border: '1px solid var(--color-neutral-100)', cursor: 'zoom-in' }}
+                                />
+                              : <span style={{ display: 'inline-flex', width: 50, height: 50, borderRadius: 'var(--radius-sm)', background: 'var(--color-neutral-100)', alignItems: 'center', justifyContent: 'center', fontSize: 10, color: 'var(--color-neutral-400)' }}>无图</span>}
                             </td>
-                            <td style={{ fontWeight: 'var(--font-medium)' }}>{it.productName}</td>
+                            <td style={{ fontWeight: 'var(--font-medium)' }}>{productDisplayName(it.productName, (it as { productId?: string }).productId)}</td>
                             <td>{prod?.brand ?? '—'}</td>
                             <td style={{ fontSize: 'var(--text-sm)', color: 'var(--color-neutral-500)' }}>{specOfProductName(it.productName, it.spec)}</td>
                             <td className="mono">{it.quantity}</td>
-                            <td className="mono">{money(it.price)}</td>
-                            <td className="mono" style={{ textAlign: 'right', fontWeight: 'var(--font-medium)' }}>{money(it.price * it.quantity)}</td>
-                            <td>
-                              <span className="mono" style={{ fontWeight: 500, color: shippedQty > 0 ? '#01795D' : 'var(--color-neutral-400)' }}>已发 {shippedQty} / {it.quantity}</span>
+                            <td className="mono">
+                              {money(it.price)}
+                              {it.settlementPrice !== undefined && (
+                                <span style={{ color: 'var(--color-neutral-500)', fontSize: 'var(--text-xs)' }}>（{money(it.settlementPrice)}）</span>
+                              )}
                             </td>
+                            {hasQuote && <td className="mono">{it.quotePrice !== undefined ? money(it.quotePrice) : '—'}</td>}
+                            <td className="mono" style={{ textAlign: 'right', fontWeight: 'var(--font-medium)' }}>{money(it.price * it.quantity)}</td>
                           </tr>
                         );
                       })}
                     </tbody>
                   </table>
+                  <div style={{ fontSize: 'var(--text-sm)', textAlign: 'right', borderTop: '1px solid var(--color-neutral-100)', marginTop: 'var(--space-3)', paddingTop: 'var(--space-3)' }}>
+                    合计：<strong className="mono" style={{ color: 'var(--pk-accent)', fontSize: 'var(--text-md)' }}>{money(selected.items.reduce((sum, it) => sum + it.price * it.quantity, 0))}</strong>
+                  </div>
                 </DrawerSection>
               );
             })()}
+
+            {selected.deliveryMode !== 'warehouse' && (
+              <DrawerSection
+                title={(
+                  <span style={{ display: 'inline-flex', alignItems: 'center', gap: 8 }}>
+                    <span>收货信息</span>
+                    <button
+                      type="button"
+                      className="pk-link"
+                      style={{ fontSize: 12, background: 'none', border: 0, padding: 0, cursor: 'pointer', fontFamily: 'inherit', color: 'var(--color-module-current-secondary)' }}
+                      onClick={() => copyField(
+                        `收货人：${selected.receiver}\n联系电话：${selected.receiverPhone}\n详细地址：${selected.receiverAddress}`,
+                        '一键复制完成',
+                      )}
+                    >一键复制</button>
+                  </span>
+                )}
+              >
+                <InfoGrid cols={4}>
+                  <InfoItem label="收货人">{selected.receiver}</InfoItem>
+                  <InfoItem label="联系电话" mono>{selected.receiverPhone}</InfoItem>
+                  <InfoItem label="收货地区">{regionTextOf(selected.customerRegion, selected.receiverAddress)}</InfoItem>
+                  <InfoItem label="详细地址">{selected.receiverAddress || '—'}</InfoItem>
+                  <InfoItem label="备注" span={4}>{selected.remark || '—'}</InfoItem>
+                </InfoGrid>
+              </DrawerSection>
+            )}
+            {selected.deliveryMode === 'warehouse' && (
+              <DrawerSection
+                title={(
+                  <span style={{ display: 'inline-flex', alignItems: 'center', gap: 8 }}>
+                    <span>入仓收货信息</span>
+                    <button
+                      type="button"
+                      className="pk-link"
+                      style={{ fontSize: 12, background: 'none', border: 0, padding: 0, cursor: 'pointer', fontFamily: 'inherit', color: 'var(--color-module-current-secondary)' }}
+                      onClick={() => copyField(
+                        `入仓收货人：${selected.warehouseReceiver || '—'}\n联系电话：${selected.warehousePhone || '—'}\n入仓地区：${selected.warehouseRegion || '—'}\n详细地址：${selected.warehouseAddress || '—'}`,
+                        '一键复制完成',
+                      )}
+                    >一键复制</button>
+                  </span>
+                )}
+              >
+                <InfoGrid cols={4}>
+                  <InfoItem label="入仓收货人">{selected.warehouseReceiver || '—'}</InfoItem>
+                  <InfoItem label="联系电话" mono>{selected.warehousePhone || '—'}</InfoItem>
+                  <InfoItem label="入仓地区">{selected.warehouseRegion || '—'}</InfoItem>
+                  <InfoItem label="详细地址">{selected.warehouseAddress || '—'}</InfoItem>
+                  <InfoItem label="备注" span={4}>{selected.remark || '—'}</InfoItem>
+                </InfoGrid>
+              </DrawerSection>
+            )}
+            <DrawerSection title="订单信息">
+              <InfoGrid cols={4}>
+                <InfoItem label="销售履约单号" mono emph>{selected.code}</InfoItem>
+                <InfoItem label="客户名称">{selected.customerName}</InfoItem>
+                <InfoItem label="销售路径">{salesPathTextOf(selected)}</InfoItem>
+                <InfoItem label="配送方式">{PARTNER_DELIVERY_LABELS[selected.deliveryMode]}</InfoItem>
+                <InfoItem label="合作模式">{PARTNER_COOP_LABELS[selected.coopMode]}</InfoItem>
+                <InfoItem label="来源类型">{selected.transferKind ? SOURCE_TYPE_LABELS[selected.transferKind] : '—'}</InfoItem>
+                <InfoItem label="订单状态">{selected.status === 'pending' && selected.compareSigned ? '已接单-比单中' : PARTNER_ORDER_STATUS_LABELS[selected.status]}</InfoItem>
+                <InfoItem label="下单日期">{selected.orderDate}</InfoItem>
+                <InfoItem label="预计发货">{selected.expectedShipDate}</InfoItem>
+                <InfoItem label="总金额" mono emph valueStyle={{ color: 'var(--color-module-current-base)' }}>{money(selected.totalAmount)}</InfoItem>
+                {selected.compareFloorNote && <InfoItem label="比单报价规则" span={4}>{selected.compareFloorNote}</InfoItem>}
+                {selected.sourceReport && (
+                  <InfoItem label="转入来源" span={4}>
+                    {PARTNER_TRANSFER_KIND_LABELS[selected.transferKind ?? 'product']}
+                    {' '}（报备编号 <span className="mono">{selected.sourceReport}</span>，审批通过后自动转入）
+                  </InfoItem>
+                )}
+                {selected.transferKind === 'order-opportunity' && (
+                  <InfoItem label="履约方式" span={4}>商机报备订单，由平台进货发货处理，本终端仅同步展示、无需履约</InfoItem>
+                )}
+              </InfoGrid>
+            </DrawerSection>
 
             {/* 发货记录：每次发货一张发货单，按发货单跟踪物流 */}
             <DrawerSection title={`发货记录（${progressOf(selected).packages.length} 个发货单）`}>
@@ -1354,56 +1456,36 @@ export default function PartnerOrders() {
               </div>
             </DrawerSection>
 
-            <DrawerSection title="收货信息">
-              <InfoGrid>
-                <InfoItem label="收货人">{selected.receiver}</InfoItem>
-                <InfoItem label="联系电话" mono>{selected.receiverPhone}</InfoItem>
-                <InfoItem label="收货地区">{regionTextOf(selected.customerRegion, selected.receiverAddress)}</InfoItem>
-                <InfoItem label="详细地址" span={3}>{selected.receiverAddress || '—'}</InfoItem>
-                <InfoItem label="备注" span={3}>{selected.remark || '—'}</InfoItem>
-              </InfoGrid>
-            </DrawerSection>
-            {selected.deliveryMode === 'warehouse' && (
-              <DrawerSection title="入仓收货信息">
-                <InfoGrid>
-                  <InfoItem label="入仓收货人">{selected.warehouseReceiver || '—'}</InfoItem>
-                  <InfoItem label="联系电话" mono>{selected.warehousePhone || '—'}</InfoItem>
-                  <InfoItem label="入仓地区">{selected.warehouseRegion || '—'}</InfoItem>
-                  <InfoItem label="详细地址" span={3}>{selected.warehouseAddress || '—'}</InfoItem>
-                </InfoGrid>
-              </DrawerSection>
-            )}
-            <DrawerSection title="订单信息">
-              <InfoGrid>
-                <InfoItem label="销售履约单号" mono emph>{selected.code}</InfoItem>
-                <InfoItem label="客户名称">{selected.customerName}</InfoItem>
-                <InfoItem label="客户类型">{selected.customerType}</InfoItem>
-                <InfoItem label="配送方式">{PARTNER_DELIVERY_LABELS[selected.deliveryMode]}</InfoItem>
-                <InfoItem label="合作模式">{PARTNER_COOP_LABELS[selected.coopMode]}</InfoItem>
-                <InfoItem label="来源类型">{selected.transferKind ? SOURCE_TYPE_LABELS[selected.transferKind] : '—'}</InfoItem>
-                <InfoItem label="订单状态">{selected.status === 'pending' && selected.compareSigned ? '待接单-比单中' : PARTNER_ORDER_STATUS_LABELS[selected.status]}</InfoItem>
-                <InfoItem label="下单日期">{selected.orderDate}</InfoItem>
-                <InfoItem label="预计发货">{selected.expectedShipDate}</InfoItem>
-                <InfoItem label="总金额" mono emph valueStyle={{ color: 'var(--color-module-current-base)' }}>{money(selected.totalAmount)}</InfoItem>
-                {selected.compareFloorNote && <InfoItem label="比单底价" span={3}>{selected.compareFloorNote}</InfoItem>}
-                {selected.sourceReport && (
-                  <InfoItem label="转入来源" span={3}>
-                    {PARTNER_TRANSFER_KIND_LABELS[selected.transferKind ?? 'product']}
-                    {' '}（报备编号 <span className="mono">{selected.sourceReport}</span>，审批通过后自动转入）
-                  </InfoItem>
-                )}
-                {selected.transferKind === 'order-opportunity' && (
-                  <InfoItem label="履约方式" span={3}>商机报备订单，由平台进货发货处理，本终端仅同步展示、无需履约</InfoItem>
-                )}
-              </InfoGrid>
-            </DrawerSection>
-
           </>
         )}
       </DetailDrawer>
 
       {/* 弹窗：比单报名 / 比单管理 / 发货 / 退货处理 */}
       {signUpOf && <SignUpDialog state={signUpOf} tick={tick} myId={myId} myName={myName} onClose={() => setSignUpOf(null)} onDone={flash} />}
+      {cancelCompareOf && (
+        <div
+          onClick={() => setCancelCompareOf(null)}
+          style={{ position: 'fixed', inset: 0, zIndex: 1200, background: 'rgba(15,23,42,0.45)', display: 'flex', alignItems: 'center', justifyContent: 'center' }}
+        >
+          <div className="category-dialog" onClick={(e) => e.stopPropagation()} style={{ width: 400, maxWidth: '92vw', textAlign: 'center', padding: 'var(--space-5)' }}>
+            <div style={{ fontSize: 'var(--text-lg)', fontWeight: 'var(--font-semibold)', marginBottom: 'var(--space-2)' }}>确认取消报名？</div>
+            <div style={{ fontSize: 'var(--text-sm)', color: 'var(--color-neutral-500)', lineHeight: 1.8, marginBottom: 'var(--space-4)' }}>
+              取消后将放弃本次比单报名，该订单不再出现在待接单中，且不可再参与报名。
+            </div>
+            <div style={{ display: 'flex', justifyContent: 'center', gap: 'var(--space-2)' }}>
+              <Button variant="ghost" onClick={() => setCancelCompareOf(null)}>再想想</Button>
+              <Button
+                variant="danger"
+                onClick={() => {
+                  const res = useOrderFlowStore.getState().cancelCompareSignUp(cancelCompareOf.id.replace('ext_', ''), myId);
+                  setCancelCompareOf(null);
+                  flash(res.msg);
+                }}
+              >确认取消报名</Button>
+            </div>
+          </div>
+        </div>
+      )}
       {compareMgmtOpen && <CompareMgmtDialog myId={myId} myName={myName} tick={tick} onClose={() => setCompareMgmtOpen(false)} />}
       {shipOf && <ShipDialog state={shipOf} onClose={() => setShipOf(null)} onDone={flash} />}
       {returnsOpen && (
@@ -1421,27 +1503,63 @@ export default function PartnerOrders() {
       {/* 物流跟踪弹窗（点击列表「包裹物流」列的物流公司 / 单号） */}
       {logView && <LogisticsTrailDialog view={logView} onClose={() => setLogView(null)} />}
 
+      {/* 商品图片大图预览（与商品详情页主图一致：400×400 正方形） */}
+      {imgPreview && (
+        <div className="category-dialog-overlay" onClick={() => setImgPreview(null)} style={{ zIndex: 1100 }}>
+          <div onClick={(e) => e.stopPropagation()} style={{ display: 'flex', flexDirection: 'column', alignItems: 'center', gap: 'var(--space-3)' }}>
+            <div style={{
+              width: 400, height: 400, borderRadius: 'var(--radius-lg)', overflow: 'hidden',
+              background: '#fff', border: '1px solid var(--color-neutral-150)',
+              display: 'flex', alignItems: 'center', justifyContent: 'center',
+            }}>
+              <img src={imgPreview} alt="商品图片" style={{ maxWidth: '100%', maxHeight: '100%', objectFit: 'contain' }} />
+            </div>
+            <Button variant="ghost" onClick={() => setImgPreview(null)}>关闭</Button>
+          </div>
+        </div>
+      )}
+
       {/* 接单确认弹窗：展示订单商品列表，确认接单 / 关闭 */}
       {acceptOf && (
         <div className="category-dialog-overlay" onClick={() => setAcceptOf(null)}>
-          <div className="category-dialog" onClick={(e) => e.stopPropagation()} style={{ width: 660, maxWidth: '94vw' }}>
+          <div className="category-dialog" onClick={(e) => e.stopPropagation()} style={{ width: 780, maxWidth: '94vw' }}>
             <div style={{ fontSize: 'var(--text-lg)', fontWeight: 'var(--font-semibold)', marginBottom: 4 }}>确认接单 · {acceptOf.code}</div>
             <div style={{ fontSize: 13, color: 'var(--color-neutral-500)', marginBottom: 16, lineHeight: 1.7 }}>
-              {acceptOf.customerName}（{acceptOf.customerType}）· {PARTNER_DELIVERY_LABELS[acceptOf.deliveryMode]} · 订单金额 <span className="mono" style={{ color: 'var(--pk-accent)', fontWeight: 600 }}>{money(acceptOf.totalAmount)}</span>
+              {acceptOf.customerName} · {PARTNER_DELIVERY_LABELS[acceptOf.deliveryMode]} · 订单金额 <span className="mono" style={{ color: 'var(--pk-accent)', fontWeight: 600 }}>{money(acceptOf.totalAmount)}</span>
               <br />接单后请按期备货发货，发货后状态自动流转为「运输中」。
             </div>
             <table className="detail-inline-table">
-              <thead><tr><th>商品名称</th><th>规格</th><th>数量</th><th>单价</th><th>小计</th></tr></thead>
+              <thead><tr><th style={{ width: 44 }}>序号</th><th style={{ width: 48 }}>图片</th><th>商品名称</th><th>规格</th><th>数量</th><th>单价（结算价）</th><th>小计</th></tr></thead>
               <tbody>
-                {acceptOf.items.map((it, i) => (
-                  <tr key={`${it.productName}-${i}`}>
-                    <td style={{ fontWeight: 'var(--font-medium)' }}>{it.productName}</td>
-                    <td>{specOfProductName(it.productName, it.spec)}</td>
-                    <td className="mono">{it.quantity}</td>
-                    <td className="mono">{money(it.price)}</td>
-                    <td className="mono" style={{ fontWeight: 600 }}>{money(it.price * it.quantity)}</td>
-                  </tr>
-                ))}
+                {acceptOf.items.map((it, i) => {
+                  const prod = teaProducts.find((x) => x.id === (it as { productId?: string }).productId) ?? teaProducts.find((x) => x.name === it.productName);
+                  const img = prod?.mainImages?.[0];
+                  return (
+                    <tr key={`${it.productName}-${i}`}>
+                      <td className="mono" style={{ color: 'var(--color-neutral-400)' }}>{i + 1}</td>
+                      <td>{img
+                        ? <img
+                            src={img}
+                            alt={productDisplayName(it.productName, (it as { productId?: string }).productId)}
+                            title="点击查看大图"
+                            onClick={() => setImgPreview(img)}
+                            style={{ width: 25, height: 25, objectFit: 'cover', borderRadius: 'var(--radius-sm)', border: '1px solid var(--color-neutral-100)', cursor: 'zoom-in' }}
+                          />
+                        : <span title="无图" style={{ display: 'inline-block', width: 25, height: 25, borderRadius: 'var(--radius-sm)', background: 'var(--color-neutral-100)' }} />}
+                      </td>
+                      <td style={{ fontWeight: 'var(--font-medium)' }}>{productDisplayName(it.productName, it.productId)}</td>
+                      <td>{specOfProductName(it.productName, it.spec)}</td>
+                      <td className="mono">{it.quantity}</td>
+                      <td className="mono">
+                        {money(it.price)}
+                        {it.settlementPrice !== undefined && (
+                          <span style={{ color: 'var(--color-neutral-500)', fontSize: 'var(--text-xs)' }}>（{money(it.settlementPrice)}）</span>
+                        )}
+                      </td>
+                      <td className="mono" style={{ fontWeight: 600 }}>{money(it.price * it.quantity)}</td>
+                    </tr>
+                  );
+                })}
               </tbody>
             </table>
             <div style={{ display: 'flex', justifyContent: 'flex-end', gap: 10, marginTop: 20 }}>

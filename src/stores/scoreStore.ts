@@ -23,7 +23,7 @@ const nowStamp = () => {
 
 /** 台账种子（积分申报评估与处罚示例） */
 const seedEntries: PartnerScoreEntry[] = [
-  { id: 'se_m_1', supplierId: '11', supplierName: '杭州云茶供应链管理有限公司', dimension: 'marketing', delta: 2, reason: '积分申报评估通过（客户拜访 · 苏州吴门茶事）', time: '2026-11-10', refCode: 'SB-0002', operator: '管理员' },
+  { id: 'se_m_1', supplierId: '11', supplierName: '杭州云茶供应链管理有限公司', dimension: 'marketing', delta: 2, reason: '积分申报评估通过（客户拜访 · 大益茶体验馆）', time: '2026-11-10', refCode: 'SB-0002', operator: '管理员' },
   { id: 'se_3_1', supplierId: '3', supplierName: '八马茶业股份有限公司', dimension: 'penalty', delta: -10, reason: '客户投诉包装破损（已赔付）', time: '2026-09-15', operator: '管理员' },
   { id: 'se_11_1', supplierId: '11', supplierName: '杭州云茶供应链管理有限公司', dimension: 'penalty', delta: -10, reason: '客户投诉迟发未提前报备', time: '2026-09-19', operator: '管理员' },
 ];
@@ -33,13 +33,13 @@ const seedClaims: MarketingClaim[] = [
   {
     id: 'sb_2', code: 'SB-0002', supplierId: '11', supplierName: '杭州云茶供应链管理有限公司',
     claimType: 'visit',
-    title: '客户线下拜访（苏州吴门茶事）', description: '赴苏州拜访客户吴门茶事主理人，洽谈春季供货计划与茶培训推介，客户意向积极。',
+    title: '客户线下拜访（大益茶体验馆）', description: '赴广州拜访大益茶体验馆陈经理，洽谈春季供货计划与茶培训推介，客户意向积极。',
     status: 'approved', score: 2, submitTime: '2026-11-08 10:20', reviewTime: '2026-11-10 09:00', reviewer: '管理员', reviewNote: '拜访记录完整，评估 +2 分',
   },
   {
     id: 'sb_1', code: 'SB-0001', supplierId: '3', supplierName: '八马茶业股份有限公司',
     claimType: 'visit',
-    title: '客户线下拜访（北京马连道茶城）', description: '拜访马连道茶城三家门店客户，收集秋季采购需求。',
+    title: '客户线下拜访（华茗堂茶庄）', description: '赴北京拜访华茗堂茶庄张明华，收集秋季采购需求与门店培训意向。',
     status: 'pending', submitTime: '2026-11-14 16:00',
   },
 ];

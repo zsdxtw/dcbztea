@@ -9,6 +9,7 @@ import { useInventoryStore } from '../../stores/inventoryStore';
 import SelfOrderDetailDrawer from '../../components/selfop/SelfOrderDetailDrawer';
 import { isSelfOrder } from './selfopShared';
 import { teaProducts } from '../../data/teaProducts';
+import { productDisplayName } from '../../utils/productSpec';
 import { PURCHASE_CONFIRM_LABELS, PURCHASE_EXEC_LABELS, PURCHASE_BUSINESS_TYPE_LABELS, purchaseBusinessTypeOf } from '../../types';
 
 const money = (n: number) => `¥${Math.round(n).toLocaleString()}`;
@@ -80,7 +81,7 @@ export default function SelfopPurchase({ embedded = false }: { embedded?: boolea
               <span key="c" className="cell-mono-emph">{a.code}</span>,
               <span key="so" className="mono" style={{ fontSize: 'var(--text-sm)' }}>{a.orderCode ?? '—'}</span>,
               <span key="ad" style={{ fontSize: 'var(--text-sm)', color: (a.allowDirect ?? true) ? '#01795D' : '#B26A00' }}>{(a.allowDirect ?? true) ? '允许' : '仅入库'}</span>,
-              <span key="i" style={{ fontSize: 'var(--text-sm)' }}>{a.items.map((it) => `${it.productName}×${it.qty}`).join('、')}</span>,
+              <span key="i" style={{ fontSize: 'var(--text-sm)' }}>{a.items.map((it) => `${productDisplayName(it.productName, it.productId)}×${it.qty}`).join('、')}</span>,
               <span key="e" className="mono" style={{ fontSize: 'var(--text-xs)' }}>{a.expectedDate ?? '—'}</span>,
               <span key="st">{pill(a.status === 'pending' ? '待下单' : a.status === 'ordered' ? '已转采购单' : '已取消',
                 a.status === 'pending' ? '#FBF3E2' : a.status === 'ordered' ? '#E8F5E9' : '#F5F5F5',
@@ -109,7 +110,7 @@ export default function SelfopPurchase({ embedded = false }: { embedded?: boolea
               <span key="s" className="cell-emph">{d.supplierName}</span>,
               <span key="t" style={{ fontSize: 'var(--text-sm)' }}>{PURCHASE_BUSINESS_TYPE_LABELS[purchaseBusinessTypeOf(d)]}</span>,
               <span key="i" style={{ fontSize: 'var(--text-sm)', whiteSpace: 'nowrap' }}>
-                {d.items[0]?.productName}{d.items.length > 1 ? ` 等${d.items.length}种` : ''}
+                {productDisplayName(d.items[0]?.productName, d.items[0]?.productId)}{d.items.length > 1 ? ` 等${d.items.length}种` : ''}
                 <span className="mono">（{d.items.reduce((s, it) => s + it.shippedQty, 0)}/{d.items.reduce((s, it) => s + it.quantity, 0)}）</span>
               </span>,
               <span key="a" className="mono">{money(d.amount)}</span>,
@@ -134,7 +135,7 @@ export default function SelfopPurchase({ embedded = false }: { embedded?: boolea
             <div style={{ marginBottom: 'var(--space-2)' }}>
               <label className="drawer-label">商品</label>
               <select className="filter-select" style={{ width: '100%' }} value={productId} onChange={(e) => setProductId(e.target.value)}>
-                {teaProducts.map((p) => <option key={p.id} value={p.id}>{p.name}</option>)}
+                {teaProducts.map((p) => <option key={p.id} value={p.id}>{productDisplayName(p.name, p.id)}</option>)}
               </select>
             </div>
             <div style={{ display: 'flex', gap: 'var(--space-3)', marginBottom: 'var(--space-2)' }}>

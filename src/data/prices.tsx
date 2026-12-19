@@ -6,30 +6,22 @@
  */
 import type { PurchasePriceRule, VipPriceRule } from '../types';
 import { teaProducts } from './teaProducts';
+import { supplierItems } from './suppliers';
+import { customerItems, CUSTOMER_TYPE_LABELS } from './customers';
 
-/* ── 供应商列表（与 ProductPrice.tsx 保持一致；type 用于区分品牌商/合作商报价） ── */
-export const PRICE_SUPPLIERS = [
-  { id: 's1', name: '西湖龙井合作社', type: 'brand' as const },
-  { id: 's2', name: '武夷山茶业', type: 'partner' as const },
-  { id: 's3', name: '安溪铁观音集团', type: 'partner' as const },
-  { id: 's4', name: '福鼎白茶厂', type: 'partner' as const },
-  { id: 's5', name: '云南普洱茶业', type: 'partner' as const },
-  { id: 's6', name: '正山堂茶业', type: 'brand' as const },
-  { id: 's7', name: '八马茶业供应链', type: 'partner' as const },
-  { id: 's8', name: '大益集团', type: 'brand' as const },
-];
+/* ── 供应商列表：直接取合作商主数据（type 用于区分品牌商/合作商报价） ── */
+export const PRICE_SUPPLIERS = supplierItems.map((s) => ({
+  id: s.id,
+  name: s.name,
+  type: (s.types.includes('brand') ? 'brand' : 'partner') as 'brand' | 'partner',
+}));
 
-/* ── 客户列表（与 ProductPrice.tsx 保持一致） ── */
-export const PRICE_CUSTOMERS = [
-  { id: 'c1', name: '华茗堂茶庄', type: '直营' },
-  { id: 'c2', name: '清心茶坊', type: '直营' },
-  { id: 'c3', name: '浦发银行', type: '间营' },
-  { id: 'c4', name: '交通银行', type: '间营' },
-  { id: 'c5', name: '天福茗茶（渠道）', type: '渠道' },
-  { id: 'c6', name: '八马茶业（渠道）', type: '渠道' },
-  { id: 'c7', name: '茶道达人小李', type: '带货' },
-  { id: 'c8', name: '茗香阁直播', type: '带货' },
-];
+/* ── 客户列表：直接取客户主数据 ── */
+export const PRICE_CUSTOMERS = customerItems.map((c) => ({
+  id: c.id,
+  name: c.name,
+  type: CUSTOMER_TYPE_LABELS[c.type].replace('客户', ''),
+}));
 
 /* ── 采购价规则数据 ── */
 function generatePurchasePriceRules(): PurchasePriceRule[] {

@@ -4,7 +4,7 @@
  * 支持部分商品 / 部分数量退货（校验剩余可退数量），提交后按履约主体自动推送至合作商工作台或自营履约。
  */
 import { useEffect, useMemo, useState } from 'react';
-import { specOfProduct } from '../../utils/productSpec';
+import { productDisplayName, specOfProduct } from '../../utils/productSpec';
 import Button from '../common/Button';
 import { useOrderFlowStore } from '../../stores/orderFlowStore';
 import { useReturnStore } from '../../stores/returnStore';
@@ -140,7 +140,7 @@ export default function SalesReturnCreateDialog({ open, onClose, onCreated, init
     if (chosenItems.length === 0) { setErr('请至少为一种商品填写退货数量'); return; }
     for (const x of chosenItems) {
       if (!Number.isInteger(x.qty) || x.qty < 1 || x.qty > x.remain) {
-        setErr(`「${x.it.productName}」退货数量需在 1 ~ ${x.remain} 之间`);
+        setErr(`「${productDisplayName(x.it.productName, x.it.productId)}」退货数量需在 1 ~ ${x.remain} 之间`);
         return;
       }
     }
@@ -277,7 +277,7 @@ export default function SalesReturnCreateDialog({ open, onClose, onCreated, init
                     const q = qtyMap[idx] ?? 0;
                     return (
                       <tr key={idx}>
-                        <td style={{ fontWeight: 'var(--font-medium)' }}>{it.productName}</td>
+                        <td style={{ fontWeight: 'var(--font-medium)' }}>{productDisplayName(it.productName, it.productId)}</td>
                         <td>{specOfProduct(it.productId, it.spec)}</td>
                         <td className="mono" style={{ textAlign: 'right' }}>{money(it.price)}</td>
                         <td className="mono" style={{ textAlign: 'right' }}>{it.quantity}</td>

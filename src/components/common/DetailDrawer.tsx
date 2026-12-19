@@ -177,12 +177,12 @@ export function InfoItem({
 }: {
   label: ReactNode;
   children: ReactNode;
-  span?: 2 | 3;
+  span?: 2 | 3 | 4;
   emph?: boolean;
   mono?: boolean;
   valueStyle?: React.CSSProperties;
 }) {
-  const cls = `detail-info-item${span === 2 ? ' span-2' : span === 3 ? ' span-3' : ''}`;
+  const cls = `detail-info-item${span === 2 ? ' span-2' : span === 3 ? ' span-3' : span === 4 ? ' span-4' : ''}`;
   const vCls = `detail-info-value${emph ? ' emph' : ''}${mono ? ' mono' : ''}`;
   return (
     <div className={cls}>

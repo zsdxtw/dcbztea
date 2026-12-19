@@ -10,6 +10,7 @@ import Table from '../../components/common/Table';
 import Button from '../../components/common/Button';
 import { useInventoryStore, productNameOf } from '../../stores/inventoryStore';
 import { useOrderFlowStore } from '../../stores/orderFlowStore';
+import { productDisplayName } from '../../utils/productSpec';
 import type { OutboundDoc } from '../../types';
 
 const money = (n: number) => `¥${Math.round(n).toLocaleString()}`;
@@ -91,7 +92,7 @@ export default function InventorySalesOutbound() {
                 <span key="o" className="mono" style={{ fontSize: 'var(--text-sm)' }}>{order?.code ?? o.orderCode ?? '—'}</span>,
                 <span key="cu" style={{ fontSize: 'var(--text-sm)' }}>{order?.customerName ?? o.customerName ?? '—'}</span>,
                 <span key="w" style={{ fontSize: 'var(--text-sm)' }}>{o.warehouseName}{o.consign ? <span style={{ color: '#0DAFC6' }}> · 寄售</span> : null}</span>,
-                <span key="i" style={{ fontSize: 'var(--text-sm)' }}>{o.items.map((it) => `${it.productName}×${it.qty}`).join('、')}</span>,
+                <span key="i" style={{ fontSize: 'var(--text-sm)' }}>{o.items.map((it) => `${productDisplayName(it.productName, it.productId)}×${it.qty}`).join('、')}</span>,
                 <span key="l" style={{ fontSize: 'var(--text-sm)' }}>{o.logisticsCompany ?? '—'}<span className="mono" style={{ display: 'block', fontSize: 'var(--text-xs)', color: 'var(--color-neutral-400)' }}>{o.trackingNo ?? '—'}</span></span>,
                 <span key="st" style={{ padding: '2px 8px', borderRadius: 'var(--radius-full)', fontSize: 'var(--text-xs)', fontWeight: 500, background: o.status === 'done' ? '#E8F5E9' : o.status === 'void' ? '#F5F5F5' : '#E1F5FE', color: o.status === 'done' ? '#01795D' : o.status === 'void' ? '#9E9E9E' : '#0277BD' }}>
                   {o.status === 'done' ? '已出库' : o.status === 'void' ? '已作废' : '待出库'}
@@ -119,7 +120,7 @@ export default function InventorySalesOutbound() {
               <tbody>
                 {plan.map((p) => (
                   <tr key={p.productId}>
-                    <td style={{ fontWeight: 'var(--font-medium)' }}>{p.productName}</td>
+                    <td style={{ fontWeight: 'var(--font-medium)' }}>{productDisplayName(p.productName, p.productId)}</td>
                     <td className="mono">{p.qty}</td>
                     <td className="mono" style={{ color: p.available < p.qty ? '#C13A54' : '#01795D' }}>{p.available}</td>
                     <td style={{ fontSize: 'var(--text-sm)' }}>
@@ -146,7 +147,7 @@ export default function InventorySalesOutbound() {
             {notice && <div style={{ padding: '8px 12px', background: '#FDECEA', color: '#C13A54', borderRadius: 'var(--radius-md)', fontSize: 'var(--text-sm)', marginBottom: 'var(--space-2)' }}>{notice}</div>}
             <div style={{ fontSize: 'var(--text-xs)', color: 'var(--color-neutral-400)', marginBottom: 'var(--space-3)' }}>
               确认出库后：实物与预留一起减少，写库存流水，生成销售发货单；合作仓寄售库存同步减少。
-              <span style={{ marginLeft: 6 }}>出库商品：{picking.items.map((i) => productNameOf(i.productId)).join('、')}</span>
+              <span style={{ marginLeft: 6 }}>出库商品：{picking.items.map((i) => productDisplayName(productNameOf(i.productId), i.productId)).join('、')}</span>
             </div>
             <div style={{ display: 'flex', justifyContent: 'flex-end', gap: 'var(--space-3)' }}>
               <Button variant="ghost" onClick={() => setPicking(null)}>取消</Button>

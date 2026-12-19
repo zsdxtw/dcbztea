@@ -70,9 +70,9 @@ export const partnerOrders: PartnerOrder[] = [
       { productName: '西湖龙井·明前特级', spec: '50g/罐', quantity: 20, price: 452 },
       { productName: '碧螺春·一级', spec: '100g/袋', quantity: 15, price: 328 },
     ],
-    totalAmount: 13940, deliveryMode: 'direct', coopMode: 'supplier',
+    totalAmount: 13960, deliveryMode: 'direct', coopMode: 'supplier',
     status: 'pending', orderDate: '2026-12-17', expectedShipDate: '2026-12-18',
-    receiver: '林掌柜', receiverPhone: '138****6677', receiverAddress: '江苏南京市秦淮区夫子庙街道贡院街12号',
+    receiver: '张明华', receiverPhone: '010-8234****', receiverAddress: '北京市西城区马连道16号',
     remark: '客户周年庆活动，请优先安排发货',
   },
   {
@@ -82,55 +82,55 @@ export const partnerOrders: PartnerOrder[] = [
     ],
     totalAmount: 11520, deliveryMode: 'warehouse', coopMode: 'supplier',
     status: 'accepted', orderDate: '2026-12-17', expectedShipDate: '2026-12-18',
-    receiver: '清心茶坊收发部', receiverPhone: '139****2210', receiverAddress: '浙江宁波市鄞州区中山东路2001号',
+    receiver: '李雅芳', receiverPhone: '0571-8612****', receiverAddress: '杭州市西湖区龙井路88号',
   },
   {
-    id: 'po3', code: 'XS-2612170001', customerName: '浦发银行', customerType: '平台客户',
+    id: 'po3', code: 'XS-2612170001', customerName: '浦发银行', customerType: '直营客户',
     items: [
       { productName: '金骏眉·特级', spec: '50g/罐', quantity: 12, price: 1024 },
-      { productName: '白毫银针·特级', spec: '50g/罐', quantity: 8, price: 768 },
+      { productName: '白毫银针·特级', spec: '50g/罐', quantity: 8, price: 787 },
     ],
-    totalAmount: 18432, deliveryMode: 'direct', coopMode: 'service',
+    totalAmount: 18584, deliveryMode: 'direct', coopMode: 'service',
     status: 'shipping', orderDate: '2026-12-17', expectedShipDate: '2026-12-17',
-    receiver: '浦发银行采购中心', receiverPhone: '021-5888****', receiverAddress: '上海市浦东新区浦东南路500号',
+    receiver: '赵经理', receiverPhone: '021-6123****', receiverAddress: '上海市浦东新区陆家嘴',
     remark: '走京东慧采平台，需提供随货同行单',
   },
   {
     id: 'po4', code: 'XS-2612160003', customerName: '天福茗茶', customerType: '渠道客户',
     items: [
-      { productName: '铁观音·清香一级', spec: '250g/罐', quantity: 40, price: 208 },
+      { productName: '铁观音·清香一级', spec: '250g/罐', quantity: 40, price: 243 },
     ],
-    totalAmount: 8320, deliveryMode: 'warehouse', coopMode: 'service',
+    totalAmount: 9720, deliveryMode: 'warehouse', coopMode: 'service',
     status: 'transit', orderDate: '2026-12-16', expectedShipDate: '2026-12-17',
-    receiver: '天福物流部', receiverPhone: '0592-566****', receiverAddress: '福建厦门市思明区莲前西路209号',
+    receiver: '林经理', receiverPhone: '0591-8765****', receiverAddress: '福建福州市鼓楼区天福茗茶',
   },
   {
-    id: 'po5', code: 'XS-2612160002', customerName: '交通银行', customerType: '平台客户',
+    id: 'po5', code: 'XS-2612160002', customerName: '交通银行', customerType: '直营客户',
     items: [
-      { productName: '滇红·金芽特级', spec: '100g/罐', quantity: 25, price: 224 },
-      { productName: '祁门红茶·特级', spec: '100g/罐', quantity: 18, price: 368 },
+      { productName: '滇红·金芽特级', spec: '100g/罐', quantity: 25, price: 256 },
+      { productName: '祁门红茶·特级', spec: '100g/罐', quantity: 18, price: 416 },
     ],
-    totalAmount: 12224, deliveryMode: 'direct', coopMode: 'supplier',
+    totalAmount: 13888, deliveryMode: 'direct', coopMode: 'supplier',
     status: 'confirmed', settled: true, orderDate: '2026-12-16', expectedShipDate: '2026-12-16',
-    receiver: '交通银行总务处', receiverPhone: '021-3138****', receiverAddress: '上海市浦东新区银城中路188号',
+    receiver: '孙主管', receiverPhone: '021-5876****', receiverAddress: '上海市黄浦区外滩',
   },
   {
-    id: 'po6', code: 'XS-2612160001', customerName: '茗香阁直播', customerType: '渠道客户',
+    id: 'po6', code: 'XS-2612160001', customerName: '大益茶体验馆', customerType: '渠道客户',
     items: [
-      { productName: '凤凰单丛·蜜兰香', spec: '100g/袋', quantity: 50, price: 374 },
+      { productName: '凤凰单丛·蜜兰香', spec: '100g/袋', quantity: 50, price: 426 },
     ],
-    totalAmount: 18700, deliveryMode: 'direct', coopMode: 'service',
+    totalAmount: 21300, deliveryMode: 'direct', coopMode: 'service',
     status: 'confirmed', settled: true, orderDate: '2026-12-16', expectedShipDate: '2026-12-16',
-    receiver: '茗香阁仓储', receiverPhone: '137****0912', receiverAddress: '广东广州市白云区黄石东路288号',
+    receiver: '陈经理', receiverPhone: '020-3876****', receiverAddress: '广东广州市越秀区大益茶体验馆',
   },
   {
     id: 'po7', code: 'XS-2612150001', customerName: '八马茶业', customerType: '渠道客户',
     items: [
-      { productName: '大红袍·特级', spec: '150g/盒', quantity: 22, price: 494 },
+      { productName: '大红袍·特级', spec: '150g/盒', quantity: 22, price: 547 },
     ],
-    totalAmount: 10868, deliveryMode: 'warehouse', coopMode: 'supplier',
+    totalAmount: 12034, deliveryMode: 'warehouse', coopMode: 'supplier',
     status: 'rejected', orderDate: '2026-12-15', expectedShipDate: '2026-12-17',
-    receiver: '八马供应链', receiverPhone: '0595-266****', receiverAddress: '福建泉州市安溪县凤城镇工业路1号',
+    receiver: '王总', receiverPhone: '0592-5432****', receiverAddress: '福建厦门市思明区八马茶业',
     remark: '库存不足驳回，已与平台沟通改期',
   },
   {
@@ -140,7 +140,7 @@ export const partnerOrders: PartnerOrder[] = [
     ],
     totalAmount: 8480, deliveryMode: 'direct', coopMode: 'supplier',
     status: 'confirmed', settled: true, orderDate: '2026-12-15', expectedShipDate: '2026-12-16',
-    receiver: '品茗轩前厅', receiverPhone: '136****3345', receiverAddress: '安徽合肥市蜀山区长江西路888号',
+    receiver: '陈志远', receiverPhone: '020-8356****', receiverAddress: '广州市天河区珠江新城',
   },
 ];
 
@@ -150,8 +150,8 @@ export const partnerReports: PartnerReport[] = [
     id: 'pr1', code: 'BB20261217001', type: 'order', orderKind: 'self',
     title: '华茗堂茶庄中秋团购订单报备（有货源）',
     customerName: '华茗堂茶庄',
-    expectOrderDate: '2026-12-15', regions: ['江苏/南京市'], validUntil: '2026-12-31',
-    contactName: '林掌柜', contactPhone: '138****6677',
+    expectOrderDate: '2026-12-15', regions: ['北京/北京市'], validUntil: '2026-12-31',
+    contactName: '张明华', contactPhone: '010-8234****',
     productNames: ['西湖龙井·明前特级'],
     summary: '华茗堂茶庄中秋福利团购西湖龙井·明前特级约 60 罐，由我方供货履约，申请有货源订单报备',
     amount: 27120, status: 'pending', submitTime: '2026-12-17 10:30',
@@ -169,33 +169,34 @@ export const partnerReports: PartnerReport[] = [
     partnerName: '杭州云茶供应链管理有限公司',
   },
   {
-    id: 'pr3', code: 'BB20261215003', type: 'product',
+    id: 'pr3', code: 'BB20260910003', type: 'product',
     title: '武夷岩茶·水金龟商品报备（江苏 · 全部客户）',
     customerName: '全部客户',
     productNames: ['武夷岩茶·水金龟'],
     regions: ['江苏'], validUntil: '2027-06-30',
     summary: '武夷山产区水金龟岩茶，轻火慢焙，我方已在江苏区域重点推广，申请该区域该商品订单自动匹配转给我方履约',
-    status: 'approved', submitTime: '2026-12-15 09:15',
-    reviewNote: '商品资质齐全，同意江苏区域报备', reviewTime: '2026-12-16 14:20',
+    status: 'approved', submitTime: '2026-09-10 09:15',
+    reviewNote: '商品资质齐全，同意江苏区域报备', reviewTime: '2026-09-11 14:20',
     partnerName: '杭州云茶供应链管理有限公司',
   },
   {
-    id: 'pr4', code: 'BB20261217004', type: 'region',
-    title: '南京翠竹茶行地区报备（江苏·南京市）',
-    customerName: '南京翠竹茶行',
+    id: 'pr4', code: 'BB20261013004', type: 'region',
+    title: '国网采购中心地区报备（江苏·南京市）',
+    customerName: '国网采购中心',
     regions: ['江苏/南京市'], validUntil: '2027-03-31',
     summary: '该客户在南京地区的全部订单申请报备匹配转给我方（含我方未经营品牌，未经营品牌可协同其他供货商履约）',
-    status: 'pending', submitTime: '2026-12-17 11:40',
+    status: 'approved', submitTime: '2026-10-13 11:40',
+    reviewNote: '客户为南京地区重点直营客户，同意该客户地区订单转由合作商履约', reviewTime: '2026-10-14 10:00',
     partnerName: '杭州云茶供应链管理有限公司',
   },
   {
     id: 'pr5', code: 'BB20261214005', type: 'region',
-    title: '苏州吴门茶事地区报备（江苏·苏州市）',
-    customerName: '苏州吴门茶事',
-    regions: ['江苏/苏州市'], validUntil: '2026-12-31',
-    summary: '个人工作室客户，主打苏州本地茶客社群，申请该客户苏州地区订单转给我方',
+    title: '刘先生地区报备（江苏·南京市）',
+    customerName: '刘先生',
+    regions: ['江苏/南京市'], validUntil: '2026-12-31',
+    summary: '个人客户，主打南京本地茶客社群，申请该客户南京地区订单转给我方',
     status: 'rejected', submitTime: '2026-12-14 11:40',
-    reviewNote: '客户整体转交与现有渠道客户重合，建议并入天福茗茶渠道', reviewTime: '2026-12-15 09:30',
+    reviewNote: '该客户已由商品报备覆盖，地区报备与现有规则重合，暂不通过', reviewTime: '2026-12-15 09:30',
     partnerName: '杭州云茶供应链管理有限公司',
   },
 ];
@@ -203,34 +204,34 @@ export const partnerReports: PartnerReport[] = [
 /* ── 平台待分发订单池（管理台创建的新订单，可被审批通过的报备规则匹配转入合作商名下） ── */
 export const platformOrders: PlatformOrder[] = [
   {
-    id: 'pto1', code: 'XS-2612170006', customerName: '华茗堂茶庄', customerType: '直营客户', customerRegion: '江苏南京',
+    id: 'pto1', code: 'XS-2612170006', customerName: '华茗堂茶庄', customerType: '直营客户', customerRegion: '北京',
     items: [{ productName: '西湖龙井·明前特级', spec: '50g/罐', quantity: 60, price: 452 }],
     totalAmount: 27120, deliveryMode: 'direct', coopMode: 'supplier',
     orderDate: '2026-12-17', expectedShipDate: '2026-12-18',
-    receiver: '林掌柜', receiverPhone: '138****6677', receiverAddress: '江苏南京市秦淮区夫子庙街道贡院街12号',
+    receiver: '张明华', receiverPhone: '010-8234****', receiverAddress: '北京市西城区马连道16号',
     remark: '中秋团购订单，匹配自营订单报备后转合作商履约',
   },
   {
-    id: 'pto2', code: 'XS-2612170007', customerName: '南京翠竹茶行', customerType: '渠道客户', customerRegion: '江苏南京',
+    id: 'pto2', code: 'XS-2612170007', customerName: '国网采购中心', customerType: '直营客户', customerRegion: '江苏南京',
     items: [{ productName: '雨花茶·特级', spec: '100g/罐', quantity: 30, price: 268 }],
     totalAmount: 8040, deliveryMode: 'warehouse', coopMode: 'supplier',
     orderDate: '2026-12-17', expectedShipDate: '2026-12-18',
-    receiver: '翠竹茶行采购部', receiverPhone: '025-8463****', receiverAddress: '江苏南京市玄武区中山东路198号',
+    receiver: '赵经理', receiverPhone: '130****2011', receiverAddress: '江苏南京市建邺区国网采购中心',
   },
   {
-    id: 'pto3', code: 'XS-2612170005', customerName: '苏州吴门茶事', customerType: '个人客户', customerRegion: '江苏苏州',
+    id: 'pto3', code: 'XS-2612170005', customerName: '刘先生', customerType: '个人客户', customerRegion: '江苏南京',
     items: [{ productName: '武夷岩茶·水金龟', spec: '50g/罐', quantity: 20, price: 420 }],
     totalAmount: 8400, deliveryMode: 'direct', coopMode: 'service',
     orderDate: '2026-12-17', expectedShipDate: '2026-12-18',
-    receiver: '吴门茶事主理人', receiverPhone: '137****8899', receiverAddress: '江苏苏州市姑苏区平江路历史街区46号',
+    receiver: '刘先生', receiverPhone: '134****2025', receiverAddress: '江苏南京市鼓楼区刘先生',
     remark: '水金龟岩茶订单，命中商品报备（江苏区域）自动转入',
   },
   {
-    id: 'pto4', code: 'XS-2612170004', customerName: '清心茶坊', customerType: '直营客户', customerRegion: '浙江宁波',
+    id: 'pto4', code: 'XS-2612170004', customerName: '清心茶坊', customerType: '直营客户', customerRegion: '浙江杭州',
     items: [{ productName: '金骏眉·特级', spec: '50g/罐', quantity: 10, price: 1024 }],
     totalAmount: 10240, deliveryMode: 'warehouse', coopMode: 'service',
     orderDate: '2026-12-17', expectedShipDate: '2026-12-18',
-    receiver: '清心茶坊收发部', receiverPhone: '139****2210', receiverAddress: '浙江宁波市鄞州区中山东路2001号',
+    receiver: '李雅芳', receiverPhone: '0571-8612****', receiverAddress: '杭州市西湖区龙井路88号',
     remark: '商机报备订单，由平台进货发货',
   },
 ];
@@ -253,16 +254,16 @@ export const REPORT_PRODUCT_OPTIONS: { name: string; spec: string }[] = [
 export const REPORT_REGION_OPTIONS = ['全部地区', '江苏', '浙江', '上海', '福建', '广东'];
 
 /** 商品报备可选客户范围 */
-export const REPORT_CUSTOMER_OPTIONS = ['全部客户', '华茗堂茶庄', '清心茶坊', '浦发银行', '天福茗茶', '南京翠竹茶行', '苏州吴门茶事'];
+export const REPORT_CUSTOMER_OPTIONS = ['全部客户', '华茗堂茶庄', '清心茶坊', '浦发银行', '天福茗茶', '国网采购中心', '刘先生'];
 
 /** 客户报备可选客户 */
-export const CUSTOMER_REPORT_OPTIONS = ['南京翠竹茶行', '苏州吴门茶事', '华茗堂茶庄', '清心茶坊', '浦发银行', '天福茗茶', '茗香阁直播'];
+export const CUSTOMER_REPORT_OPTIONS = ['国网采购中心', '刘先生', '华茗堂茶庄', '清心茶坊', '浦发银行', '天福茗茶', '大益茶体验馆'];
 
 /* ── 合作客户（含可下单商品） ── */
 export const partnerCustomers: PartnerCustomer[] = [
   {
-    id: 'pc1', name: '华茗堂茶庄', type: '直营客户', region: '江苏南京',
-    contactPerson: '林掌柜', contactPhone: '138****6677',
+    id: 'pc1', name: '华茗堂茶庄', type: '直营客户', region: '北京',
+    contactPerson: '张明华', contactPhone: '010-8234****',
     products: [
       { productId: '1', productName: '西湖龙井·明前特级', spec: '50g/罐', supplyPrice: 452, marketPrice: 580 },
       { productId: '2', productName: '碧螺春·一级', spec: '100g/袋', supplyPrice: 328, marketPrice: 420 },
@@ -271,8 +272,8 @@ export const partnerCustomers: PartnerCustomer[] = [
     cooperationDate: '2025-04-15', status: 'cooperating', totalOrders: 28, totalAmount: 326800,
   },
   {
-    id: 'pc2', name: '清心茶坊', type: '直营客户', region: '浙江宁波',
-    contactPerson: '王坊主', contactPhone: '139****2210',
+    id: 'pc2', name: '清心茶坊', type: '直营客户', region: '浙江杭州',
+    contactPerson: '李雅芳', contactPhone: '0571-8612****',
     products: [
       { productId: '6', productName: '正山小种·特级', spec: '100g/罐', supplyPrice: 384, marketPrice: 480 },
       { productId: '7', productName: '金骏眉·特级', spec: '50g/罐', supplyPrice: 1024, marketPrice: 1280 },
@@ -280,30 +281,30 @@ export const partnerCustomers: PartnerCustomer[] = [
     cooperationDate: '2025-06-01', status: 'cooperating', totalOrders: 16, totalAmount: 158400,
   },
   {
-    id: 'pc3', name: '浦发银行', type: '平台客户', region: '上海浦东',
-    contactPerson: '浦发采购中心', contactPhone: '021-5888****',
+    id: 'pc3', name: '浦发银行', type: '直营客户', region: '上海',
+    contactPerson: '赵经理', contactPhone: '021-6123****',
     products: [
       { productId: '7', productName: '金骏眉·特级', spec: '50g/罐', supplyPrice: 1024, marketPrice: 1280 },
-      { productId: '13', productName: '白毫银针·特级', spec: '50g/罐', supplyPrice: 768, marketPrice: 960 },
-      { productId: '8', productName: '滇红·金芽特级', spec: '100g/罐', supplyPrice: 224, marketPrice: 320 },
+      { productId: '13', productName: '白毫银针·特级', spec: '50g/罐', supplyPrice: 787, marketPrice: 960 },
+      { productId: '8', productName: '滇红·金芽特级', spec: '100g/罐', supplyPrice: 256, marketPrice: 320 },
     ],
     cooperationDate: '2025-05-20', status: 'cooperating', totalOrders: 12, totalAmount: 268000,
   },
   {
-    id: 'pc4', name: '天福茗茶', type: '渠道客户', region: '福建厦门',
-    contactPerson: '天福采购部', contactPhone: '0592-566****',
+    id: 'pc4', name: '天福茗茶', type: '渠道客户', region: '福建福州',
+    contactPerson: '林经理', contactPhone: '0591-8765****',
     products: [
-      { productId: '11', productName: '铁观音·清香一级', spec: '250g/罐', supplyPrice: 208, marketPrice: 320 },
-      { productId: '10', productName: '大红袍·特级', spec: '150g/盒', supplyPrice: 494, marketPrice: 720 },
+      { productId: '11', productName: '铁观音·清香一级', spec: '250g/罐', supplyPrice: 243, marketPrice: 320 },
+      { productId: '10', productName: '大红袍·特级', spec: '150g/盒', supplyPrice: 547, marketPrice: 720 },
     ],
     cooperationDate: '2025-07-10', status: 'cooperating', totalOrders: 9, totalAmount: 96200,
   },
   {
-    id: 'pc5', name: '茗香阁直播', type: '渠道客户', region: '广东广州',
-    contactPerson: '阁主', contactPhone: '137****0912',
+    id: 'pc5', name: '大益茶体验馆', type: '渠道客户', region: '广东广州',
+    contactPerson: '陈经理', contactPhone: '020-3876****',
     products: [
-      { productId: '12', productName: '凤凰单丛·蜜兰香', spec: '100g/袋', supplyPrice: 374, marketPrice: 560 },
-      { productId: '15', productName: '寿眉·2019年陈', spec: '350g/饼', supplyPrice: 158, marketPrice: 220 },
+      { productId: '12', productName: '凤凰单丛·蜜兰香', spec: '100g/袋', supplyPrice: 426, marketPrice: 560 },
+      { productId: '15', productName: '寿眉·2019年陈', spec: '350g/饼', supplyPrice: 180, marketPrice: 220 },
     ],
     cooperationDate: '2026-01-08', status: 'paused', totalOrders: 5, totalAmount: 74300,
   },
@@ -313,21 +314,21 @@ export const partnerCustomers: PartnerCustomer[] = [
 export const partnerSettlements: PartnerSettlement[] = [
   {
     id: 'ps1', code: 'JS2026120001', period: '2026-12', orderCount: 3,
-    orderAmount: 43896, deduction: 2194.8, settleAmount: 41701.2,
+    orderAmount: 44064, deduction: 2203.2, settleAmount: 41860.8,
     method: '对公转账', status: 'unsettled', createTime: '2026-12-17',
     orders: ['XS-2612170003', 'XS-2612170002', 'XS-2612170001'],
   },
   {
     id: 'ps2', code: 'JS2026120002', period: '2026-12', orderCount: 2,
-    orderAmount: 32168, deduction: 1608.4, settleAmount: 30559.6,
+    orderAmount: 35188, deduction: 1759.4, settleAmount: 33428.6,
     method: '对公转账', status: 'pending', createTime: '2026-12-16',
-    orders: ['XS-2612150001', 'XS-2612150002'],
+    orders: ['XS-2612160001', 'XS-2612160002'],
   },
   {
     id: 'ps3', code: 'JS2026120003', period: '2026-12', orderCount: 2,
-    orderAmount: 30924, deduction: 1546.2, settleAmount: 29377.8,
+    orderAmount: 20514, deduction: 1025.7, settleAmount: 19488.3,
     method: '对公转账', status: 'settled', createTime: '2026-12-16', settleTime: '2026-12-17',
-    orders: ['XS-2612150003', 'XS-2612150004'],
+    orders: ['XS-2612150002', 'XS-2612150001'],
   },
 ];
 

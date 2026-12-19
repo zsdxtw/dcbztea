@@ -7,6 +7,7 @@ import ContentHeader from '../../components/layout/ContentHeader';
 import Card from '../../components/common/Card';
 import Table from '../../components/common/Table';
 import { useInventoryStore } from '../../stores/inventoryStore';
+import { productDisplayName } from '../../utils/productSpec';
 
 const BIZ_TYPES = ['采购入库', '寄存入库', '退货入库', '其他入库', '销售出库', '采购退货出库', '其他出库', '调拨出库', '调拨入库', '盘盈', '盘亏'];
 
@@ -51,7 +52,7 @@ export default function InventoryIORecord() {
               <span key="b" style={{ padding: '2px 8px', borderRadius: 'var(--radius-full)', fontSize: 'var(--text-xs)', background: ['采购入库', '寄存入库', '退货入库', '其他入库', '调拨入库', '盘盈'].includes(m.bizType) ? '#E8F5E9' : '#FDECEA', color: ['采购入库', '寄存入库', '退货入库', '其他入库', '调拨入库', '盘盈'].includes(m.bizType) ? '#01795D' : '#C13A54', whiteSpace: 'nowrap' }}>{m.bizType}</span>,
               <span key="d" className="mono" style={{ fontSize: 'var(--text-sm)' }}>{m.docCode}</span>,
               <span key="w" style={{ fontSize: 'var(--text-sm)' }}>{m.warehouseName}</span>,
-              <span key="p" style={{ fontSize: 'var(--text-sm)' }}>{m.productName}</span>,
+              <span key="p" style={{ fontSize: 'var(--text-sm)' }}>{productDisplayName(m.productName, m.productId)}</span>,
               <span key="ba" className="mono" style={{ fontSize: 'var(--text-xs)' }}>{m.batchNo ?? '—'}</span>,
               <span key="c" className="mono" style={{ color: m.changeQty > 0 ? '#01795D' : '#C13A54' }}>{m.changeQty > 0 ? `+${m.changeQty}` : m.changeQty}</span>,
               <span key="a" className="mono">{m.afterQty}</span>,

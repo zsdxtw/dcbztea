@@ -5,7 +5,7 @@
  */
 import { useState } from 'react';
 import Button from '../common/Button';
-import { specOfProduct } from '../../utils/productSpec';
+import { specOfProduct, productDisplayName } from '../../utils/productSpec';
 import { useInventoryStore } from '../../stores/inventoryStore';
 import { usePurchaseStore } from '../../stores/purchaseStore';
 import { useOrderFlowStore } from '../../stores/orderFlowStore';
@@ -38,7 +38,7 @@ export default function SelfDemandDialog({
       .filter((x) => x.value > 0);
     if (lines.length === 0) { setNotice('请填写采购数量（留空表示该商品暂不采购）'); return; }
     for (const { line, value } of lines) {
-      if (value > line.allocatable) { setNotice(`「${line.productName}」超出可安排数量（${line.allocatable}）`); return; }
+      if (value > line.allocatable) { setNotice(`「${productDisplayName(line.productName, line.productId)}」超出可安排数量（${line.allocatable}）`); return; }
     }
     const app = usePurchaseStore.getState().createApplication({
       source: 'shortage',
@@ -60,7 +60,7 @@ export default function SelfDemandDialog({
     useOrderFlowStore.getState().noteSelfAction(
       order.id,
       '发起以销定采',
-      `${app.code} · ${lines.map(({ line, value }) => `${line.productName}×${value}`).join('、')} · ${allowDirect ? '允许直发' : '仅入库采购'} → 待采购生成采购单`,
+      `${app.code} · ${lines.map(({ line, value }) => `${productDisplayName(line.productName, line.productId)}×${value}`).join('、')} · ${allowDirect ? '允许直发' : '仅入库采购'} → 待采购生成采购单`,
     );
     onDone(`已生成采购申请 ${app.code}，请到「采购 → 采购管理 → 采购申请」生成采购单`);
   };
@@ -109,7 +109,7 @@ export default function SelfDemandDialog({
           <tbody>
             {rows.map((l) => (
               <tr key={l.productId}>
-                <td style={{ fontWeight: 'var(--font-medium)' }}>{l.productName}</td>
+                <td style={{ fontWeight: 'var(--font-medium)' }}>{productDisplayName(l.productName, l.productId)}</td>
                 <td style={{ fontSize: 'var(--text-sm)' }}>{specOfProduct(l.productId, order.items.find((x) => x.productId === l.productId)?.spec)}</td>
                 <td className="mono">{l.ordered}</td>
                 <td className="mono" style={{ color: l.shipped > 0 ? '#01795D' : 'var(--color-neutral-400)' }}>{l.shipped}</td>

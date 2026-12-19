@@ -8,6 +8,7 @@ import Pagination from '../../components/common/Pagination';
 import { useOrderFlowStore } from '../../stores/orderFlowStore';
 import { usePurchaseStore } from '../../stores/purchaseStore';
 import { isSelfOrder } from './selfopShared';
+import { productDisplayName } from '../../utils/productSpec';
 
 const pill = (bg: string, color: string, text: string) => (
   <span style={{ padding: '2px 8px', borderRadius: 'var(--radius-full)', fontSize: 'var(--text-xs)', fontWeight: 'var(--font-medium)', background: bg, color, whiteSpace: 'nowrap' }}>{text}</span>
@@ -47,7 +48,7 @@ export default function SelfopLogistics() {
         list.push({
           id: p.id, packageNo: p.packageNo, orderCode: o.code, orderId: o.id, sourceType: 'own',
           fromName: p.warehouseName,
-          itemsText: p.items.map((i) => `${i.productName}×${i.qty}`).join('、'),
+          itemsText: p.items.map((i) => `${productDisplayName(i.productName, i.productId)}×${i.qty}`).join('、'),
           logisticsCompany: p.logisticsCompany, trackingNo: p.trackingNo,
           status: p.status, time: p.status !== 'shipped' ? (p.deliveredAt ?? p.shippedAt) : p.shippedAt,
         });
@@ -57,7 +58,7 @@ export default function SelfopLogistics() {
           list.push({
             id: `${d.id}:${p.id}`, packageNo: p.packageNo, orderCode: o.code, orderId: o.id, sourceType: 'po',
             fromName: `${d.supplierName}（直发）`,
-            itemsText: p.items.map((i) => `${i.productName}×${i.qty}`).join('、'),
+            itemsText: p.items.map((i) => `${productDisplayName(i.productName, i.productId)}×${i.qty}`).join('、'),
             logisticsCompany: p.logisticsCompany, trackingNo: p.trackingNo,
             status: p.status as 'shipped' | 'delivered', time: p.shippedAt,
           });

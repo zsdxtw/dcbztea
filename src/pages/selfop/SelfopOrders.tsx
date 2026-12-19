@@ -15,6 +15,7 @@ import SelfDemandDialog from '../../components/selfop/SelfDemandDialog';
 import { acceptedSub, type SelfStage } from '../../components/selfop/selfStage';
 import { buildSelfLedger } from '../../utils/selfLedger';
 import { progressLabelOf } from '../../utils/shipmentProgress';
+import { productDisplayName } from '../../utils/productSpec';
 import { stageOfOrder } from '../../utils/fulfillment';
 import {
   buildFulfillGroup, flattenFulfillGroups, groupStatusOf, groupMatchesKeyword,
@@ -213,7 +214,7 @@ export default function SelfopOrders() {
                   {o.customerName}
                   <span style={{ display: 'block', fontWeight: 400, fontSize: 'var(--text-xs)', color: 'var(--color-neutral-400)' }}>{o.customerType}</span>
                 </span>,
-                <span key="i" style={{ fontSize: 'var(--text-sm)', whiteSpace: 'nowrap' }}>{o.items[0].productName}{o.items.length > 1 ? ` 等${o.items.length}种` : ''} · 共{g.orderedQty}件</span>,
+                <span key="i" style={{ fontSize: 'var(--text-sm)', whiteSpace: 'nowrap' }}>{productDisplayName(o.items[0].productName, o.items[0].productId)}{o.items.length > 1 ? ` 等${o.items.length}种` : ''} · 共{g.orderedQty}件</span>,
                 <span key="a" className="mono" style={{ fontWeight: 'var(--font-semibold)' }}>{money(o.totalAmount)}</span>,
                 <span key="sh">
                   <span className="mono" style={{ fontWeight: 500, color: g.remainingQty === 0 ? '#01795D' : g.shippedQty > 0 ? '#B26A00' : 'var(--color-neutral-400)' }}>

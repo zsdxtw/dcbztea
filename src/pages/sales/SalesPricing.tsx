@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { useCustomerStore } from '../../stores/customerStore';
-import { specWithBox } from '../../utils/productSpec';
+import { productDisplayName, specWithBox } from '../../utils/productSpec';
 import ContentHeader from '../../components/layout/ContentHeader';
 import Card from '../../components/common/Card';
 import Button from '../../components/common/Button';
@@ -51,7 +51,7 @@ function ProductThumb({ p }: { p: TeaProduct }) {
   const src = p.mainImages?.[0];
   if (!src || failed) {
     return (
-      <div style={{ width: 70, height: 70, borderRadius: 'var(--radius-sm)', background: 'var(--color-neutral-100)', display: 'flex', alignItems: 'center', justifyContent: 'center', flexShrink: 0 }} title={p.name}>
+      <div style={{ width: 70, height: 70, borderRadius: 'var(--radius-sm)', background: 'var(--color-neutral-100)', display: 'flex', alignItems: 'center', justifyContent: 'center', flexShrink: 0 }} title={productDisplayName(p.name, p.id)}>
         <svg viewBox="0 0 20 20" fill="none" style={{ width: 18, height: 18, color: 'var(--color-neutral-300)' }}>
           <path d="M10 3C6.8 6.5 5 9.2 5 11.4a5 5 0 0010 0C15 9.2 13.2 6.5 10 3z" stroke="currentColor" strokeWidth="1.3" />
         </svg>
@@ -546,7 +546,7 @@ function QuoteConfigurator({ customers, allowPlatformQuotes, selectedId, onSelec
                         })()}
                       </td>
                       <td>
-                        <div className="cell-emph" style={{ maxWidth: 180, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>{p.name}</div>
+                        <div className="cell-emph" style={{ maxWidth: 180, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>{productDisplayName(p.name, p.id)}</div>
                         <div style={{ fontSize: 'var(--text-xs)', color: 'var(--color-neutral-400)' }}>{specWithBox(p)}</div>
                       </td>
                       <td style={{ fontSize: 'var(--text-sm)' }}>{p.brand}</td>
@@ -725,7 +725,7 @@ function QuoteConfigurator({ customers, allowPlatformQuotes, selectedId, onSelec
           >
             <h3 style={{ fontSize: 'var(--text-lg)', fontWeight: 'var(--font-semibold)', marginBottom: 4, flexShrink: 0 }}>报价报编号</h3>
             <div style={{ fontSize: 'var(--text-xs)', color: 'var(--color-text-tertiary)', marginBottom: 'var(--space-4)', lineHeight: 1.8, flexShrink: 0 }}>
-              {overrideDialog.product.name} · {overrideDialog.product.brand} · 市场价 {formatMoney(overrideDialog.product.marketPrice)}{cfg.brandDiscounts[overrideDialog.product.brand] !== undefined ? ` · 品牌折扣 ${cfg.brandDiscounts[overrideDialog.product.brand]}%` : ''}
+              {productDisplayName(overrideDialog.product.name, overrideDialog.product.id)} · {overrideDialog.product.brand} · 市场价 {formatMoney(overrideDialog.product.marketPrice)}{cfg.brandDiscounts[overrideDialog.product.brand] !== undefined ? ` · 品牌折扣 ${cfg.brandDiscounts[overrideDialog.product.brand]}%` : ''}
               <br />
               {(() => {
                 const pi = purchaseInfoOf(overrideDialog.product.id, purchaseRules);
@@ -893,7 +893,7 @@ function QuoteConfigurator({ customers, allowPlatformQuotes, selectedId, onSelec
           <div className="category-dialog" onClick={(e) => e.stopPropagation()} style={{ width: 500, maxWidth: '94vw' }}>
             <h3 style={{ fontSize: 'var(--text-lg)', fontWeight: 'var(--font-semibold)', marginBottom: 4 }}>设置可售量</h3>
             <div style={{ fontSize: 'var(--text-xs)', color: 'var(--color-text-tertiary)', marginBottom: 'var(--space-3)', lineHeight: 1.7 }}>
-              {stockDialog.product.name} · {customer.name}<br />
+              {productDisplayName(stockDialog.product.name, stockDialog.product.id)} · {customer.name}<br />
               当前可售量 <strong className="mono" style={{ color: PRIMARY }}>{getCustomerStock(customerStock, quoteOwnerId, stockDialog.product.id).stock}</strong>
               　（该客户的独立可售量，不联动商品全局库存）
             </div>

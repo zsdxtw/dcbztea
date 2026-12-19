@@ -9,6 +9,7 @@ import Table from '../../components/common/Table';
 import Button from '../../components/common/Button';
 import { useInventoryStore } from '../../stores/inventoryStore';
 import { teaProducts } from '../../data/teaProducts';
+import { productDisplayName } from '../../utils/productSpec';
 
 export default function InventoryTransfer() {
   const transfers = useInventoryStore((s) => s.transfers);
@@ -69,7 +70,7 @@ export default function InventoryTransfer() {
               <span key="c" className="cell-mono-emph">{t.code}</span>,
               <span key="f" style={{ fontSize: 'var(--text-sm)' }}>{t.fromWarehouseName}</span>,
               <span key="t" style={{ fontSize: 'var(--text-sm)' }}>{t.toWarehouseName}</span>,
-              <span key="i" style={{ fontSize: 'var(--text-sm)' }}>{t.items.map((it) => `${it.productName}×${it.receivedQty ?? it.qty}`).join('、')}</span>,
+              <span key="i" style={{ fontSize: 'var(--text-sm)' }}>{t.items.map((it) => `${productDisplayName(it.productName, it.productId)}×${it.receivedQty ?? it.qty}`).join('、')}</span>,
               <span key="s" style={{ padding: '2px 8px', borderRadius: 'var(--radius-full)', fontSize: 'var(--text-xs)', background: t.status === 'done' ? '#E8F5E9' : t.status === 'in_transit' ? '#E1F5FE' : '#FBF3E2', color: t.status === 'done' ? '#01795D' : t.status === 'in_transit' ? '#0277BD' : '#9A7A1C' }}>
                 {t.status === 'done' ? '已完成' : t.status === 'in_transit' ? '在途' : '待调出'}
               </span>,
@@ -106,7 +107,7 @@ export default function InventoryTransfer() {
               <div style={{ flex: 2 }}>
                 <label className="drawer-label">商品</label>
                 <select className="filter-select" style={{ width: '100%' }} value={productId} onChange={(e) => setProductId(e.target.value)}>
-                  {teaProducts.map((p) => <option key={p.id} value={p.id}>{p.name}</option>)}
+                  {teaProducts.map((p) => <option key={p.id} value={p.id}>{productDisplayName(p.name, p.id)}</option>)}
                 </select>
               </div>
               <div style={{ flex: 1 }}>
@@ -135,7 +136,7 @@ export default function InventoryTransfer() {
               <div style={{ fontSize: 'var(--text-lg)', fontWeight: 'var(--font-semibold)', marginBottom: 'var(--space-3)' }}>调入收货 · {t.code}</div>
               {t.items.map((it) => (
                 <div key={it.productId} style={{ display: 'flex', alignItems: 'center', gap: 'var(--space-3)', marginBottom: 'var(--space-2)' }}>
-                  <span style={{ flex: 1, fontSize: 'var(--text-sm)' }}>{it.productName}</span>
+                  <span style={{ flex: 1, fontSize: 'var(--text-sm)' }}>{productDisplayName(it.productName, it.productId)}</span>
                   <span style={{ fontSize: 'var(--text-xs)', color: 'var(--color-neutral-400)' }}>应调 {it.qty}</span>
                   <input className="filter-input mono" style={{ width: 110 }} type="number" value={receivedQty[it.productId] ?? ''} onChange={(e) => setReceivedQty((m) => ({ ...m, [it.productId]: e.target.value }))} />
                 </div>

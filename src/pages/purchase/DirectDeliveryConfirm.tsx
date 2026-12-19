@@ -10,6 +10,7 @@ import Table from '../../components/common/Table';
 import Button from '../../components/common/Button';
 import { usePurchaseStore } from '../../stores/purchaseStore';
 import { useOrderFlowStore } from '../../stores/orderFlowStore';
+import { productDisplayName } from '../../utils/productSpec';
 import {
   PURCHASE_DESTINATION_LABELS, PURCHASE_BUSINESS_TYPE_LABELS, purchaseBusinessTypeOf,
 } from '../../types';
@@ -100,7 +101,7 @@ export default function DirectDeliveryConfirm() {
                 <span key="o" className="mono" style={{ fontSize: 'var(--text-xs)' }}>{doc.childOrderCode}</span>,
                 <span key="sp" className="cell-emph">{doc.supplierName}</span>,
                 <span key="r" style={{ fontSize: 'var(--text-sm)' }}>{shipment.destination === 'customer' ? `客户 · ${order?.customerName ?? '—'}` : shipment.warehouseName ?? '—'}</span>,
-                <span key="i" style={{ fontSize: 'var(--text-sm)' }}>{shipment.items.map((it) => `${it.productName}×${it.qty}`).join('、')}</span>,
+                <span key="i" style={{ fontSize: 'var(--text-sm)' }}>{shipment.items.map((it) => `${productDisplayName(it.productName, it.productId)}×${it.qty}`).join('、')}</span>,
                 <span key="q" className="mono">{signed || shipment.items.reduce((s, it) => s + (it.qualifiedQty ?? it.arrivalQty ?? 0), 0) || '—'}</span>,
                 <span key="df" className="mono" style={{ color: shipment.diffQty ? '#C13A54' : undefined }}>{shipment.diffQty ?? (shipment.diffNote ? '—' : '0')}</span>,
                 <span key="a" className="mono" style={{ fontWeight: 500 }}>{shipment.payableConfirmed ? money(shipment.payableAmount) : '—'}</span>,
@@ -129,7 +130,7 @@ export default function DirectDeliveryConfirm() {
               <tbody>
                 {lines.map((l, i) => (
                   <tr key={l.productId}>
-                    <td style={{ fontWeight: 500 }}>{l.productName}</td>
+                    <td style={{ fontWeight: 500 }}>{productDisplayName(l.productName, l.productId)}</td>
                     <td className="mono">{l.qty}</td>
                     <td><input className="filter-input mono" style={{ width: 90 }} type="number" min={0} value={l.qty2} onChange={(e) => setLines((ls) => ls.map((x, j) => (j === i ? { ...x, qty2: e.target.value } : x)))} /></td>
                     <td><input className="filter-input mono" style={{ width: 140 }} value={l.batchNo} onChange={(e) => setLines((ls) => ls.map((x, j) => (j === i ? { ...x, batchNo: e.target.value } : x)))} /></td>

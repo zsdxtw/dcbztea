@@ -4,7 +4,9 @@
  * 基础种子覆盖全部状态 + 程序化生成的 53 条随机状态演示订单（buildDemoOrders）
  */
 import type { ExternalOrder, ExternalOrderItem, ExternalPlatform, FulfillmentStage } from '../types';
-import { customerItems } from './customers';
+import { customerItems, CUSTOMER_TYPE_LABELS } from './customers';
+import { teaProducts } from './teaProducts';
+import { platformItems } from './platforms';
 import { registerShipmentNo, soDigitsOf } from '../utils/orderCodes';
 
 const minutesLater = (m: number) => Date.now() + m * 60 * 1000;
@@ -12,18 +14,62 @@ const minutesLater = (m: number) => Date.now() + m * 60 * 1000;
 /** 销售履约单编号：`XSLY-` + 销售单 10 位数字 + 2 位序号（01 起） */
 const lyCode = (soCode: string, seq: number): string => `XSLY-${soDigitsOf(soCode)}${String(seq).padStart(2, '0')}`;
 
+/** 示例数据一律以客户主数据为唯一依据：取客户档案 */
+const customerOf = (name: string) => {
+  const c = customerItems.find((x) => x.name === name);
+  if (!c) throw new Error(`[示例数据] 客户主数据中不存在：${name}`);
+  return c;
+};
+
+/** 客户区域展示：省 + 市（直辖市不重复），如 江苏南京 / 北京 / 上海 */
+const regionOfCustomer = (c: ReturnType<typeof customerOf>): string => {
+  const prov = c.province ?? '';
+  const cityShort = (c.city ?? '').replace(/(市|自治州)$/, '');
+  if (!prov || !cityShort || prov === cityShort) return prov || c.region;
+  return `${prov}${cityShort}`;
+};
+
+/** 由客户主数据生成订单客户/收货快照（客户名、类型、区域、收货人与电话地址均来自档案） */
+const customerSnapshot = (name: string) => {
+  const c = customerOf(name);
+  const oc = c.orderContacts?.[0];
+  return {
+    customerId: c.id,
+    customerCode: c.customerCode,
+    customerName: c.name,
+    customerType: CUSTOMER_TYPE_LABELS[c.type],
+    customerRegion: regionOfCustomer(c),
+    receiver: oc?.name ?? c.contactPerson,
+    receiverPhone: oc?.phone ?? c.contactPhone,
+    receiverAddress: oc?.address ?? `${c.province ?? ''}${c.city ?? ''}${c.district ?? ''}${c.contactAddress ?? c.name}`,
+  };
+};
+
+/** 由商品主数据生成订单明细行（名称/规格/售价均取自主数据） */
+const productLine = (productId: string, quantity: number): ExternalOrderItem => {
+  const p = teaProducts.find((x) => x.id === productId);
+  if (!p) throw new Error(`[示例数据] 商品主数据中不存在：${productId}`);
+  return { productId: p.id, productName: p.name, spec: p.spec, quantity, price: p.salesPrice };
+};
+
+/** 由平台主数据生成平台客户快照 */
+const platformSnapshot = (platformId: string) => {
+  const p = platformItems.find((x) => x.id === platformId);
+  if (!p) throw new Error(`[示例数据] 平台主数据中不存在：${platformId}`);
+  return { platformCustomerId: p.id, platformCustomerName: p.shortName || p.name };
+};
+
 const baseSeeds: ExternalOrder[] = [
   /* ── 待处理（手工录入） ── */
   {
     id: 'eo1', code: 'XS-2612140004', platform: 'tmall', externalOrderNo: 'TM-88213907-1',
-    salesPath: 'via_platform', platformCustomerId: 'p2', platformCustomerName: '史泰博',
-    customerName: '清心茶坊', customerType: '直营客户', customerRegion: '浙江宁波',
-    items: [{ productId: '7', productName: '金骏眉·特级', spec: '50g/罐', quantity: 12, price: 1024 }],
+    salesPath: 'via_platform', ...platformSnapshot('p2'),
+    ...customerSnapshot('中信证券'),
+    items: [productLine('7', 12)],
     totalAmount: 12288,
     deliveryMode: 'warehouse',
-    warehouseReceiver: '宁波云仓收货组', warehousePhone: '0574-8822****',
-    warehouseRegion: '浙江宁波', warehouseAddress: '宁波市鄞州区云仓物流园 3 号库',
-    receiver: '清心茶坊收发部', receiverPhone: '139****2210', receiverAddress: '浙江宁波市鄞州区中山东路2001号',
+    warehouseReceiver: '深圳云仓收货组', warehousePhone: '0755-8234****',
+    warehouseRegion: '广东深圳', warehouseAddress: '深圳市福田区云仓物流园 3 号库',
     remark: '双十一预售尾款订单',
     entryTime: '2026-12-14', operator: '运营小周', sourceChannel: 'manual',
     processStatus: 'unprocessed', dispatchState: 'unprocessed',
@@ -33,29 +79,21 @@ const baseSeeds: ExternalOrder[] = [
   /* ── 未分发（平台直连推送 · 等待销售单处理） ── */
   {
     id: 'eo_u2', code: 'XS-2612140009', platform: 'jd', externalOrderNo: 'JD-20261122-7781',
-    customerName: '杭州云栖茶空间', customerType: '直营客户', customerRegion: '浙江杭州',
-    items: [
-      { productId: '2', productName: '碧螺春·一级', spec: '100g/袋', quantity: 8, price: 328 },
-      { productId: '10', productName: '大红袍·特级', spec: '150g/盒', quantity: 6, price: 494 },
-    ],
-    totalAmount: 5588,
-    receiver: '云栖茶空间前台', receiverPhone: '0571-8899****', receiverAddress: '浙江杭州市西湖区龙井路18号',
-    remark: '京东慧采直连推送，待运营处理',
+    ...customerSnapshot('品茗轩'),
+    items: [productLine('2', 8), productLine('10', 6)],
+    totalAmount: 5906,
+    remark: '京东平台直连推送，待运营处理',
     entryTime: '2026-12-14 09:20:00', operator: '系统直连', sourceChannel: 'push',
     processStatus: 'unprocessed', dispatchState: 'unprocessed',
-    history: [{ time: '2026-12-14 09:20:00', action: '直连推送订单', detail: '京东慧采 API 自动同步 · 进入销售单处理' }],
+    history: [{ time: '2026-12-14 09:20:00', action: '直连推送订单', detail: '京东平台 API 自动同步 · 进入销售单处理' }],
   },
 
   /* ── 待处理（平台直连推送 · 已拆单：LY01 已指定转派 / LY02 待分发） ── */
   {
     id: 'eo8', code: 'XS-2612140005', platform: 'douyin', externalOrderNo: 'DY-99012218',
-    customerName: '茶颜悦色文创店', customerType: '渠道客户', customerRegion: '湖南长沙',
-    items: [
-      { productId: '2', productName: '碧螺春·一级', spec: '100g/袋', quantity: 25, price: 328 },
-      { productId: '15', productName: '寿眉·2019年陈', spec: '350g/饼', quantity: 30, price: 158 },
-    ],
-    totalAmount: 12940,
-    receiver: '文创店仓储部', receiverPhone: '0731-8866****', receiverAddress: '湖南长沙市天心区太平老街58号',
+    ...customerSnapshot('茶里王国'),
+    items: [productLine('2', 25), productLine('15', 30)],
+    totalAmount: 13600,
     remark: '抖音商城直连推送，自动建单',
     entryTime: '2026-12-14', operator: '系统直连', sourceChannel: 'push',
     processStatus: 'pending',
@@ -69,10 +107,9 @@ const baseSeeds: ExternalOrder[] = [
   {
     id: 'eo8_ly1', code: 'XSLY-261214000501', parentCode: 'XS-2612140005',
     platform: 'douyin', externalOrderNo: 'DY-99012218',
-    customerName: '茶颜悦色文创店', customerType: '渠道客户', customerRegion: '湖南长沙',
-    items: [{ productId: '2', productName: '碧螺春·一级', spec: '100g/袋', quantity: 25, price: 328 }],
+    ...customerSnapshot('茶里王国'),
+    items: [productLine('2', 25)],
     totalAmount: 8200,
-    receiver: '文创店仓储部', receiverPhone: '0731-8866****', receiverAddress: '湖南长沙市天心区太平老街58号',
     remark: '抖音商城直连推送，自动建单',
     entryTime: '2026-12-14', operator: '系统直连', sourceChannel: 'push',
     processStatus: 'distribute_pending',
@@ -89,10 +126,9 @@ const baseSeeds: ExternalOrder[] = [
   {
     id: 'eo8_ly2', code: 'XSLY-261214000502', parentCode: 'XS-2612140005',
     platform: 'douyin', externalOrderNo: 'DY-99012218',
-    customerName: '茶颜悦色文创店', customerType: '渠道客户', customerRegion: '湖南长沙',
-    items: [{ productId: '15', productName: '寿眉·2019年陈', spec: '350g/饼', quantity: 30, price: 158 }],
-    totalAmount: 4740,
-    receiver: '文创店仓储部', receiverPhone: '0731-8866****', receiverAddress: '湖南长沙市天心区太平老街58号',
+    ...customerSnapshot('茶里王国'),
+    items: [productLine('15', 30)],
+    totalAmount: 5400,
     remark: '抖音商城直连推送，自动建单',
     entryTime: '2026-12-14', operator: '系统直连', sourceChannel: 'push',
     processStatus: 'pending',
@@ -102,14 +138,13 @@ const baseSeeds: ExternalOrder[] = [
   /* ── 自营待安排（等管理后台在销售订单-分发订单接单） ── */
   {
     id: 'eo9', code: 'XS-2612140001', platform: 'tmall', externalOrderNo: 'TM-88012554-3',
-    salesPath: 'via_platform', platformCustomerId: 'p1', platformCustomerName: '京东慧采',
-    customerName: '浦发银行', customerType: '直营客户', customerRegion: '上海浦东',
-    items: [{ productId: '13', productName: '白毫银针·特级', spec: '50g/罐', quantity: 15, price: 768 }],
-    totalAmount: 11520,
+    salesPath: 'via_platform', ...platformSnapshot('p1'),
+    ...customerSnapshot('浦发银行'),
+    items: [productLine('13', 15)],
+    totalAmount: 11805,
     deliveryMode: 'warehouse',
-    warehouseReceiver: '上海前置仓收货组', warehousePhone: '021-5888****',
+    warehouseReceiver: '上海前置仓收货组', warehousePhone: '021-6123****',
     warehouseRegion: '上海浦东', warehouseAddress: '上海市浦东新区张江物流园 B2 库',
-    receiver: '浦发银行采购中心', receiverPhone: '021-5888****', receiverAddress: '上海市浦东新区浦东南路500号',
     remark: '走京东慧采平台，需提供随货同行单',
     entryTime: '2026-12-14', operator: '运营老陈', sourceChannel: 'manual',
     processStatus: 'processed',
@@ -123,11 +158,10 @@ const baseSeeds: ExternalOrder[] = [
   /* ── 转派待接单（指定转派：直播渠道大单指定服务商履约） ── */
   {
     id: 'eo5', code: 'XS-2612140006', platform: 'pdd', externalOrderNo: 'PDD-2093184-1',
-    customerName: '茗香阁直播', customerType: '渠道客户', customerRegion: '广东广州',
-    items: [{ productId: '12', productName: '凤凰单丛·蜜兰香', spec: '100g/袋', quantity: 50, price: 374 }],
-    totalAmount: 18700,
-    receiver: '茗香阁仓储', receiverPhone: '137****0912', receiverAddress: '广东广州市白云区黄石东路288号',
-    remark: '直播间爆单，今晚 8 点前须发出',
+    ...customerSnapshot('大益茶体验馆'),
+    items: [productLine('12', 50)],
+    totalAmount: 21300,
+    remark: '渠道订单爆单，今晚 8 点前须发出',
     entryTime: '2026-12-14', operator: '运营小周', sourceChannel: 'manual',
     processStatus: 'distribute_pending',
     path: 'distribute', distributeMode: 'assign',
@@ -142,25 +176,21 @@ const baseSeeds: ExternalOrder[] = [
   /* ── 比单中（公开报名制：底价 88 折，已有 2 家报名） ── */
   {
     id: 'eo6', code: 'XS-2612140007', platform: 'jd', externalOrderNo: 'JD-20603995',
-    salesPath: 'via_platform', platformCustomerId: 'p3', platformCustomerName: '易积通',
-    customerName: '天福茗茶', customerType: '直营客户', customerRegion: '福建厦门',
-    items: [
-      { productId: '11', productName: '铁观音·清香一级', spec: '250g/罐', quantity: 40, price: 208 },
-      { productId: '10', productName: '大红袍·特级', spec: '150g/盒', quantity: 22, price: 494 },
-    ],
-    totalAmount: 19148,
-    receiver: '天福物流部', receiverPhone: '0571-566****', receiverAddress: '福建厦门市思明区莲前西路209号',
+    salesPath: 'via_platform', ...platformSnapshot('p3'),
+    ...customerSnapshot('交通银行'),
+    items: [productLine('11', 40), productLine('10', 22)],
+    totalAmount: 21754,
     entryTime: '2026-12-14', operator: '运营老陈', sourceChannel: 'manual',
     processStatus: 'comparing',
     path: 'distribute', distributeMode: 'compare',
     compare: {
       deadline: minutesLater(40),
       floorRule: { type: 'discount', value: 88 },
-      floorNote: '报名报价不得低于订单金额的 88 折（¥16,850）',
+      floorNote: '报名报价不得低于订单金额的 88 折（¥19,144）',
       weights: { quote: 70, score: 30 },
       quotes: [
-        { supplierId: '6', supplierName: '厦门茶叶进出口有限公司', amount: 17400, quoteTime: '2026-12-14 10:12' },
-        { supplierId: '11', supplierName: '杭州云茶供应链管理有限公司', amount: 17800, quoteTime: '2026-12-14 10:40' },
+        { supplierId: '6', supplierName: '厦门茶叶进出口有限公司', amount: 19900, quoteTime: '2026-12-14 10:12' },
+        { supplierId: '11', supplierName: '杭州云茶供应链管理有限公司', amount: 20300, quoteTime: '2026-12-14 10:40' },
       ],
       scored: false,
     },
@@ -173,11 +203,10 @@ const baseSeeds: ExternalOrder[] = [
   /* ── 转派待接单（报备转出：人工匹配云茶商品报备后直接转出） ── */
   {
     id: 'eo12', code: 'XS-2612140008', platform: 'pdd', externalOrderNo: 'PDD-3355660-2',
-    customerName: '无锡梅园茶舍', customerType: '直营客户', customerRegion: '江苏无锡',
-    items: [{ productId: '37', productName: '武夷岩茶·水金龟', spec: '50g/罐', quantity: 16, price: 420 }],
+    ...customerSnapshot('国网采购中心'),
+    items: [productLine('37', 16)],
     totalAmount: 6720,
-    receiver: '梅园茶舍采购部', receiverPhone: '0510-8230****', receiverAddress: '江苏无锡市滨湖区梁溪路88号',
-    remark: '拼多多百亿补贴订单',
+    remark: '拼多多平台订单',
     entryTime: '2026-12-14', operator: '运营小周', sourceChannel: 'push',
     processStatus: 'distribute_pending',
     reportMatches: [{ reportCode: 'BB20260910003', reportType: 'product', partnerId: '11', partnerName: '杭州云茶供应链管理有限公司' }],
@@ -193,10 +222,9 @@ const baseSeeds: ExternalOrder[] = [
   /* ── 转派待接单（报备转派：人工匹配云茶商品报备后转出） ── */
   {
     id: 'eo2', code: 'XS-2612140002', platform: 'jd', externalOrderNo: 'JD-20581773',
-    customerName: '苏州吴门茶事', customerType: '个人客户', customerRegion: '江苏苏州',
-    items: [{ productId: '37', productName: '武夷岩茶·水金龟', spec: '50g/罐', quantity: 20, price: 420 }],
+    ...customerSnapshot('刘先生'),
+    items: [productLine('37', 20)],
     totalAmount: 8400,
-    receiver: '吴门茶事主理人', receiverPhone: '137****8899', receiverAddress: '江苏苏州市姑苏区平江路历史街区46号',
     entryTime: '2026-12-14', operator: '运营小周', sourceChannel: 'manual',
     processStatus: 'distribute_pending',
     reportMatches: [{ reportCode: 'BB20260910003', reportType: 'product', partnerId: '11', partnerName: '杭州云茶供应链管理有限公司' }],
@@ -212,10 +240,9 @@ const baseSeeds: ExternalOrder[] = [
   /* ── 转派待接单（指定转派 → 云茶，等合作商终端接单） ── */
   {
     id: 'eo10', code: 'XS-2612140003', platform: 'other', externalOrderNo: 'WX-20261024-66',
-    customerName: '华茗堂茶庄', customerType: '直营客户', customerRegion: '江苏南京',
-    items: [{ productId: '1', productName: '西湖龙井·明前特级', spec: '50g/罐', quantity: 18, price: 452 }],
+    ...customerSnapshot('华茗堂茶庄'),
+    items: [productLine('1', 18)],
     totalAmount: 8136,
-    receiver: '林掌柜', receiverPhone: '138****6677', receiverAddress: '江苏南京市秦淮区夫子庙街道贡院街12号',
     entryTime: '2026-12-14', operator: '运营老陈', sourceChannel: 'manual',
     processStatus: 'distribute_pending',
     path: 'distribute', distributeMode: 'assign',
@@ -230,10 +257,9 @@ const baseSeeds: ExternalOrder[] = [
   /* ── 已处理（报备转派 + 合作商已接单 + 发货中） ── */
   {
     id: 'eo3', code: 'XS-2612120001', platform: 'douyin', externalOrderNo: 'DY-7361902',
-    customerName: '南京翠竹茶行', customerType: '渠道客户', customerRegion: '江苏南京',
-    items: [{ productId: '36', productName: '雨花茶·特级', spec: '100g/罐', quantity: 30, price: 268 }],
+    ...customerSnapshot('国网采购中心'),
+    items: [productLine('36', 30)],
     totalAmount: 8040,
-    receiver: '翠竹茶行采购部', receiverPhone: '025-8463****', receiverAddress: '江苏南京市玄武区中山东路198号',
     entryTime: '2026-12-12', operator: '运营老陈', sourceChannel: 'push',
     processStatus: 'processed',
     reportMatches: [{ reportCode: 'BB20261013004', reportType: 'region', partnerId: '11', partnerName: '杭州云茶供应链管理有限公司' }],
@@ -252,7 +278,7 @@ const baseSeeds: ExternalOrder[] = [
     }],
     history: [
       { time: '2026-12-12', action: '直连推送订单', detail: '抖音平台 API 同步' },
-      { time: '2026-12-12', action: '报备命中自动转出', detail: '命中客户报备 BB20261013004（南京翠竹茶行）→ 云茶供应链 · 等待合作商接单' },
+      { time: '2026-12-12', action: '报备命中自动转出', detail: '命中地区报备 BB20261013004（国网采购中心 · 江苏南京）→ 云茶供应链 · 等待合作商接单' },
       { time: '2026-12-13', action: '合作商接单', detail: '云茶供应链已接单备货 → 已处理' },
       { time: '2026-12-13', action: '合作商发货', detail: '发货单 XSLY-261212000101-FH01 · 顺丰速运 SF139088231109 · 雨花茶·特级×30 → 履约运输中' },
     ],
@@ -261,11 +287,10 @@ const baseSeeds: ExternalOrder[] = [
   /* ── 已处理（自营：管理后台已接单，采购中） ── */
   {
     id: 'eo11', code: 'XS-2612130001', platform: 'jd', externalOrderNo: 'JD-20775210',
-    salesPath: 'via_platform', platformCustomerId: 'p1', platformCustomerName: '京东慧采',
-    customerName: '交通银行', customerType: '直营客户', customerRegion: '上海黄浦',
-    items: [{ productId: '3', productName: '竹叶青·品味级', spec: '50g/罐', quantity: 40, price: 356 }],
-    totalAmount: 14240,
-    receiver: '交行采购中心', receiverPhone: '021-3138****', receiverAddress: '上海市黄浦区中山南路99号',
+    salesPath: 'via_platform', ...platformSnapshot('p2'),
+    ...customerSnapshot('交通银行'),
+    items: [productLine('3', 40)],
+    totalAmount: 11480,
     entryTime: '2026-12-13', operator: '系统直连', sourceChannel: 'push',
     processStatus: 'processed',
     path: 'self',
@@ -281,11 +306,10 @@ const baseSeeds: ExternalOrder[] = [
   /* ── 已完成（自营全链路） ── */
   {
     id: 'eo4', code: 'XS-2612100001', platform: 'tmall', externalOrderNo: 'TM-87390115-2',
-    salesPath: 'via_platform', platformCustomerId: 'p1', platformCustomerName: '京东慧采',
-    customerName: '浦发银行', customerType: '直营客户', customerRegion: '上海浦东',
-    items: [{ productId: '13', productName: '白毫银针·特级', spec: '50g/罐', quantity: 10, price: 768 }],
-    totalAmount: 7680,
-    receiver: '浦发银行采购中心', receiverPhone: '021-5888****', receiverAddress: '上海市浦东新区浦东南路500号',
+    salesPath: 'via_platform', ...platformSnapshot('p1'),
+    ...customerSnapshot('浦发银行'),
+    items: [productLine('13', 10)],
+    totalAmount: 7870,
     remark: '走京东慧采平台，需提供随货同行单',
     entryTime: '2026-12-10', operator: '运营老陈', sourceChannel: 'manual',
     processStatus: 'processed',
@@ -312,10 +336,9 @@ const baseSeeds: ExternalOrder[] = [
   /* ── 已完成（比单转派已结算） ── */
   {
     id: 'eo7', code: 'XS-2612060001', platform: 'other', externalOrderNo: 'WX-20261012-88',
-    customerName: '华茗堂茶庄', customerType: '直营客户', customerRegion: '江苏南京',
-    items: [{ productId: '1', productName: '西湖龙井·明前特级', spec: '50g/罐', quantity: 20, price: 452 }],
+    ...customerSnapshot('华茗堂茶庄'),
+    items: [productLine('1', 20)],
     totalAmount: 9040,
-    receiver: '林掌柜', receiverPhone: '138****6677', receiverAddress: '江苏南京市秦淮区夫子庙街道贡院街12号',
     entryTime: '2026-12-06', operator: '运营老陈', sourceChannel: 'manual',
     processStatus: 'processed',
     invoiceStatus: 'invoiced',
@@ -342,33 +365,30 @@ const baseSeeds: ExternalOrder[] = [
  * 含拆单家族（母/子订单、比单未成标签）、按商品比单中间态
  * ═══════════════════════════════════════════════════════════════ */
 
-/** 客户池：名称 / 类型 / 省 / 市(简称) / 市(全称) / 区 / 街道 */
-const DEMO_CUSTOMERS: { name: string; type: string; prov: string; cityShort: string; city: string; dist: string; street: string }[] = [
-  { name: '姑苏茗铺', type: '渠道客户', prov: '江苏', cityShort: '苏州', city: '苏州市', dist: '姑苏区', street: '人民路1024号' },
-  { name: '金陵茶礼中心', type: '直营客户', prov: '江苏', cityShort: '南京', city: '南京市', dist: '玄武区', street: '中山东路88号' },
-  { name: '湖畔茶叙', type: '个人客户', prov: '浙江', cityShort: '杭州', city: '杭州市', dist: '西湖区', street: '文三路500号' },
-  { name: '甬上茶庄', type: '直营客户', prov: '浙江', cityShort: '宁波', city: '宁波市', dist: '海曙区', street: '和义大道66号' },
-  { name: '鹭岛茶事', type: '渠道客户', prov: '福建', cityShort: '厦门', city: '厦门市', dist: '思明区', street: '厦禾路218号' },
-  { name: '蓉城茶集', type: '直营客户', prov: '四川', cityShort: '成都', city: '成都市', dist: '锦江区', street: '春熙路8号' },
-  { name: '羊城茶行', type: '渠道客户', prov: '广东', cityShort: '广州', city: '广州市', dist: '天河区', street: '体育西路120号' },
-  { name: '星城茶座', type: '个人客户', prov: '湖南', cityShort: '长沙', city: '长沙市', dist: '芙蓉区', street: '五一大道199号' },
-  { name: '庐阳茶苑', type: '直营客户', prov: '安徽', cityShort: '合肥', city: '合肥市', dist: '蜀山区', street: '长江西路299号' },
-  { name: '春城茶铺', type: '渠道客户', prov: '云南', cityShort: '昆明', city: '昆明市', dist: '五华区', street: '东风西路77号' },
-  { name: '泉城茗茶', type: '直营客户', prov: '山东', cityShort: '济南', city: '济南市', dist: '历下区', street: '泺源大街56号' },
-  { name: '洪都茶舍', type: '个人客户', prov: '江西', cityShort: '南昌', city: '南昌市', dist: '东湖区', street: '八一大道35号' },
-];
+/** 客户池：由客户主数据派生（仅启用中的客户），收货信息同步取自主数据快照 */
+const DEMO_CUSTOMERS: {
+  name: string; type: string; prov: string; cityShort: string; city: string; dist: string;
+  receiver: string; receiverPhone: string; receiverAddress: string; region: string;
+}[] = customerItems.filter((c) => c.status === 'active').map((c) => {
+  const snap = customerSnapshot(c.name);
+  return {
+    name: c.name,
+    type: snap.customerType,
+    prov: c.province ?? '',
+    cityShort: (c.city ?? '').replace(/市$/, ''),
+    city: c.city ?? '',
+    dist: c.district ?? '',
+    receiver: snap.receiver,
+    receiverPhone: snap.receiverPhone,
+    receiverAddress: snap.receiverAddress,
+    region: snap.customerRegion,
+  };
+});
 
-/** 商品池（productId 联动价格档案） */
-const DEMO_PRODUCTS: { productId: string; name: string; spec: string; price: number }[] = [
-  { productId: '1', name: '西湖龙井·明前特级', spec: '50g/罐', price: 452 },
-  { productId: '2', name: '碧螺春·一级', spec: '100g/袋', price: 328 },
-  { productId: '7', name: '金骏眉·特级', spec: '50g/罐', price: 1024 },
-  { productId: '37', name: '武夷岩茶·水金龟', spec: '50g/罐', price: 420 },
-  { productId: '13', name: '白毫银针·特级', spec: '50g/罐', price: 768 },
-  { productId: '15', name: '寿眉·2019年陈', spec: '350g/饼', price: 158 },
-  { productId: '12', name: '凤凰单丛·蜜兰香', spec: '100g/袋', price: 296 },
-  { productId: '11', name: '铁观音·清香一级', spec: '250g/罐', price: 208 },
-];
+/** 商品池：由商品主数据派生（名称/规格/售价与主数据保持一致） */
+const DEMO_PRODUCTS: { productId: string; name: string; spec: string; price: number }[] = teaProducts.map((p) => ({
+  productId: p.id, name: p.name, spec: p.spec, price: p.salesPrice,
+}));
 
 /** 冷泡茶（命中 BB20260901006 全国商品报备）与水金龟江苏报备（BB20260910003） */
 const DEMO_REPORT_PRODUCTS = {
@@ -399,12 +419,8 @@ const lcg = (seed: number) => (n: number) => {
   return () => { s = (s * 1664525 + 1013904223) % 4294967296; return s / 4294967296; };
 };
 
-/** 平台客户池（经平台销售的中间平台） */
-const DEMO_PLATFORM_CUSTOMERS = [
-  { id: 'p1', name: '京东慧采' },
-  { id: 'p2', name: '史泰博' },
-  { id: 'p3', name: '易积通' },
-];
+/** 平台客户池：由平台主数据派生（经平台销售的中间平台） */
+const DEMO_PLATFORM_CUSTOMERS = platformItems.map((p) => ({ id: p.id, name: p.shortName || p.name }));
 
 /** 已定标比单会话（历史比单记录：报名报价、评分明细与按商品中单结果） */
 function scoredCompareOf(
@@ -484,9 +500,15 @@ function buildOne(seq: number, statusPlan: {
   const day = 6 + (seq % 9);
   const date = `2026-12-${String(day).padStart(2, '0')}`;
   const items = statusPlan.items;
-  /** 约每 3 条订单生成 1 条经平台销售 */
+  /** 约每 3 条订单生成 1 条经平台销售（平台须为该客户主数据已启用的平台） */
   const isViaPlatform = seq % 3 === 0;
-  const platformCust = isViaPlatform ? DEMO_PLATFORM_CUSTOMERS[(seq / 3) % DEMO_PLATFORM_CUSTOMERS.length] : undefined;
+  const custRaw = customerOf(cust.name);
+  const enabledPlatformIds = Object.entries(custRaw.platformDeductions ?? {})
+    .filter(([, v]) => v.enabled)
+    .map(([k]) => k);
+  const platformCust = isViaPlatform && enabledPlatformIds.length > 0
+    ? DEMO_PLATFORM_CUSTOMERS.find((p) => p.id === enabledPlatformIds[(seq / 3) % enabledPlatformIds.length])
+    : undefined;
   /* 调用方预分配编号时直接沿用（保证包裹号等派生编号同源，且不跳号） */
   const presetCode = (statusPlan.extra as { code?: string } | undefined)?.code;
   return {
@@ -494,15 +516,10 @@ function buildOne(seq: number, statusPlan: {
     code: presetCode ?? nextSOCodeOf(`2612${String(day).padStart(2, '0')}`),
     platform,
     externalOrderNo: `${platform === 'tmall' ? 'TM' : platform === 'jd' ? 'JD' : platform === 'douyin' ? 'DY' : platform === 'pdd' ? 'PDD' : 'WX'}-DEMO-${1000 + seq}`,
-    ...(isViaPlatform ? { salesPath: 'via_platform' as const, platformCustomerId: platformCust!.id, platformCustomerName: platformCust!.name } : {}),
-    customerName: cust.name,
-    customerType: cust.type,
-    customerRegion: `${cust.prov}${cust.cityShort}`,
+    ...(platformCust ? { salesPath: 'via_platform' as const, platformCustomerId: platformCust.id, platformCustomerName: platformCust.name } : {}),
+    ...customerSnapshot(cust.name),
     items,
     totalAmount: items.reduce((s, it) => s + it.price * it.quantity, 0),
-    receiver: `${cust.name}收货部`,
-    receiverPhone: '1' + String(300000000 + seq * 1379173).slice(0, 3) + '****' + String(1000 + seq * 37).slice(0, 4),
-    receiverAddress: `${cust.prov}${cust.city}${cust.dist}${cust.street}`,
     remark: '演示数据',
     entryTime: date,
     operator: channel === 'push' ? '系统直连' : DEMO_OPERATORS[seq % 3],
@@ -562,18 +579,15 @@ function buildDemoOrders(): ExternalOrder[] {
   for (let i = 0; i < 4; i++) {
     const s = next();
     const useJs = i % 2 === 0;
-    const cust = DEMO_CUSTOMERS[(s * 3) % DEMO_CUSTOMERS.length];
     const prod = useJs ? DEMO_REPORT_PRODUCTS.jsRock : DEMO_REPORT_PRODUCTS.national;
     const order = buildOne(s, {
-      items: [{ productId: prod.productId, productName: prod.name, spec: prod.spec, quantity: 10 + i * 6, price: prod.price }],
+      items: [productLine(prod.productId, 10 + i * 6)],
       processStatus: 'pending',
       history: [{ time: D(s), action: '送去分发', detail: '进入履约单分发 · 待选择分发路径（报备匹配需人工处理）' }],
     });
-    order.customerName = useJs ? cust.name : order.customerName;
-    order.customerRegion = useJs ? `江苏${['苏州', '南京', '无锡', '常州'][i]}` : order.customerRegion;
     if (useJs) {
-      const c = DEMO_CUSTOMERS[(i * 3) % 4];
-      order.receiverAddress = `江苏${['苏州市', '南京市', '无锡市', '常州市'][i]}${c.dist}${c.street}`;
+      // 水金龟江苏区域报备：客户取主数据中江苏的真实客户
+      Object.assign(order, customerSnapshot(i % 4 === 0 ? '国网采购中心' : '刘先生'));
     }
     orders.push(order);
   }
@@ -628,6 +642,32 @@ function buildDemoOrders(): ExternalOrder[] {
           quotes: [
             { supplierId: q1.id, supplierName: q1.name, amount: Math.round(total * 0.9), quoteTime: '10:05', items: items.map((it) => it.productName) },
             { supplierId: q2.id, supplierName: q2.name, amount: Math.round(total * 0.86), quoteTime: '10:12', items: [items[0].productName] },
+          ],
+          scored: false,
+        },
+      },
+    }));
+  }
+
+  /* ── 比单中 ×3（待报名：仅厦门已报名，杭州云茶在待接单可见「报名」入口） ── */
+  for (let i = 0; i < 3; i++) {
+    const s = next();
+    const items = pickItems(s);
+    const qOnly = DEMO_SERVICE_PARTNERS[1];
+    const total = items.reduce((sum, it) => sum + it.price * it.quantity, 0);
+    orders.push(buildOne(s, {
+      items,
+      processStatus: 'comparing',
+      history: [{ time: D(s), action: '发起比单', detail: `公开报名 · 底价为订单金额 88 折（¥${Math.round(total * 0.88).toLocaleString()}） · 按商品积分排名定标` }],
+      extra: {
+        path: 'distribute', distributeMode: 'compare',
+        compare: {
+          deadline: minutesLater(20 + i * 10),
+          floorRule: { type: 'discount', value: 88 },
+          floorNote: `报名报价不得低于订单金额的 88 折（¥${Math.round(total * 0.88).toLocaleString()}）`,
+          weights: { quote: 70, score: 30 },
+          quotes: [
+            { supplierId: qOnly.id, supplierName: qOnly.name, amount: Math.round(total * 0.9), quoteTime: '10:05', items: items.map((it) => it.productName) },
           ],
           scored: false,
         },
@@ -718,18 +758,9 @@ function buildDemoOrders(): ExternalOrder[] {
     const c2 = buildOne(s2, { items: [], processStatus: 'pending', history: [] });
     const c3 = buildOne(s3, { items: [], processStatus: 'pending', history: [] });
     /* 三个品牌组商品（绿茶组 / 白茶·红茶组 / 陈茶·乌龙组） */
-    const g1 = [
-      { productId: '1', productName: '西湖龙井·明前特级', spec: '50g/罐', quantity: 20, price: 452 },
-      { productId: '2', productName: '碧螺春·一级', spec: '100g/袋', quantity: 15, price: 328 },
-    ];
-    const g2 = [
-      { productId: '7', productName: '金骏眉·特级', spec: '50g/罐', quantity: 8, price: 1024 },
-      { productId: '13', productName: '白毫银针·特级', spec: '50g/罐', quantity: 10, price: 768 },
-    ];
-    const g3 = [
-      { productId: '15', productName: '寿眉·2019年陈', spec: '350g/饼', quantity: 30, price: 158 },
-      { productId: '12', productName: '凤凰单丛·蜜兰香', spec: '100g/袋', quantity: 12, price: 296 },
-    ];
+    const g1 = [productLine('1', 20), productLine('2', 15)];
+    const g2 = [productLine('7', 8), productLine('13', 10)];
+    const g3 = [productLine('15', 30), productLine('12', 12)];
     const sumOf = (items: ExternalOrderItem[]) => items.reduce((s, it) => s + it.price * it.quantity, 0);
     /* 子履约单继承母销售单字段（来源/客户/收货），仅履约信息各异 */
     for (const [c, items, tag] of [[c1, g1, '绿茶组'], [c2, g2, '白茶·红茶组'], [c3, g3, '陈茶·乌龙组']] as const) {
@@ -758,7 +789,7 @@ function buildDemoOrders(): ExternalOrder[] {
     c2.code = `${lyCode(mother.code, 2)}`;
     c2.processStatus = 'processed';
     c2.path = 'distribute'; c2.distributeMode = 'assign';
-    c2.partnerId = '11'; c2.partnerName = '杭州云茶供应链管理有限公司';
+    c2.partnerId = '6'; c2.partnerName = '厦门茶叶进出口有限公司';
     c2.transferSource = 'assign'; c2.transferTime = mother.entryTime;
     c2.partnerStatus = 'shipping';
     c2.history.push(
@@ -787,14 +818,8 @@ function buildDemoOrders(): ExternalOrder[] {
     });
     const c1 = buildOne(s1, { items: [], processStatus: 'pending', history: [] });
     const c2 = buildOne(s2, { items: [], processStatus: 'pending', history: [] });
-    const iA = [
-      { productId: '7', productName: '金骏眉·特级', spec: '50g/罐', quantity: 6, price: 1024 },
-      { productId: '13', productName: '白毫银针·特级', spec: '50g/罐', quantity: 4, price: 768 },
-    ];
-    const iB = [
-      { productId: '15', productName: '寿眉·2019年陈', spec: '350g/饼', quantity: 20, price: 158 },
-      { productId: '11', productName: '铁观音·清香一级', spec: '250g/罐', quantity: 10, price: 208 },
-    ];
+    const iA = [productLine('7', 6), productLine('13', 4)];
+    const iB = [productLine('15', 20), productLine('11', 10)];
     const sumOf = (items: ExternalOrderItem[]) => items.reduce((s, it) => s + it.price * it.quantity, 0);
     mother.salesPath = 'via_platform';
     mother.platformCustomerId = 'p2'; mother.platformCustomerName = '史泰博';
@@ -850,10 +875,10 @@ function buildDemoOrders(): ExternalOrder[] {
     const c3 = buildOne(s3, { items: [], processStatus: 'pending', history: [] });
     const c4 = buildOne(s4, { items: [], processStatus: 'pending', history: [] });
     /* 四个商品组（每履约单一组），金额合计 = 母销售单总额 */
-    const i1 = [{ productId: '1', productName: '西湖龙井·明前特级', spec: '50g/罐', quantity: 12, price: 452 }];
-    const i2 = [{ productId: '7', productName: '金骏眉·特级', spec: '50g/罐', quantity: 6, price: 1024 }];
-    const i3 = [{ productId: '15', productName: '寿眉·2019年陈', spec: '350g/饼', quantity: 36, price: 158 }];
-    const i4 = [{ productId: '11', productName: '铁观音·清香一级', spec: '250g/罐', quantity: 18, price: 208 }];
+    const i1 = [productLine('1', 12)];
+    const i2 = [productLine('7', 6)];
+    const i3 = [productLine('15', 36)];
+    const i4 = [productLine('11', 18)];
     const sumOf = (items: ExternalOrderItem[]) => items.reduce((s, it) => s + it.price * it.quantity, 0);
     /* 子履约单继承母销售单字段（来源/客户/收货），仅履约信息各异 */
     for (const [c, items] of [[c1, i1], [c2, i2], [c3, i3], [c4, i4]] as const) {
@@ -884,7 +909,7 @@ function buildDemoOrders(): ExternalOrder[] {
     c2.code = `${lyCode(mother.code, 2)}`;
     c2.processStatus = 'processed';
     c2.path = 'distribute'; c2.distributeMode = 'assign';
-    c2.partnerId = '11'; c2.partnerName = '杭州云茶供应链管理有限公司';
+    c2.partnerId = '6'; c2.partnerName = '厦门茶叶进出口有限公司';
     c2.transferSource = 'assign'; c2.transferTime = mother.entryTime;
     c2.partnerStatus = 'shipping';
     c2.history = [
