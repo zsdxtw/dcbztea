@@ -24,6 +24,7 @@ import { fulfillmentNoOf } from '../../utils/orderCodes';
 import SplitDraftBuilder, { type DraftFulfillment } from '../../components/business/SplitDraftBuilder';
 import DispatchDialog from '../../components/business/DispatchDialog';
 import CompareManageModal from '../../components/business/CompareManageModal';
+import CompareRuleDialog from '../../components/business/CompareRuleDialog';
 import { dachaRateOf } from '../../utils/purchasePricing';
 import type { ExternalOrder } from '../../types';
 
@@ -135,6 +136,8 @@ export default function ExternalOrders() {
   const [enrollMsg, setEnrollMsg] = useState('');
   /** 比单管理弹窗（履约单分发内嵌，不跳转页面） */
   const [compareOpen, setCompareOpen] = useState(false);
+  /** 比单规则弹窗（比单管理前） */
+  const [ruleOpen, setRuleOpen] = useState(false);
   /** 直接选定弹窗 */
   const [awarding, setAwarding] = useState<{ orderId: string; supplierId: string; supplierName: string } | null>(null);
   const [awardReason, setAwardReason] = useState('');
@@ -367,7 +370,12 @@ export default function ExternalOrders() {
           )}
           <span style={{ marginLeft: 'auto', display: 'flex', gap: 'var(--space-2)' }}>
             {/* 管理按钮仅在对应状态页面展示 */}
-            {filterStatus === 'comparing' && <Button onClick={() => setCompareOpen(true)}>比单管理</Button>}
+            {filterStatus === 'comparing' && (
+              <>
+                <Button variant="ghost" onClick={() => setRuleOpen(true)} title="查看比单得分规则与默认参数">比单规则</Button>
+                <Button onClick={() => setCompareOpen(true)}>比单管理</Button>
+              </>
+            )}
           </span>
         </div>
 
@@ -649,6 +657,7 @@ export default function ExternalOrders() {
 
       {/* ── 比单管理弹窗（履约单分发 → 比单管理，内嵌比单列表与报名明细） ── */}
       {compareOpen && <CompareManageModal onClose={() => setCompareOpen(false)} />}
+      {ruleOpen && <CompareRuleDialog onClose={() => setRuleOpen(false)} />}
 
       {/* ── 履约单分发弹窗（仅整单分发 + 四方向，报备方向内嵌人工匹配；可跳转拆单） ── */}
       <DispatchDialog

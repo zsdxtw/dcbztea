@@ -181,6 +181,8 @@ function seedDocs(): PurchaseDoc[] {
       const winQuote = o.compare?.quotes.find((q) => q.supplierId === o.partnerId);
       const priceOf = o.transferSource === 'compare' && winQuote
         ? (it: { productId: string; price: number; quantity: number }) => {
+          const unit = winQuote.unitPrices?.[it.productId];
+          if (unit !== undefined) return Math.round(unit * (1 - (o.dachaRateSnapshot ?? 0) / 100));
           const totalAmt = Math.max(1, o.items.reduce((s, i) => s + i.price * i.quantity, 0));
           return Math.round((winQuote.amount * (it.price * it.quantity)) / totalAmt / Math.max(1, it.quantity));
         }

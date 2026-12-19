@@ -157,6 +157,7 @@ const baseSeeds: ExternalOrder[] = [
       deadline: minutesLater(40),
       floorRule: { type: 'discount', value: 88 },
       floorNote: '报名报价不得低于订单金额的 88 折（¥16,850）',
+      weights: { quote: 70, score: 30 },
       quotes: [
         { supplierId: '6', supplierName: '厦门茶叶进出口有限公司', amount: 17400, quoteTime: '2026-12-14 10:12' },
         { supplierId: '11', supplierName: '杭州云茶供应链管理有限公司', amount: 17800, quoteTime: '2026-12-14 10:40' },
@@ -414,6 +415,7 @@ function scoredCompareOf(
 ): NonNullable<ExternalOrder['compare']> {
   const total = items.reduce((s, it) => s + it.price * it.quantity, 0);
   const floor = Math.round(total * 0.88);
+  const weights = { quote: 70, score: 30 };
   const quotes = [
     { supplierId: winner.id, supplierName: winner.name, amount: Math.round(total * 0.9), quoteTime: `${day} 10:05`, items: items.map((it) => it.productName) },
     ...rivals.slice(0, 2).map((r, idx) => ({
@@ -421,20 +423,31 @@ function scoredCompareOf(
       supplierName: r.name,
       amount: Math.round(total * (0.93 + idx * 0.03)),
       quoteTime: `${day} 10:${String(12 + idx * 8).padStart(2, '0')}`,
-      items: idx === 0 ? [items[0].productName] : items.map((it) => it.productName),
+      items: items.map((it) => it.productName),
     })),
   ];
-  const minQuote = Math.min(...quotes.map((q) => q.amount));
-  const scores: Record<string, { quoteScore: number; scoreScore: number; total: number }> = {};
+  /* 演示评分：10 分制（报价得分 = 底价基准；积分得分 = 本人积分 ÷ 报名者最高积分 × 10） */
+  const credits = [4500, 3000, 2400];
+  const maxCredit = Math.max(...credits);
+  const capPct = 100;
+  const floorPct = 88;
+  const scores: Record<string, { quoteScore: number; scoreScore: number; total: number; itemTotals: Record<string, number>; itemRanks: Record<string, number> }> = {};
   quotes.forEach((q, idx) => {
-    const quoteScore = Math.round((minQuote / q.amount) * 100);
-    const scoreScore = 60 + (quotes.length - idx) * 8;
-    scores[q.supplierId] = { quoteScore, scoreScore, total: Math.round((quoteScore * 0.5 + scoreScore * 0.5) * 10) / 10 };
+    const quoteScore = Math.round(10 * ((capPct - (q.amount / total) * 100) / (capPct - floorPct)) * 100) / 100;
+    const scoreScore = Math.round((10 * credits[idx]) / maxCredit * 100) / 100;
+    const itemTotals: Record<string, number> = {};
+    const itemRanks: Record<string, number> = {};
+    items.forEach((it) => {
+      itemTotals[it.productName] = Math.round((quoteScore * weights.quote + scoreScore * weights.score) / 10) / 10;
+      itemRanks[it.productName] = idx + 1;
+    });
+    scores[q.supplierId] = { quoteScore, scoreScore, total: Math.round((quoteScore * weights.quote + scoreScore * weights.score) / 10) / 10, itemTotals, itemRanks };
   });
   return {
     deadline: new Date(`${day}T12:00:00`).getTime(),
     floorRule: { type: 'discount', value: 88 },
     floorNote: `报名报价不得低于订单金额的 88 折（¥${floor.toLocaleString()}）`,
+    weights,
     quotes,
     scored: true,
     scores,
@@ -611,6 +624,7 @@ function buildDemoOrders(): ExternalOrder[] {
           deadline: minutesLater(15 + i * 8),
           floorRule: { type: 'discount', value: 88 },
           floorNote: `报名报价不得低于订单金额的 88 折（¥${Math.round(total * 0.88).toLocaleString()}）`,
+          weights: { quote: 70, score: 30 },
           quotes: [
             { supplierId: q1.id, supplierName: q1.name, amount: Math.round(total * 0.9), quoteTime: '10:05', items: items.map((it) => it.productName) },
             { supplierId: q2.id, supplierName: q2.name, amount: Math.round(total * 0.86), quoteTime: '10:12', items: [items[0].productName] },
@@ -1177,9 +1191,4 @@ export function platformLabelOf(o: { platform?: ExternalPlatform; salesPath?: 'd
   if (o.platformCustomerName) return o.platformCustomerName;
   if (o.platform) return EXTERNAL_PLATFORM_LABELS[o.platform] ?? '其他平台';
   return o.salesPath === 'via_platform' ? '经平台销售' : '直接销售';
-}
-
-/** 计算比单底价金额（元） */
-export function compareFloorAmount(totalAmount: number, rule: { type: 'discount' | 'price'; value: number }): number {
-  return rule.type === 'discount' ? Math.round(totalAmount * rule.value) / 100 : rule.value;
 }

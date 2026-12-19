@@ -24,8 +24,15 @@ interface TabConfig {
   direction: Direction;
   supplierId?: string;
   supplierMode?: CoopMode;
-  floorType?: 'discount' | 'price';
+  /** 比单底价方式：discount=按售价折扣 / unitPrice=逐商品最低单价 */
+  floorType?: 'discount' | 'unitPrice';
+  /** discount 模式的折扣（%） */
   floorValue?: string;
+  /** unitPrice 模式：逐商品最低单价（商品 ID → 输入值） */
+  floorUnitPrices?: Record<string, string>;
+  /** 比单评分权重快照（百分比，合计 100）：报价 / 积分 */
+  wQuote?: number;
+  wScore?: number;
   scope?: { province?: string; city?: string; district?: string };
   /** 报备匹配：人工勾选的报备编号（可多选，转给首家勾选报备的合作商） */
   reportCodes?: string[];
@@ -74,8 +81,13 @@ export default function DispatchDialog({ order, mode, onClose, onDone, onGoSplit
   const [direction, setDirection] = useState<Direction>('self');
   const [supplierId, setSupplierId] = useState('');
   const [supplierMode, setSupplierMode] = useState<'' | CoopMode>('');
-  const [floorType, setFloorType] = useState<'discount' | 'price'>('discount');
+  const [floorType, setFloorType] = useState<'discount' | 'unitPrice'>('discount');
   const [floorValue, setFloorValue] = useState('88');
+  /** 比单底价=逐商品最低单价（商品 ID → 输入值） */
+  const [floorUnitPrices, setFloorUnitPrices] = useState<Record<string, string>>({});
+  /** 比单评分权重（百分比，两框联动合计 100）：随本单快照固化 */
+  const [wQuote, setWQuote] = useState(settings.compareWeights.quote);
+  const [wScore, setWScore] = useState(settings.compareWeights.score);
   const [scopeProv, setScopeProv] = useState('');
   const [scopeCity, setScopeCity] = useState('');
   const [scopeDist, setScopeDist] = useState('');
@@ -96,6 +108,9 @@ export default function DispatchDialog({ order, mode, onClose, onDone, onGoSplit
     setSupplierMode(c?.supplierMode ?? '');
     setFloorType(c?.floorType ?? 'discount');
     setFloorValue(c?.floorValue ?? '88');
+    setFloorUnitPrices(c?.floorUnitPrices ?? {});
+    setWQuote(c?.wQuote ?? settings.compareWeights.quote);
+    setWScore(c?.wScore ?? settings.compareWeights.score);
     setScopeProv(c?.scope?.province ?? '');
     setScopeCity(c?.scope?.city ?? '');
     setScopeDist(c?.scope?.district ?? '');
@@ -246,6 +261,9 @@ export default function DispatchDialog({ order, mode, onClose, onDone, onGoSplit
     supplierMode: (supplierMode || undefined) as CoopMode | undefined,
     floorType,
     floorValue,
+    floorUnitPrices,
+    wQuote,
+    wScore,
     scope: { province: scopeProv || undefined, city: scopeCity || undefined, district: scopeDist || undefined },
     purchasePrices: manualPrices,
   });
@@ -278,7 +296,15 @@ export default function DispatchDialog({ order, mode, onClose, onDone, onGoSplit
     }
     if (direction === 'compare') {
       if (defaultDachaRate === null) return '该客户未配置淡茶扣点，请先到「客户 → 扣点设置」配置后再发起比单';
-      if (!(Number(floorValue) > 0)) return '请填写有效底价';
+      if (floorType === 'discount') {
+        const v = Number(floorValue);
+        if (!(v > 0 && v < 100)) return '底价折扣需大于 0 且小于 100';
+      } else {
+        for (const it of unitItems) {
+          const u = Number(floorUnitPrices[it.productId]);
+          if (!(u > 0) || u >= it.price) return `商品「${it.productName}」最低单价需大于 0 且低于售价 ¥${it.price}`;
+        }
+      }
     }
     return '';
   };
@@ -310,13 +336,27 @@ export default function DispatchDialog({ order, mode, onClose, onDone, onGoSplit
       return r.ok ? '' : r.msg;
     }
     if (cfg.direction === 'compare') {
-      const v = Number(cfg.floorValue);
-      if (!(v > 0)) return '底价无效';
       const region: RegionScope | undefined = cfg.scope && (cfg.scope.province || cfg.scope.city || cfg.scope.district)
         ? cfg.scope
         : undefined;
-      // 比单固定：仅服务商 · 扣点模式
-      const r = store.getState().startCompare(targetId, { type: cfg.floorType ?? 'discount', value: v }, region);
+      // 比单固定：仅服务商 · 扣点模式；权重随本单快照固化；底价按折扣或逐商品最低单价
+      const floorRule = cfg.floorType === 'unitPrice'
+        ? {
+            type: 'unitPrice' as const,
+            value: 0,
+            unitPrices: Object.fromEntries(
+              items
+                .map((it) => [it.productId, Number(cfg.floorUnitPrices?.[it.productId])] as const)
+                .filter(([, u]) => Number.isFinite(u) && u > 0),
+            ),
+          }
+        : { type: 'discount' as const, value: Number(cfg.floorValue) || 0 };
+      const r = store.getState().startCompare(
+        targetId,
+        floorRule,
+        { quote: cfg.wQuote ?? 70, score: cfg.wScore ?? 30 },
+        region,
+      );
       return r.ok ? '' : r.msg;
     }
     const r = store.getState().matchReportManual(targetId, cfg.reportCodes ?? []);
@@ -673,15 +713,22 @@ export default function DispatchDialog({ order, mode, onClose, onDone, onGoSplit
                 <div style={{ display: 'flex', gap: 'var(--space-3)', alignItems: 'flex-end', flexWrap: 'wrap', marginBottom: 'var(--space-3)' }}>
                   <div>
                     <label className="drawer-label">底价方式</label>
-                    <select className="filter-select" value={floorType} onChange={(e) => setFloorType(e.target.value as 'discount' | 'price')}>
-                      <option value="discount">按折扣</option>
-                      <option value="price">按具体价格</option>
+                    <select className="filter-select" value={floorType} onChange={(e) => setFloorType(e.target.value as 'discount' | 'unitPrice')}>
+                      <option value="discount">按售价折扣</option>
+                      <option value="unitPrice">按商品最低单价</option>
                     </select>
                   </div>
-                  <div>
-                    <label className="drawer-label">{floorType === 'discount' ? '最低折扣（%）' : '最低价格（元）'}</label>
-                    <input className="filter-input mono" type="number" min={1} value={floorValue} onChange={(e) => setFloorValue(e.target.value)} style={{ width: 140 }} />
-                  </div>
+                  {floorType === 'discount' ? (
+                    <div>
+                      <label className="drawer-label">最低折扣（%）</label>
+                      <input className="filter-input mono" type="number" min={1} max={99} value={floorValue} onChange={(e) => setFloorValue(e.target.value)} style={{ width: 140 }} />
+                    </div>
+                  ) : (
+                    <div>
+                      <label className="drawer-label">商品最低单价</label>
+                      <span style={{ fontSize: 'var(--text-xs)', color: 'var(--color-neutral-400)' }}>在下方商品表中逐商品设置（须低于该商品售价）</span>
+                    </div>
+                  )}
                   <div>
                     <label className="drawer-label">报名时长（分钟）</label>
                     <input
@@ -691,26 +738,33 @@ export default function DispatchDialog({ order, mode, onClose, onDone, onGoSplit
                     />
                   </div>
                   <div>
-                    <label className="drawer-label">评分权重（报价 / 积分）</label>
-                    <div style={{ display: 'flex', gap: 'var(--space-2)' }}>
+                    <label className="drawer-label">评分权重（合计 100%）</label>
+                    <div style={{ display: 'flex', gap: 'var(--space-2)', alignItems: 'center' }}>
                       <input
-                        className="filter-input mono" type="number" min={0} max={10} value={settings.compareWeights.quote}
-                        onChange={(e) => store.getState().updateSettings({
-                          compareWeights: { ...settings.compareWeights, quote: Math.max(0, Number(e.target.value) || 0) },
-                        })}
-                        style={{ width: 80 }}
+                        className="filter-input mono" type="number" min={0} max={100} value={wQuote}
+                        title="报价得分权重（%）"
+                        onChange={(e) => {
+                          const v = Math.min(100, Math.max(0, Math.round(Number(e.target.value) || 0)));
+                          setWQuote(v); setWScore(100 - v);
+                        }}
+                        style={{ width: 74 }}
                       />
+                      <span style={{ fontSize: 'var(--text-xs)', color: 'var(--color-neutral-400)' }}>报价 /</span>
                       <input
-                        className="filter-input mono" type="number" min={0} max={10} value={settings.compareWeights.score}
-                        onChange={(e) => store.getState().updateSettings({
-                          compareWeights: { ...settings.compareWeights, score: Math.max(0, Number(e.target.value) || 0) },
-                        })}
-                        style={{ width: 80 }}
+                        className="filter-input mono" type="number" min={0} max={100} value={wScore}
+                        title="积分得分权重（%）"
+                        onChange={(e) => {
+                          const v = Math.min(100, Math.max(0, Math.round(Number(e.target.value) || 0)));
+                          setWScore(v); setWQuote(100 - v);
+                        }}
+                        style={{ width: 74 }}
                       />
+                      <span style={{ fontSize: 'var(--text-xs)', color: 'var(--color-neutral-400)' }}>积分（%）</span>
                     </div>
                   </div>
                   <div style={{ fontSize: 'var(--text-sm)', color: 'var(--color-neutral-500)', flex: 1, minWidth: 200 }}>
-                    评分 = 报价 {settings.compareWeights.quote}0% + 积分 {settings.compareWeights.score}0%，调整后立即生效。
+                    总分（10 分制）= 报价得分 × {wQuote}% + 积分得分 × {wScore}%，<strong>随本单快照固化</strong>；到时自动按商品评分定标。
+                    {floorType === 'discount' && ` 各商品底价单价 = 售价 × ${floorValue}%；`}报名按商品单价，单价区间 = 底价单价 ~ 售价。
                   </div>
                 </div>
                 <div style={{ display: 'flex', gap: 'var(--space-2)', alignItems: 'center', flexWrap: 'wrap' }}>
@@ -728,6 +782,33 @@ export default function DispatchDialog({ order, mode, onClose, onDone, onGoSplit
                     {scopeDistOpts.map((d) => <option key={d} value={d}>{d}</option>)}
                   </select>
                 </div>
+                {floorType === 'unitPrice' && (
+                  <table className="detail-inline-table" style={{ marginTop: 'var(--space-2)' }}>
+                    <thead><tr><th>商品</th><th>数量</th><th>售价</th><th>最低单价（元）</th><th>该商品底价合计</th></tr></thead>
+                    <tbody>
+                      {unitItems.map((it) => {
+                        const u = Number(floorUnitPrices[it.productId]);
+                        const okU = Number.isFinite(u) && u > 0 && u < it.price;
+                        return (
+                          <tr key={it.productId}>
+                            <td style={{ fontWeight: 'var(--font-medium)' }}>{it.productName}<span style={{ color: 'var(--color-neutral-400)', marginLeft: 4, fontSize: 'var(--text-xs)' }}>{specOfProduct(it.productId, it.spec)}</span></td>
+                            <td className="mono">{it.quantity}</td>
+                            <td className="mono">{money(it.price)}</td>
+                            <td>
+                              <input
+                                className="filter-input mono" type="number" min={0} step="0.01" placeholder={`低于 ${it.price}`}
+                                value={floorUnitPrices[it.productId] ?? ''}
+                                onChange={(e) => setFloorUnitPrices((m) => ({ ...m, [it.productId]: e.target.value }))}
+                                style={{ width: 130, borderColor: floorUnitPrices[it.productId] !== undefined && !okU ? '#C62828' : undefined }}
+                              />
+                            </td>
+                            <td className="mono">{okU ? money(u * it.quantity) : '—'}</td>
+                          </tr>
+                        );
+                      })}
+                    </tbody>
+                  </table>
+                )}
               </div>
             )}
 

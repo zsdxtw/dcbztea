@@ -8,7 +8,7 @@ import {
 import { PageHead, Pill, ORDER_STATUS_TONE } from './PartnerUI';
 import { getPartnerAuth } from './PartnerLayout';
 import { useReportStore, getTransferredOrders } from '../../stores/reportStore';
-import { useOrderFlowStore, getPartnerFlowOrders, getPartnerSystemQuote } from '../../stores/orderFlowStore';
+import { useOrderFlowStore, getPartnerFlowOrders } from '../../stores/orderFlowStore';
 import { usePurchaseStore } from '../../stores/purchaseStore';
 import { useSupplierStore } from '../../stores/supplierStore';
 import { useReturnStore } from '../../stores/returnStore';
@@ -19,6 +19,8 @@ import Pagination from '../../components/common/Pagination';
 import ShipmentRecordsTable from '../../components/business/ShipmentRecordsTable';
 import HScrollBox from '../../components/common/HScrollBox';
 import { packagesOf, type PackageRow } from '../../utils/shipmentProgress';
+import { fulfillmentNoOf } from '../../utils/orderCodes';
+import { itemFloorUnitOf } from '../../utils/compareScoring';
 import { buildFulfillGroup, virtualShipmentNoOf, ROW_STATUS_META, type FulfillRowStatus } from '../../utils/fulfillmentRows';
 import { teaProducts } from '../../data/teaProducts';
 import type { ExternalOrder, PartnerOrder, PartnerOrderStatus, FulfillmentStage } from '../../types';
@@ -93,11 +95,10 @@ const countdownOf = (deadline: number, tick: number) => {
   return `${m} 分 ${String(s).padStart(2, '0')} 秒`;
 };
 
-/** 比单报名弹窗状态 */
+/** 比单报名弹窗状态（sel 可省略：默认全部商品） */
 interface SignUpDialogState {
   order: PartnerOrder;
-  sel: string[];
-  amount: string;
+  sel?: string[];
 }
 
 /** 行状态 → 状态 Tab（发货单行按 运输中 / 已妥投 分列；已取消 / 已退货同归「已取消/退货」页签） */
@@ -176,39 +177,95 @@ interface ShipDialogState {
   err: string;
 }
 
-/** 比单管理弹窗：查询/管理参加过（报名或中单）的比单订单 */
-function CompareMgmtDialog({ orders, onClose }: { orders: PartnerOrder[]; onClose: () => void }) {
+/** 比单管理弹窗：按我参与的比单会话罗列记录（比单后生成的履约单维度），展示报价 / 得分 / 排名 / 结果 */
+function CompareMgmtDialog({ myId, myName, tick, onClose }: { myId: string; myName: string; tick: number; onClose: () => void }) {
+  const flowOrders = useOrderFlowStore((s) => s.orders);
+  /** 我参与过的比单会话（去重：定标后母单与子履约单携带同一 compare 快照） */
+  const sessions = useMemo(() => {
+    const map = new Map<string, {
+      cmp: NonNullable<ExternalOrder['compare']>;
+      mother: ExternalOrder;
+      wonFul?: ExternalOrder;
+    }>();
+    for (const x of flowOrders) {
+      const cmp = x.compare;
+      if (!cmp || !cmp.quotes.some((q) => q.supplierId === myId)) continue;
+      const key = `${cmp.deadline}|${cmp.floorNote}|${cmp.quotes.length}`;
+      const e = map.get(key) ?? { cmp, mother: x };
+      /* 定标后母单与子履约单都携带快照：优先取已评分副本（母单可能残留未评分原件） */
+      if (cmp.scored) e.cmp = cmp;
+      if (x.partnerId === myId && cmp.scored) e.wonFul = x;
+      map.set(key, e);
+    }
+    return [...map.values()].sort((a, b) => b.cmp.deadline - a.cmp.deadline);
+  }, [flowOrders, myId]);
+
   return (
     <div className="category-dialog-overlay" onClick={onClose}>
-      <div className="category-dialog" onClick={(e) => e.stopPropagation()} style={{ width: 860, maxWidth: '94vw', height: '82vh', maxHeight: 'calc(100vh - 48px)', display: 'flex', flexDirection: 'column', overflow: 'hidden' }}>
+      <div className="category-dialog" onClick={(e) => e.stopPropagation()} style={{ width: 980, maxWidth: '94vw', height: '82vh', maxHeight: 'calc(100vh - 48px)', display: 'flex', flexDirection: 'column', overflow: 'hidden' }}>
         <div style={{ fontSize: 'var(--text-lg)', fontWeight: 'var(--font-semibold)', marginBottom: 6 }}>比单管理</div>
-        <div style={{ fontSize: 'var(--text-xs)', color: 'var(--color-text-tertiary)', marginBottom: 'var(--space-3)' }}>
-          我报名过或中单的全部比单订单：查看报名报价、中单结果与履约进度。
+        <div style={{ fontSize: 'var(--text-xs)', color: 'var(--color-text-tertiary)', marginBottom: 'var(--space-3)', lineHeight: 1.7 }}>
+          我参与的各比单订单（按定标后生成的履约单维度罗列）：报名报价、报价得分 / 积分得分（10 分制）、各商品排名与中选结果。
+          报名截止后自动按「报价得分 × 报价权重% + 积分得分 × 积分权重%」评分，每个商品取总分第 1 名履约。
         </div>
         <div style={{ flex: 1, minHeight: 0, overflowY: 'auto' }}>
           <table className="detail-inline-table" style={{ margin: 0 }}>
             <thead>
-              <tr><th>销售单编号</th><th>客户</th><th>商品</th><th>我的报价</th><th>当前状态</th><th>结果</th></tr>
+              <tr><th>比单订单</th><th>客户</th><th>参加商品</th><th>我的报价</th><th>报价得分 / 积分得分</th><th>排名</th><th>结果</th></tr>
             </thead>
             <tbody>
-              {orders.map((o) => {
-                const won = o.transferKind === 'compare' && (o.status !== 'pending');
-                const result = won ? <Pill tone="green">已中单</Pill>
-                  : o.status === 'pending' ? <Pill tone="amber">比单中</Pill>
-                    : <Pill tone="gray">未中单</Pill>;
+              {sessions.map(({ cmp, mother, wonFul }) => {
+                const myQuote = cmp.quotes.find((q) => q.supplierId === myId);
+                const bd = cmp.scores?.[myId];
+                const myItems = myQuote?.items ?? mother.items.map((i) => i.productName);
+                const rankText = bd?.itemRanks
+                  ? myItems.map((n) => `${n} 第${bd.itemRanks?.[n] ?? '—'}名`).join('、')
+                  : '—';
+                const scoreText = bd ? `${bd.quoteScore} / ${bd.scoreScore}` : '—';
+                const wonItems = cmp.itemAwards
+                  ? Object.entries(cmp.itemAwards).filter(([, p]) => p === myName).map(([n]) => n)
+                  : [];
+                const expired = cmp.deadline <= tick;
+                /* 自动定标失败：比单订单轨迹中的最近一次失败原因（未定标且已截止时展示） */
+                const failNote = expired && !cmp.scored
+                  ? mother.history.filter((h) => h.action === '自动定标失败').slice(-1)[0]
+                  : undefined;
+                const result = !cmp.scored
+                  ? (expired
+                    ? <span>
+                        <Pill tone="gray">已截止 · 等待定标</Pill>
+                        {failNote && <span style={{ display: 'block', fontSize: 11, color: '#B26A00', marginTop: 2 }}>{failNote.detail}</span>}
+                      </span>
+                    : <Pill tone="amber">比单中 · 剩 {countdownOf(cmp.deadline, tick)}</Pill>)
+                  : wonItems.length > 0
+                    ? <span>
+                        <Pill tone="green">中选</Pill>
+                        <span style={{ display: 'block', fontSize: 12, color: 'var(--pk-ink3)', marginTop: 2 }}>
+                          {wonItems.join('、')}{wonFul ? ` · 履约单 ${fulfillmentNoOf(wonFul.code, wonFul.parentCode)}` : ''}
+                        </span>
+                      </span>
+                    : <Pill tone="gray">未中选</Pill>;
                 return (
-                  <tr key={o.id}>
-                    <td className="cell-mono-emph">{o.code}</td>
-                    <td>{o.customerName}</td>
-                    <td style={{ fontSize: 'var(--text-sm)', maxWidth: 220, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>{o.items.map((it) => `${it.productName}×${it.quantity}`).join('、')}</td>
-                    <td className="mono">{o.compareMyQuote ? money(o.compareMyQuote) : '—'}</td>
-                    <td>{statusPillOf(o.status)}</td>
+                  <tr key={`${cmp.deadline}|${cmp.floorNote}`}>
+                    <td className="cell-mono-emph">{fulfillmentNoOf(mother.code, mother.parentCode)}</td>
+                    <td>{mother.customerName}</td>
+                    <td style={{ fontSize: 13, maxWidth: 200, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>{myItems.join('、')}</td>
+                    <td className="mono">
+                      {myQuote ? money(myQuote.amount) : '—'}
+                      {myQuote?.unitPrices && (
+                        <span style={{ display: 'block', fontSize: 11, color: 'var(--color-neutral-400)', marginTop: 2, whiteSpace: 'normal' }}>
+                          {Object.entries(myQuote.unitPrices).map(([pid, u]) => `${mother.items.find((x) => x.productId === pid)?.productName ?? pid} ¥${u}`).join('、')}
+                        </span>
+                      )}
+                    </td>
+                    <td className="mono">{scoreText}</td>
+                    <td style={{ fontSize: 12.5 }}>{rankText}</td>
                     <td>{result}</td>
                   </tr>
                 );
               })}
-              {orders.length === 0 && (
-                <tr><td colSpan={6} style={{ textAlign: 'center', color: 'var(--color-neutral-400)', padding: 'var(--space-4)' }}>暂未参加过比单（在待接单中对比单订单点击「报名」参与）</td></tr>
+              {sessions.length === 0 && (
+                <tr><td colSpan={7} style={{ textAlign: 'center', color: 'var(--color-neutral-400)', padding: 'var(--space-4)' }}>暂未参加过比单（在待接单中对比单订单点击「报名」参与）</td></tr>
               )}
             </tbody>
           </table>
@@ -221,7 +278,7 @@ function CompareMgmtDialog({ orders, onClose }: { orders: PartnerOrder[]; onClos
   );
 }
 
-/** 比单报名弹窗（参照比单大厅报名流程：商品勾选 + 报价，底价校验由 store 完成） */
+/** 比单报名弹窗（按商品单价报名：勾选商品 + 逐商品输入报名单价，单价区间 = 底价单价 ~ 售价，底价校验由 store 完成） */
 function SignUpDialog({ state, tick, myId, myName, onClose, onDone }: {
   state: SignUpDialogState;
   tick: number;
@@ -230,23 +287,55 @@ function SignUpDialog({ state, tick, myId, myName, onClose, onDone }: {
   onClose: () => void;
   onDone: (msg: string) => void;
 }) {
-  const [sel, setSel] = useState<string[]>(state.sel);
-  const [amount, setAmount] = useState(state.amount);
-  const [err, setErr] = useState('');
   const o = state.order;
+  const flowOrder = useOrderFlowStore((s) => s.orders).find((x) => x.id === o.id.replace('ext_', ''));
+  const floorRule = flowOrder?.compare?.floorRule;
+  const myQuote = flowOrder?.compare?.quotes.find((q) => q.supplierId === myId);
+  const signed = !!myQuote;
+  /** 合作商订单行无商品 ID：按商品名回查流转订单行取 productId（unitPrices 按商品 ID 键提交） */
+  const productIdOf = (name: string) => flowOrder?.items.find((x) => x.productName === name)?.productId ?? '';
+  const [sel, setSel] = useState<string[]>(state.sel ?? o.items.map((it) => it.productName));
+  /** 逐商品报名单价（商品名 → 输入值）：默认按合作商品牌折扣折算，已报名时回显报名单价 */
+  const [units, setUnits] = useState<Record<string, string>>(() => {
+    const setting = useSupplierStore.getState().quoteSettings[myId];
+    const init: Record<string, string> = {};
+    for (const it of o.items) {
+      const quoted = myQuote?.unitPrices?.[productIdOf(it.productName)];
+      if (quoted !== undefined) { init[it.productName] = String(quoted); continue; }
+      const brand = teaProducts.find((p) => p.id === productIdOf(it.productName))?.brand
+        ?? teaProducts.find((p) => p.name === it.productName)?.brand;
+      const discount = brand ? setting?.brandDiscounts?.[brand] : undefined;
+      init[it.productName] = String(Math.round(it.price * ((discount ?? 100) / 100) * 100) / 100);
+    }
+    return init;
+  });
+  const [err, setErr] = useState('');
   const selItems = o.items.filter((it) => sel.includes(it.productName));
+  const totalAmt = selItems.reduce((s, it) => s + Number(units[it.productName] || 0) * it.quantity, 0);
+  const floorUnitOf = (name: string, price: number) => {
+    const pid = productIdOf(name);
+    return floorRule && pid ? itemFloorUnitOf(price, floorRule, pid) : 0;
+  };
   const submit = () => {
-    const amt = Number(amount);
-    if (!Number.isFinite(amt) || amt <= 0) { setErr('请输入有效的报名报价'); return; }
+    if (signed) { setErr('您已报名过（当前仅可查看）'); return; }
     if (sel.length === 0) { setErr('请选择要报名的商品'); return; }
-    const res = useOrderFlowStore.getState().signUpCompare(o.id.replace('ext_', ''), myId, myName, amt, sel);
+    const unitPrices: Record<string, number> = {};
+    for (const it of selItems) {
+      const v = Number(units[it.productName]);
+      if (!Number.isFinite(v) || v <= 0) { setErr(`请填写「${it.productName}」的报名单价`); return; }
+      const fu = floorUnitOf(it.productName, it.price);
+      if (v < fu) { setErr(`「${it.productName}」报名单价不得低于底价 ¥${fu}`); return; }
+      if (v > it.price) { setErr(`「${it.productName}」报名单价不得高于售价 ¥${it.price}`); return; }
+      unitPrices[productIdOf(it.productName) || it.productName] = v;
+    }
+    const res = useOrderFlowStore.getState().signUpCompare(o.id.replace('ext_', ''), myId, myName, unitPrices, sel);
     if (!res.ok) { setErr(res.msg); return; }
     onDone(res.msg);
     onClose();
   };
   return (
     <div className="category-dialog-overlay" onClick={onClose}>
-      <div className="category-dialog" onClick={(e) => e.stopPropagation()} style={{ width: 800, maxWidth: '94vw', height: '85vh', maxHeight: 'calc(100vh - 48px)', display: 'flex', flexDirection: 'column', overflow: 'hidden' }}>
+      <div className="category-dialog" onClick={(e) => e.stopPropagation()} style={{ width: 860, maxWidth: '94vw', height: '85vh', maxHeight: 'calc(100vh - 48px)', display: 'flex', flexDirection: 'column', overflow: 'hidden' }}>
         <div style={{ fontSize: 'var(--text-lg)', fontWeight: 'var(--font-semibold)', marginBottom: 4 }}>比单报名 · {o.code}</div>
         <div style={{ fontSize: 'var(--text-xs)', color: 'var(--color-text-tertiary)', marginBottom: 'var(--space-3)', lineHeight: 1.7 }}>
           客户 {o.customerName} · 订单金额 {money(o.totalAmount)}
@@ -256,30 +345,51 @@ function SignUpDialog({ state, tick, myId, myName, onClose, onDone }: {
         </div>
         <div style={{ flex: 1, minHeight: 0, overflowY: 'auto' }}>
           <table className="detail-inline-table" style={{ margin: 0 }}>
-            <thead><tr><th style={{ width: 40 }}></th><th>商品名称</th><th>规格</th><th>数量</th><th>单价</th><th>小计</th></tr></thead>
+            <thead><tr><th style={{ width: 40 }}></th><th>商品名称</th><th>规格</th><th>数量</th><th>售价</th><th>报名单价（元）</th><th>单价区间</th><th>小计</th></tr></thead>
             <tbody>
-              {o.items.map((it) => (
-                <tr key={it.productName}>
-                  <td><input type="checkbox" checked={sel.includes(it.productName)} onChange={() => setSel((f) => (f.includes(it.productName) ? f.filter((x) => x !== it.productName) : [...f, it.productName]))} /></td>
-                  <td style={{ fontWeight: 'var(--font-medium)' }}>{it.productName}</td>
-                  <td>{specOfProductName(it.productName, it.spec)}</td>
-                  <td className="mono">{it.quantity}</td>
-                  <td className="mono">{money(it.price)}</td>
-                  <td className="mono">{money(it.price * it.quantity)}</td>
-                </tr>
-              ))}
+              {o.items.map((it) => {
+                const fu = floorUnitOf(it.productName, it.price);
+                const u = Number(units[it.productName]);
+                const picked = sel.includes(it.productName);
+                const bad = picked && Number.isFinite(u) && (u < fu || u > it.price);
+                return (
+                  <tr key={it.productName}>
+                    <td><input type="checkbox" checked={picked} disabled={signed} onChange={() => setSel((f) => (f.includes(it.productName) ? f.filter((x) => x !== it.productName) : [...f, it.productName]))} /></td>
+                    <td style={{ fontWeight: 'var(--font-medium)' }}>{it.productName}</td>
+                    <td>{specOfProductName(it.productName, it.spec)}</td>
+                    <td className="mono">{it.quantity}</td>
+                    <td className="mono">{money(it.price)}</td>
+                    <td>
+                      <input
+                        className="filter-input mono" type="number" min={0} step="0.01" disabled={signed}
+                        value={units[it.productName] ?? ''}
+                        onChange={(e) => { setUnits((m) => ({ ...m, [it.productName]: e.target.value.replace(/[^\d.]/g, '') })); setErr(''); }}
+                        style={{ width: 110, borderColor: bad ? '#C62828' : undefined }}
+                      />
+                    </td>
+                    <td className="mono" style={{ fontSize: 12.5, color: 'var(--color-neutral-500)' }}>¥{fu} ~ ¥{it.price}</td>
+                    <td className="mono">{picked && Number.isFinite(u) && u > 0 ? money(u * it.quantity) : '—'}</td>
+                  </tr>
+                );
+              })}
             </tbody>
           </table>
-          <div style={{ display: 'flex', gap: 10, alignItems: 'center', marginTop: 'var(--space-3)' }}>
-            <span style={{ fontSize: 'var(--text-sm)', fontWeight: 'var(--font-medium)' }}>报名报价（元） *</span>
-            <input className="filter-input mono" type="number" min={0} placeholder="不低于底价" style={{ width: 150 }} value={amount} onChange={(e) => { setAmount(e.target.value.replace(/[^\d.]/g, '')); setErr(''); }} />
-            <span style={{ fontSize: 'var(--text-xs)', color: 'var(--color-neutral-400)' }}>已选 {selItems.length} 种商品 · 定标按「报价 + 积分」综合评分</span>
+          <div style={{ display: 'flex', gap: 10, alignItems: 'center', marginTop: 'var(--space-3)', flexWrap: 'wrap' }}>
+            <span style={{ fontSize: 'var(--text-sm)', fontWeight: 'var(--font-medium)' }}>
+              报名合计：{money(Math.round(totalAmt * 100) / 100)}
+              <span style={{ color: 'var(--color-neutral-400)', fontWeight: 'var(--font-normal)', marginLeft: 8 }}>已选 {selItems.length} 种商品</span>
+            </span>
+          </div>
+          <div style={{ marginTop: 6, fontSize: 'var(--text-xs)', color: 'var(--color-neutral-400)', lineHeight: 1.7 }}>
+            按商品单价报名：数量按订单数量固定、不可修改；每个商品的报名单价不得低于该商品底价、不得高于该商品售价。
+            定标规则：总分（10 分制）= 报价得分 × 报价权重% + 积分得分 × 积分权重%，每个商品取总分第 1 名履约（完整规则见管理后台「履约单分发 → 比单规则」）。
           </div>
           {err && <div style={{ marginTop: 'var(--space-2)', fontSize: 'var(--text-sm)', color: '#C62828' }}>{err}</div>}
         </div>
         <div style={{ display: 'flex', justifyContent: 'flex-end', gap: 'var(--space-2)', marginTop: 'var(--space-3)', flexShrink: 0 }}>
           <Button variant="ghost" onClick={onClose}>关闭</Button>
-          <Button onClick={submit}>提交报名</Button>
+          {!signed && <Button onClick={submit}>提交报名</Button>}
+          {signed && <span style={{ fontSize: 'var(--text-sm)', color: 'var(--color-neutral-400)', alignSelf: 'center' }}>已报名 · 仅可查看</span>}
         </div>
       </div>
     </div>
@@ -541,7 +651,11 @@ export default function PartnerOrders() {
   /** 每秒 tick：比单截止倒计时 + 截止后自动抽走 */
   const [tick, setTick] = useState(Date.now());
   useEffect(() => {
-    const t = setInterval(() => setTick(Date.now()), 1000);
+    const t = setInterval(() => {
+      /* 到时自动定标：报名截止的比单由任一在线端（合作商 / 管理后台）触发评分 */
+      useOrderFlowStore.getState().autoFinalizeCompare();
+      setTick(Date.now());
+    }, 1000);
     return () => clearInterval(t);
   }, []);
   const flowOrders = useMemo(() => {
@@ -858,10 +972,10 @@ export default function PartnerOrders() {
             {o.compareSigned ? (
               <>
                 <span style={{ fontSize: 'var(--text-xs)', color: '#B26A00', fontWeight: 500 }}>已报名{ o.compareMyQuote ? ` ${money(o.compareMyQuote)}` : '' }</span>
-                <Button size="sm" variant="ghost" onClick={() => setSignUpOf({ order: o, sel: o.items.map((it) => it.productName), amount: String(o.compareMyQuote ?? '') })}>查看报名</Button>
+                <Button size="sm" variant="ghost" onClick={() => setSignUpOf({ order: o })}>查看报名</Button>
               </>
             ) : (
-              <Button size="sm" onClick={() => setSignUpOf({ order: o, sel: o.items.map((it) => it.productName), amount: String(getPartnerSystemQuote(myId, o.items.map((it) => ({ productId: '', productName: it.productName, spec: it.spec, quantity: it.quantity, price: it.price }))) || '') })}>报名</Button>
+              <Button size="sm" onClick={() => setSignUpOf({ order: o })}>报名</Button>
             )}
             <Button size="sm" variant="ghost" onClick={() => setSelected(o)}>查看</Button>
           </>
@@ -1098,16 +1212,10 @@ export default function PartnerOrders() {
               <Button variant="ghost" onClick={() => setSelected(null)}>关闭</Button>
               {selected.transferKind === 'compare' && selected.status === 'pending' && (
                 <Button onClick={() => {
-                  const target = selected;
-                  setSelected(null);
-                  setSignUpOf({
-                    order: target,
-                    sel: target.items.map((it) => it.productName),
-                    amount: String(target.compareSigned
-                      ? (target.compareMyQuote ?? '')
-                      : getPartnerSystemQuote(myId, target.items.map((it) => ({ productId: '', productName: it.productName, spec: it.spec, quantity: it.quantity, price: it.price }))) || ''),
-                  });
-                }}>{selected.compareSigned ? '查看报名' : '报名'}</Button>
+                const target = selected;
+                setSelected(null);
+                setSignUpOf({ order: target });
+              }}>{selected.compareSigned ? '查看报名' : '报名'}</Button>
               )}
               {selected.transferKind !== 'order-opportunity' && selected.status === 'pending' && !selected.compareSigned && selected.transferKind !== 'compare' && (
                 <>
@@ -1296,7 +1404,7 @@ export default function PartnerOrders() {
 
       {/* 弹窗：比单报名 / 比单管理 / 发货 / 退货处理 */}
       {signUpOf && <SignUpDialog state={signUpOf} tick={tick} myId={myId} myName={myName} onClose={() => setSignUpOf(null)} onDone={flash} />}
-      {compareMgmtOpen && <CompareMgmtDialog orders={myCompareOrders} onClose={() => setCompareMgmtOpen(false)} />}
+      {compareMgmtOpen && <CompareMgmtDialog myId={myId} myName={myName} tick={tick} onClose={() => setCompareMgmtOpen(false)} />}
       {shipOf && <ShipDialog state={shipOf} onClose={() => setShipOf(null)} onDone={flash} />}
       {returnsOpen && (
         <div className="category-dialog-overlay" onClick={() => setReturnsOpen(false)}>

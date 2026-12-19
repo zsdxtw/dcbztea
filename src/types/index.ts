@@ -1832,24 +1832,42 @@ export interface SelfPurchase {
 export interface CompareQuote {
   supplierId: string;
   supplierName: string;
+  /** 报名总金额 = Σ 报名单价 × 数量 */
   amount: number;
   quoteTime: string;
   /** 按商品报名：本次报价覆盖的商品名称（缺省视为整单） */
   items?: string[];
+  /** 分商品报名单价：商品 ID → 报名单价（元，数量按订单数量固定） */
+  unitPrices?: Record<string, number>;
 }
 
-/** 比单评分明细（报价分 + 积分分） */
+/** 比单评分明细（报价分 + 积分分，10 分制；按商品分别计分，展示值为所报商品金额加权） */
 export interface CompareScoreBreakdown {
+  /** 报价得分（0–10，所报商品按金额加权的展示值；报价越低得分越高） */
   quoteScore: number;
+  /** 积分得分（0–10，本人累计积分 ÷ 报名者最高累计积分 × 10） */
   scoreScore: number;
+  /** 综合总分（0–10，1 位小数；按权重加权的展示值） */
   total: number;
+  /** 各商品总分：商品名 → 总分（按商品分别定标） */
+  itemTotals?: Record<string, number>;
+  /** 各商品排名：商品名 → 在该商品报名者中的名次（1 起，同分按报价/积分/报名时间） */
+  itemRanks?: Record<string, number>;
+  /** 定标时使用的本人累计积分快照（审计用，后续积分增长不改已定标结果） */
+  creditSnapshot?: number;
 }
 
-/** 比单底价规则：折扣（订单金额的百分比）/ 具体价格（元），报名报价不得低于底价 */
+/**
+ * 比单底价规则（按商品单价设定）：
+ * - discount：各商品底价单价 = 该商品售价 × value%（统一折扣，须 < 100）；
+ * - unitPrice：逐商品设定最低单价（商品 ID → 元，须大于 0 且低于该商品售价）。
+ */
 export interface CompareFloorRule {
-  type: 'discount' | 'price';
-  /** type=discount 时为折扣百分比（如 85 = 订单金额 85 折）；type=price 时为整单最低价（元） */
+  type: 'discount' | 'unitPrice';
+  /** type=discount 时为折扣百分比（如 85 = 各商品售价 85 折）；type=unitPrice 时忽略 */
   value: number;
+  /** type=unitPrice 时：商品 ID → 最低单价（元） */
+  unitPrices?: Record<string, number>;
 }
 
 /**
@@ -1862,6 +1880,8 @@ export interface CompareSession {
   floorRule: CompareFloorRule;
   /** 底价说明（弹窗/列表展示） */
   floorNote: string;
+  /** 评分权重快照（发起比单时设定并固化）：报价 / 积分，百分比，合计 100 */
+  weights: { quote: number; score: number };
   quotes: CompareQuote[];
   scored: boolean;
   scores?: Record<string, CompareScoreBreakdown>;

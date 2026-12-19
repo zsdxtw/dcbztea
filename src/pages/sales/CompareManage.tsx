@@ -7,7 +7,8 @@ import Button from '../../components/common/Button';
 import DetailDrawer, { DrawerSection, InfoGrid, InfoItem } from '../../components/common/DetailDrawer';
 import { useOrderFlowStore } from '../../stores/orderFlowStore';
 import { useScoreStore, getScoreSummary } from '../../stores/scoreStore';
-import { compareFloorAmount, platformLabelOf } from '../../data/externalOrders';
+import { platformLabelOf } from '../../data/externalOrders';
+import { floorTotalOf, itemFloorUnitOf } from '../../utils/compareScoring';
 import { dachaRateOf } from '../../utils/purchasePricing';
 import { fulfillmentNoOf } from '../../utils/orderCodes';
 import type { ExternalOrder } from '../../types';
@@ -66,7 +67,11 @@ export default function CompareManage({ embedded = false }: { embedded?: boolean
   const [dateTo, setDateTo] = useState('');
 
   useEffect(() => {
-    const t = setInterval(() => setTick(Date.now()), 1000);
+    const t = setInterval(() => {
+      /* 到时自动定标：报名截止的比单由任一在线端（管理后台 / 合作商）触发评分 */
+      store.getState().autoFinalizeCompare();
+      setTick(Date.now());
+    }, 1000);
     return () => clearInterval(t);
   }, []);
 
@@ -139,9 +144,9 @@ export default function CompareManage({ embedded = false }: { embedded?: boolean
       <div className={embedded ? '' : 'content-body'} style={embedded ? { padding: 0 } : undefined}>
         {!embedded && (
           <div style={{ marginBottom: 'var(--space-4)', fontSize: 'var(--text-sm)', color: 'var(--color-neutral-500)', padding: 'var(--space-3) var(--space-4)', background: 'var(--color-module-current-lightest)', borderRadius: 'var(--radius-md)', lineHeight: 1.7 }}>
-            展示<strong>过去及正在进行</strong>的全部比单履约单：比单为<strong>公开报名制</strong>，发起时设定底价，<strong>仅服务商</strong>可在期限内报名（报价不得低于底价，固定扣点模式）。
-            截止后按 <strong>报价 {wq}0% + 积分 {ws}0%</strong> 综合评分定标，也可直接选定中单服务商。
-            采购价 = 比单报价 ×（1 − 淡茶扣点）；报名列表同步展示采购价与淡茶利润，采购价不低于销售实价的报名标红。
+            展示<strong>过去及正在进行</strong>的全部比单履约单：比单为<strong>公开报名制</strong>，发起时设定底价方式（按售价折扣 / 逐商品最低单价）与评分权重（随订单快照固化），<strong>仅服务商</strong>可在期限内按商品单价报名（每个商品的报名单价不得低于该商品底价单价、不得高于其售价，固定扣点模式）。
+            截止后<strong>自动评分定标</strong>：总分（10 分制）= 报价得分 × 报价权重% + 积分得分 × 积分权重%，<strong>每个商品取总分第 1 名</strong>履约，也可直接选定/强制定标。
+            采购价 = 各商品报名单价 ×（1 − 淡茶扣点）；报名列表同步展示采购价与淡茶利润，采购价不低于销售实价的报名标红。
           </div>
         )}
 
@@ -181,15 +186,24 @@ export default function CompareManage({ embedded = false }: { embedded?: boolean
             headers={['销售履约单号', '销售单号', '客户', '订单金额', '底价', '报名服务商', '中单服务商', '比单状态', '报名截止', '操作']}
             rows={filtered.map((o) => {
               const cmp = o.compare!;
-              const floor = compareFloorAmount(o.totalAmount, cmp.floorRule);
+              const floor = Math.round(floorTotalOf(o.items, cmp.floorRule));
               const remain = cmp.deadline - tick;
               const ongoing = o.processStatus === 'comparing';
+              /* 自动定标失败标注：已截止未定标且轨迹中有失败记录（#4） */
+              const failNote = ongoing && remain <= 0
+                ? o.history.filter((h) => h.action === '自动定标失败').slice(-1)[0]
+                : undefined;
               return [
                 <span key="c" className="cell-mono-emph" style={{ whiteSpace: 'nowrap' }}>{fulfillmentCodeOf(o)}</span>,
                 <span key="so" className="mono" style={{ fontSize: 'var(--text-sm)' }}>{salesOrderCodeOf(o)}</span>,
                 <span key="cu" className="cell-emph">{o.customerName}</span>,
                 <span key="a" className="mono">{money(o.totalAmount)}</span>,
-                <span key="f" className="mono" style={{ color: '#B26A00' }}>{money(floor)}</span>,
+                <span key="f" className="mono" style={{ color: '#B26A00' }}>
+                  {money(floor)}
+                  <span style={{ display: 'block', fontSize: 'var(--text-xs)', color: 'var(--color-neutral-400)', fontWeight: 400 }}>
+                    {cmp.floorRule.type === 'discount' ? `售价 × ${cmp.floorRule.value}%` : '逐商品最低单价'}
+                  </span>
+                </span>,
                 <span key="q" style={{ fontSize: 'var(--text-sm)' }}>
                   {cmp.quotes.length > 0 ? `${cmp.quotes.length} 家` : '—'}
                   {cmp.quotes.length > 0 && (
@@ -209,6 +223,11 @@ export default function CompareManage({ embedded = false }: { embedded?: boolean
                       {remain > 0
                         ? `剩余 ${Math.floor(remain / 60000)} 分 ${Math.floor((remain % 60000) / 1000)} 秒`
                         : '已截止'}
+                    </span>
+                  )}
+                  {failNote && (
+                    <span style={{ display: 'block', fontSize: 'var(--text-xs)', fontWeight: 400, color: '#B26A00' }}>
+                      定标失败：{failNote.detail}
                     </span>
                   )}
                 </span>,
@@ -262,7 +281,9 @@ export default function CompareManage({ embedded = false }: { embedded?: boolean
                 <InfoItem label="底价规则">{current.compare.floorNote}</InfoItem>
                 <InfoItem label="报名截止" mono>{dateTimeOf(current.compare.deadline)}</InfoItem>
                 <InfoItem label="报名数">{current.compare.quotes.length} 家</InfoItem>
-                <InfoItem label="评分权重">报价 {wq}0% + 积分 {ws}0%</InfoItem>
+                <InfoItem label="评分权重（快照）">
+                  {`报价 ${current.compare.weights?.quote ?? wq}% + 积分 ${current.compare.weights?.score ?? ws}%`}
+                </InfoItem>
                 <InfoItem label="报名范围">
                   {current.compare.region
                     ? [current.compare.region.province, current.compare.region.city, current.compare.region.district].filter(Boolean).join(' ')
@@ -270,8 +291,10 @@ export default function CompareManage({ embedded = false }: { embedded?: boolean
                 </InfoItem>
                 <InfoItem label="中单服务商" emph>{winnerTextOf(current)}</InfoItem>
               </InfoGrid>
-              <div style={{ fontSize: 'var(--text-sm)', color: 'var(--color-neutral-500)' }}>
-                综合得分 = (报价分 × {wq} + 积分分 × {ws}) ÷ {wq + ws}（报价越低得分越高；积分取台账总分）
+              <div style={{ fontSize: 'var(--text-sm)', color: 'var(--color-neutral-500)', lineHeight: 1.8 }}>
+                总分（10 分制）= 报价得分 × 报价权重% + 积分得分 × 积分权重%。
+                报价得分按商品单价计算：10 ×（商品售价 − 报名单价）÷（商品售价 − 商品底价单价），报价越低得分越高（底价 10 分 / 售价 0 分）；
+                积分得分 = 10 × 本人累计积分 ÷ 本次报名者最高累计积分。每个商品取总分第 1 名履约；同分依次比报名单价（低者优先）→ 积分 → 报名时间。
               </div>
             </DrawerSection>
 
@@ -284,10 +307,11 @@ export default function CompareManage({ embedded = false }: { embedded?: boolean
                     <th>报名报价</th>
                     <th>采购价</th>
                     <th>淡茶利润</th>
-                    <th>积分总分</th>
-                    <th>报价分</th>
-                    <th>积分分</th>
-                    <th>综合得分</th>
+                    <th>累计积分</th>
+                    <th>报价得分</th>
+                    <th>积分得分</th>
+                    <th>总分</th>
+                    <th>商品排名</th>
                     <th>报名时间</th>
                   </tr>
                 </thead>
@@ -317,7 +341,17 @@ export default function CompareManage({ embedded = false }: { embedded?: boolean
                           )}
                         </td>
                         <td style={{ fontSize: 'var(--text-sm)' }}>{(q.items ?? ['整单']).join('、')}</td>
-                        <td className="mono">{money(q.amount)}</td>
+                        <td className="mono">
+                          {money(q.amount)}
+                          {q.unitPrices && (
+                            <span style={{ display: 'block', fontSize: 'var(--text-xs)', color: 'var(--color-neutral-400)', fontWeight: 400, whiteSpace: 'normal' }}>
+                              {Object.entries(q.unitPrices).map(([pid, u]) => {
+                                const it = current.items.find((x) => x.productId === pid);
+                                return `${it?.productName ?? pid} ¥${u}`;
+                              }).join('、')}
+                            </span>
+                          )}
+                        </td>
                         <td className="mono" style={{ color: overpriced ? '#C62828' : undefined, fontWeight: overpriced ? 'var(--font-semibold)' : undefined }}>
                           {money(purchaseAmount)}
                           {overpriced && <span style={{ display: 'block', fontSize: 'var(--text-xs)', fontWeight: 400 }}>不低于销售实价</span>}
@@ -327,12 +361,17 @@ export default function CompareManage({ embedded = false }: { embedded?: boolean
                         <td className="mono">{s ? s.quoteScore : '—'}</td>
                         <td className="mono">{s ? s.scoreScore : '—'}</td>
                         <td className="mono" style={{ fontWeight: 'var(--font-semibold)' }}>{s ? s.total : '—'}</td>
+                        <td style={{ fontSize: 'var(--text-xs)', color: 'var(--color-neutral-500)' }}>
+                          {s?.itemRanks && Object.keys(s.itemRanks).length > 0
+                            ? Object.entries(s.itemRanks).map(([n, r]) => `${n} 第${r}名`).join('、')
+                            : '—'}
+                        </td>
                         <td className="mono">{q.quoteTime}</td>
                       </tr>
                     );
                   })}
                   {current.compare.quotes.length === 0 && (
-                    <tr><td colSpan={10} style={{ color: 'var(--color-neutral-400)', textAlign: 'center', padding: 'var(--space-3)' }}>暂无服务商报名</td></tr>
+                    <tr><td colSpan={11} style={{ color: 'var(--color-neutral-400)', textAlign: 'center', padding: 'var(--space-3)' }}>暂无服务商报名</td></tr>
                   )}
                 </tbody>
               </table>
@@ -356,7 +395,7 @@ export default function CompareManage({ embedded = false }: { embedded?: boolean
 
             <DrawerSection title="商品明细">
               <table className="detail-inline-table">
-                <thead><tr><th>商品名称</th><th>规格</th><th>数量</th><th>单价</th></tr></thead>
+                <thead><tr><th>商品名称</th><th>规格</th><th>数量</th><th>售价</th><th>底价单价</th></tr></thead>
                 <tbody>
                   {current.items.map((it, i) => (
                     <tr key={i}>
@@ -364,6 +403,9 @@ export default function CompareManage({ embedded = false }: { embedded?: boolean
                       <td>{specOfProduct(it.productId, it.spec)}</td>
                       <td className="mono">{it.quantity}</td>
                       <td className="mono">{money(it.price)}</td>
+                      <td className="mono" style={{ color: '#B26A00' }}>
+                        {money(itemFloorUnitOf(it.price, current.compare!.floorRule, it.productId))}
+                      </td>
                     </tr>
                   ))}
                 </tbody>
