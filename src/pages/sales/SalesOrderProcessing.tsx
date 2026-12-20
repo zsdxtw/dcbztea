@@ -4,6 +4,7 @@ import ContentHeader from '../../components/layout/ContentHeader';
 import Card from '../../components/common/Card';
 import Table from '../../components/common/Table';
 import Button from '../../components/common/Button';
+import { ZoomImage } from '../../components/common/ZoomImage';
 import DetailDrawer, { DrawerSection } from '../../components/common/DetailDrawer';
 import Pagination from '../../components/common/Pagination';
 import SalesOrderEntryModal from '../../components/business/SalesOrderEntryModal';
@@ -109,9 +110,9 @@ export default function SalesOrderProcessing() {
   const detailFamily = detailOrder ? families.find((f) => f.rootCode === detailOrder.code) ?? null : null;
   const dispatchOrder = dispatchOf ? orders.find((o) => o.id === dispatchOf.id) ?? null : null;
 
-  const brandCountOf = (items: ExternalOrderItem[]) =>
-    new Set(items.map((it) => products.find((p) => p.id === it.productId)?.brand
-      ?? products.find((p) => p.name === it.productName)?.brand ?? '其他')).size;
+  /** 品类数：订单内含有的不同商品数 */
+  const categoryCountOf = (items: ExternalOrderItem[]) =>
+    new Set(items.map((it) => it.productId || it.productName)).size;
 
   const openEdit = (o: ExternalOrder) => {
     if (o.sourceChannel !== 'manual') return;
@@ -239,7 +240,7 @@ export default function SalesOrderProcessing() {
 
         <Card style={{ padding: 0 }}>
           <Table
-            headers={['序号', '销售单号', '订单来源', '销售路径', '客户', '收货人 / 地区', '品牌/数量', '总金额', '订单状态', '录入时间', '操作']}
+            headers={['序号', '销售单号', '订单来源', '销售路径', '客户', '收货人 / 地区', '品类/数量', '总金额', '订单状态', '录入时间', '操作']}
             rows={pagedRows.map((o, idx) => [
               <span key="no" className="mono cell-muted">{(page - 1) * pageSize + idx + 1}</span>,
               <span key="c" className="cell-mono-emph" style={{ whiteSpace: 'nowrap' }}>
@@ -267,7 +268,7 @@ export default function SalesOrderProcessing() {
                 <span className="cell-emph" style={{ fontSize: 'var(--text-sm)', display: 'block' }}>{o.receiver}</span>
                 <span style={{ display: 'block', fontSize: 'var(--text-xs)', color: 'var(--color-neutral-400)', whiteSpace: 'nowrap' }}>{regionText(o)}</span>
               </span>,
-              <span key="items" className="mono" style={{ fontSize: 'var(--text-sm)', whiteSpace: 'nowrap' }}>{brandCountOf(o.items)}种/{totalQty(o.items)}份</span>,
+              <span key="items" className="mono" style={{ fontSize: 'var(--text-sm)', whiteSpace: 'nowrap' }}>{categoryCountOf(o.items)}种/{totalQty(o.items)}份</span>,
               <span key="a" className="mono" style={{ fontWeight: 'var(--font-semibold)' }}>{money(o.totalAmount)}</span>,
               <span key="st">
                 {(() => {
@@ -408,10 +409,18 @@ export default function SalesOrderProcessing() {
 
             <DrawerSection title="商品明细">
               <table className="detail-inline-table">
-                <thead><tr><th>商品名称</th><th>规格</th><th style={{ width: 100 }}>数量</th><th style={{ width: 120 }}>销售实价</th><th style={{ width: 110 }}>小计</th><th style={{ width: 70 }}>操作</th></tr></thead>
+                <thead><tr><th style={{ width: 44 }}>序号</th><th style={{ width: 50 }}>图片</th><th>商品名称</th><th>规格</th><th style={{ width: 100 }}>数量</th><th style={{ width: 120 }}>销售实价</th><th style={{ width: 110 }}>小计</th><th style={{ width: 70 }}>操作</th></tr></thead>
                 <tbody>
-                  {editForm.items.map((it, i) => (
+                  {editForm.items.map((it, i) => {
+                    const prod = products.find((x) => x.id === it.productId) ?? products.find((x) => x.name === it.productName);
+                    const img = prod?.mainImages?.[0];
+                    return (
                     <tr key={`${it.productId}-${i}`}>
+                      <td className="mono" style={{ color: 'var(--color-neutral-400)' }}>{i + 1}</td>
+                      <td>{img
+                        ? <ZoomImage src={img} alt={productDisplayName(it.productName, it.productId)} size={40} />
+                        : <span style={{ display: 'inline-flex', width: 40, height: 40, borderRadius: 'var(--radius-sm)', background: 'var(--color-neutral-100)', alignItems: 'center', justifyContent: 'center', fontSize: 10, color: 'var(--color-neutral-400)' }}>无图</span>}
+                      </td>
                       <td style={{ fontWeight: 'var(--font-medium)' }}>{productDisplayName(it.productName, it.productId)}</td>
                       <td>{specOfProduct(it.productId, it.spec)}</td>
                       <td><input className="filter-input mono" type="number" min={1} style={{ width: 72 }} value={it.quantity}
@@ -422,7 +431,8 @@ export default function SalesOrderProcessing() {
                       <td><Button size="sm" variant="ghost" disabled={editForm.items.length <= 1}
                         onClick={() => setEditForm((f) => (f ? { ...f, items: f.items.filter((_, j) => j !== i) } : f))}>删除</Button></td>
                     </tr>
-                  ))}
+                    );
+                  })}
                 </tbody>
               </table>
             </DrawerSection>

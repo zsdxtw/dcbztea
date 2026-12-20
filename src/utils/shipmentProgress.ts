@@ -61,7 +61,8 @@ export function packagesOf(order: Pick<ExternalOrder, 'selfShipments'>, poDocs: 
     items: x.items.map((i) => ({ productId: i.productId, productName: i.productName, qty: i.qty })),
     logisticsCompany: x.logisticsCompany,
     trackingNo: x.trackingNo,
-    status: x.status,
+    /* 快递进度已记录妥投时间（物流跟踪已妥投）→ 自动按已妥投处理 */
+    status: x.status === 'shipped' && x.deliveredAt ? 'delivered' as const : x.status,
     shippedAt: x.shippedAt,
     kind: 'self',
   }));
@@ -75,8 +76,9 @@ export function packagesOf(order: Pick<ExternalOrder, 'selfShipments'>, poDocs: 
       sourceName: d.supplierName,
       poCode: x.code,
       items: x.items.map((i) => ({ productId: i.productId, productName: i.productName, qty: i.qty })),
-      logisticsCompany: x.logisticsCompany ?? '—',
-      trackingNo: x.trackingNo ?? '—',
+      /* 已进入运输的包裹物流数据必有：缺省按自行配送兜底，不展示占位符 */
+      logisticsCompany: (x.logisticsCompany ?? '').trim() || '自行配送',
+      trackingNo: (x.trackingNo ?? '').trim() || '自送无单号',
       status: x.status === 'accepted' ? 'confirmed' as const : x.status === 'in_transit' ? 'shipped' as const : 'delivered' as const,
       shippedAt: x.createTime,
       kind: 'po' as const,

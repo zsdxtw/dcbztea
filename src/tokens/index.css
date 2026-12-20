@@ -552,9 +552,63 @@ body {
 /* ── 表格 ── */
 .table-wrapper { overflow-x: auto; }
 table { width: 100%; border-collapse: collapse; }
-thead th { height: 40px; padding: 0 var(--space-4); background: var(--color-neutral-100); font-size: var(--text-sm); font-weight: var(--font-medium); color: var(--color-neutral-600); text-align: left; white-space: nowrap; }
+thead th { position: relative; height: 40px; padding: 0 var(--space-4); background: var(--color-neutral-100); font-size: var(--text-sm); font-weight: var(--font-medium); color: var(--color-neutral-600); text-align: left; white-space: nowrap; }
 thead th:first-child { border-radius: var(--radius-md) 0 0 0; }
 thead th:last-child { border-radius: 0 var(--radius-md) 0 0; }
+/* 列表表头列宽拖拽：列间短竖线（中灰低透明度，悬停/拖拽时加深加长；与销售订单列表一致） */
+thead th .pk-col-resizer {
+  position: absolute; top: 0; bottom: 0; right: -5px; width: 10px; z-index: 3;
+  display: flex; align-items: center; justify-content: center; cursor: col-resize;
+}
+thead th .pk-col-resizer::before {
+  content: ''; width: 1px; height: 12px; border-radius: 1px;
+  background: rgba(70, 82, 76, 0.26);
+  transition: height 0.15s ease, background 0.15s ease;
+}
+thead th .pk-col-resizer:hover::before { height: 16px; background: rgba(70, 82, 76, 0.5); }
+thead th .pk-col-resizer.is-dragging::before { height: 18px; background: rgba(70, 82, 76, 0.68); }
+/* 全局自动增强的列表表格（useGlobalTableColumnResize 标记）：同款短竖线与边界热区 */
+table[data-col-resizable] thead tr:first-child th:not(:last-child)::before {
+  content: ''; position: absolute; top: 50%; right: 0; transform: translate(50%, -50%);
+  width: 1px; height: 12px; border-radius: 1px;
+  background: rgba(70, 82, 76, 0.26);
+  transition: height 0.15s ease, background 0.15s ease;
+  pointer-events: none; z-index: 3;
+}
+table[data-col-resizable] thead tr:first-child th:not(:last-child)::after {
+  content: ''; position: absolute; top: 0; bottom: 0; right: -5px; width: 10px;
+  cursor: col-resize; z-index: 4;
+}
+table[data-col-resizable] thead tr:first-child th.col-resize-hover:not(:last-child)::before { height: 16px; background: rgba(70, 82, 76, 0.5); }
+table[data-col-resizable] thead tr:first-child th.is-col-dragging:not(:last-child)::before { height: 18px; background: rgba(70, 82, 76, 0.68); }
+/* 列宽拖拽缩窄后内容换行：覆盖表头 / 行内 nowrap 与省略号，长串（单号 / 电话 / 地址）任意位置断行，避免溢出重叠相邻列 */
+table[data-col-resized="1"] th,
+table[data-col-resized="1"] td,
+table[data-col-resized="1"] th *,
+table[data-col-resized="1"] td * {
+  white-space: normal !important;
+  overflow-wrap: anywhere !important;
+  word-break: break-word !important;
+  text-overflow: clip !important;
+}
+table[data-col-resized="1"] th,
+table[data-col-resized="1"] td { vertical-align: middle; padding-top: var(--space-2); padding-bottom: var(--space-2); }
+table[data-col-resized="1"] td * {
+  min-width: 0 !important;
+  max-width: 100% !important;
+}
+/* 操作按钮组缩窄时整体折行，不溢出遮挡相邻列 */
+table[data-col-resized="1"] td .row-actions { flex-wrap: wrap; }
+/* 徽标随内容换行撑高，不因固定高度裁切或溢出 */
+table[data-col-resized="1"] .pk-pill,
+table[data-col-resized="1"] .tag,
+table[data-col-resized="1"] .status-tag {
+  height: auto !important;
+  min-height: 22px;
+  padding-top: 2px;
+  padding-bottom: 2px;
+  line-height: 1.35;
+}
 tbody td { height: 48px; padding: 0 var(--space-4); font-size: var(--text-base); color: var(--color-neutral-700); border-bottom: 1px solid var(--color-neutral-200); }
 tbody tr:hover { background: var(--color-neutral-50); }
 tbody tr:last-child td { border-bottom: none; }

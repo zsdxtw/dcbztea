@@ -231,6 +231,22 @@
 }
 .partner-shell .pk-table-panel .table-wrapper thead th:first-child { border-radius: 0; }
 .partner-shell .pk-table-panel .table-wrapper thead th:last-child { border-radius: 0; }
+/* 表头列宽拖拽：列间短竖线（中灰 + 低透明度，悬停/拖拽时加深加长） */
+.partner-shell .pk-table-panel .table-wrapper thead th .pk-col-resizer {
+  position: absolute; top: 0; bottom: 0; right: -5px; width: 10px; z-index: 3;
+  display: flex; align-items: center; justify-content: center; cursor: col-resize;
+}
+.partner-shell .pk-table-panel .table-wrapper thead th .pk-col-resizer::before {
+  content: ''; width: 1px; height: 12px; border-radius: 1px;
+  background: rgba(70, 82, 76, 0.26);
+  transition: height 0.15s ease, background 0.15s ease;
+}
+.partner-shell .pk-table-panel .table-wrapper thead th .pk-col-resizer:hover::before {
+  height: 16px; background: rgba(70, 82, 76, 0.5);
+}
+.partner-shell .pk-table-panel .table-wrapper thead th .pk-col-resizer.is-dragging::before {
+  height: 18px; background: rgba(70, 82, 76, 0.68);
+}
 .partner-shell .pk-table-panel .table-wrapper tbody td {
   height: auto; padding: 14px 16px; font-size: 13.5px; color: var(--pk-ink2);
   border-bottom: 1px solid var(--pk-line2);

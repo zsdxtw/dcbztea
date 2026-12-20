@@ -677,3 +677,15 @@ tmallPrice                 vipPrice
 
 原「6 种销售场景」流程与「主办人 / 对接人 / 带货人 / 拓客人 / 维护人 / 跟单人」角色概念已全部去除（含绩效的按场景/角色分账规则）。
 销售路径规则见「销售路径规则」章节；订单与绩效的新口径确定后再在本文件补充。
+
+---
+
+## 页面交互规则
+
+- **Tab 切换保持滚动位置**：全项目所有页面、区块、抽屉、弹窗内的 Tab 切换（列表状态筛选、视图切换、卡片分组、弹窗内 Tab 等），切换时只更新 Tab 下方列表/内容，整个页面保持当前上下位置，不得跳回最上方；当目标 Tab 内容较短时自动以占位补齐滚动高度，避免浏览器将滚动位置夹回顶部。
+- **统一实现**：由全局 Hook `src/hooks/useKeepScrollOnTabSwitch.ts` 在 `src/App.tsx` 挂载统一处理；后续新增 Tab 的触发元素必须复用 `.tab-card-simple`、`.tab-card-desc`、`.pk-tab`、`.drawer-tab`、`.segment-item` 类名，或添加 `data-tab-trigger` 属性，即可自动获得该能力。
+- 顶部模块导航（`.topnav-tab`）属于路由跳转，不在本规则范围内。
+- **列表表头短竖线与拖拽列宽**：全项目所有列表表格（页面主列表、弹窗 / 抽屉内列表、详情内数据列表），表头相邻列之间展示短竖线（中灰低透明度，悬停 / 拖拽时加深加长），拖拽短竖线调整其左侧列宽，默认列宽按当前渲染宽度固定；样式与交互以「合作商工作台 → 销售订单」列表表头为基准。
+- **统一实现**：共享组件 `src/components/common/Table.tsx` 已内置该交互；原生 `<table>` 列表由全局 Hook `src/hooks/useGlobalTableColumnResize.ts`（在 `src/App.tsx` 挂载）自动增强（表头首行为单行、≥2 列且无合并单元格；已自带 `.pk-col-resizer` 的跳过；纯键值信息仍用 `InfoGrid`，表格可用 `data-no-col-resize` 手动排除）。后续新增列表表格优先使用共享 `Table` 组件，自定义表格保持标准 `thead > tr > th` 结构即可自动生效。
+- **列宽缩窄后内容换行（不重叠）**：拖拽表头短竖线把列宽缩短后，该列内容（表头与单元格）必须自动换行展示，不得溢出遮挡 / 重叠相邻列；长串（单号、电话、地址、物流单号等）允许任意位置断行，行内 `white-space: nowrap`、`overflow: hidden`、`text-overflow: ellipsis` 在缩窄状态下失效；单元格内徽标（`.pk-pill`、`.tag`、`.status-tag`）随内容换行撑高，操作按钮组（`.row-actions`）整体折行；表格行高随内容自适应增高。
+- **统一实现**：列被拖拽缩窄时给所属 `<table>` 加 `data-col-resized="1"`（三处拖拽实现均需设置：`src/hooks/useGlobalTableColumnResize.ts`、`src/components/common/Table.tsx`、`src/pages/partner/PartnerOrders.tsx`），由 `src/tokens/index.css` 中 `table[data-col-resized="1"]` 作用域规则统一覆盖 nowrap / 省略号并启用 `overflow-wrap: anywhere` 换行，子元素设 `min-width: 0; max-width: 100%`。后续新增列表表格不得用“内容裁切 / 固定高度隐藏”处理缩窄列，须复用该标记与全局样式。

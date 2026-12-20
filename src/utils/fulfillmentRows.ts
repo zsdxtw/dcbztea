@@ -87,6 +87,12 @@ export const poDocsOfOrder = (poDocs: PurchaseDoc[], orderCode: string): Purchas
 /** 合成包裹（无包裹明细但已进入发货阶段的历史 / 演示订单）：包裹号为内部标识 */
 export function virtualPackageOf(order: ExternalOrder, stage: FulfillmentStage): PackageRow {
   const isSelf = order.path === 'self';
+  /* 运输中及之后的订单包裹物流必有数据：自营仓出库默认顺丰，合作商发货默认自行配送 */
+  const hash = [...order.code].reduce((acc, ch) => acc + ch.charCodeAt(0), 0);
+  const logisticsCompany = isSelf ? '顺丰速运' : '自行配送';
+  const trackingNo = isSelf ? `SF${String((hash * 7919) % 1e12).padStart(12, '0')}` : '自送无单号';
+  /* 快递进度已进入已妥投（履约已记录妥投时间）→ 自动归为已妥投 */
+  const reachedDelivered = stage === 'transit' || stage === 'confirmed' || !!order.fulfillment?.deliverTime;
   return {
     id: `virtual_${order.id}`,
     no: `PKG-${order.id}`,
@@ -94,9 +100,9 @@ export function virtualPackageOf(order: ExternalOrder, stage: FulfillmentStage):
     source: isSelf ? '仓库出库' : '合作商发货',
     sourceName: isSelf ? '自营分仓' : (order.partnerName ?? '合作商'),
     items: order.items.map((i) => ({ productId: i.productId, productName: i.productName, qty: i.quantity })),
-    logisticsCompany: '—',
-    trackingNo: '—',
-    status: stage === 'confirmed' ? 'confirmed' : stage === 'transit' ? 'delivered' : 'shipped',
+    logisticsCompany,
+    trackingNo,
+    status: stage === 'confirmed' ? 'confirmed' : reachedDelivered ? 'delivered' : 'shipped',
     shippedAt: order.fulfillment?.shipTime ?? order.entryTime.slice(0, 10),
     kind: isSelf ? 'self' : 'po',
   };

@@ -1,6 +1,7 @@
 import { useMemo, useState } from 'react';
 import { productDisplayName, specOfProduct } from '../../utils/productSpec';
 import Button from '../common/Button';
+import { ZoomImage } from '../common/ZoomImage';
 import { usePriceStore } from '../../stores/priceStore';
 import type { ExternalOrderItem } from '../../types';
 
@@ -127,7 +128,7 @@ export default function SplitDraftBuilder({ items, drafts, onChange, selectedId,
                 <td className="mono" style={{ color: 'var(--color-neutral-400)' }}>{i + 1}</td>
                 <td>
                   {img
-                    ? <img src={img} alt={it.productName} style={{ width: 40, height: 40, objectFit: 'cover', borderRadius: 'var(--radius-sm)', border: '1px solid var(--color-neutral-100)' }} />
+                    ? <ZoomImage src={img} alt={productDisplayName(it.productName, it.productId)} size={40} />
                     : <span style={{ display: 'inline-flex', width: 40, height: 40, borderRadius: 'var(--radius-sm)', background: 'var(--color-neutral-100)', alignItems: 'center', justifyContent: 'center', fontSize: 10, color: 'var(--color-neutral-400)' }}>无图</span>}
                 </td>
                 <td style={{ fontWeight: 'var(--font-medium)' }}>{productDisplayName(it.productName, it.productId)}</td>
@@ -235,7 +236,7 @@ export default function SplitDraftBuilder({ items, drafts, onChange, selectedId,
                   <tr key={`${it.productId}-${i}`}>
                     <td className="mono" style={{ color: 'var(--color-neutral-400)' }}>{i + 1}</td>
                     <td>{img
-                      ? <img src={img} alt={it.productName} style={{ width: 32, height: 32, objectFit: 'cover', borderRadius: 'var(--radius-sm)' }} />
+                      ? <ZoomImage src={img} alt={productDisplayName(it.productName, it.productId)} size={32} />
                       : <span style={{ display: 'inline-flex', width: 32, height: 32, borderRadius: 'var(--radius-sm)', background: 'var(--color-neutral-100)' }} />}</td>
                     <td style={{ fontWeight: 'var(--font-medium)' }}>{productDisplayName(it.productName, it.productId)}</td>
                     <td className="mono">{it.quantity}</td>

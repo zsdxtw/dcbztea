@@ -182,8 +182,8 @@ export default function CooperationScores() {
           <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', marginBottom: 'var(--space-3)' }}>
             <div style={{ fontWeight: 'var(--font-semibold)' }}>申报积分评估</div>
             <div style={{ display: 'flex', gap: 'var(--space-2)' }}>
-              <Button size="sm" variant={claimTab === 'pending' ? 'primary' : 'ghost'} onClick={() => setClaimTab('pending')}>待评估 {pendingClaims.length}</Button>
-              <Button size="sm" variant={claimTab === 'done' ? 'primary' : 'ghost'} onClick={() => setClaimTab('done')}>已处理 {doneClaims.length}</Button>
+              <Button size="sm" role="tab" variant={claimTab === 'pending' ? 'primary' : 'ghost'} onClick={() => setClaimTab('pending')}>待评估 {pendingClaims.length}</Button>
+              <Button size="sm" role="tab" variant={claimTab === 'done' ? 'primary' : 'ghost'} onClick={() => setClaimTab('done')}>已处理 {doneClaims.length}</Button>
             </div>
           </div>
           <Table

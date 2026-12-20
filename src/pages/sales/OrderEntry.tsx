@@ -5,6 +5,7 @@ import { useNavigate } from 'react-router-dom';
 import ContentHeader from '../../components/layout/ContentHeader';
 import Card from '../../components/common/Card';
 import Button from '../../components/common/Button';
+import { ZoomImage } from '../../components/common/ZoomImage';
 import { useOrderFlowStore } from '../../stores/orderFlowStore';
 import { usePriceStore, effectiveCustomerQuote } from '../../stores/priceStore';
 import { calcPlatformNetPrice } from '../../data/prices';
@@ -603,7 +604,7 @@ const l1OfProduct = (p: { category: string; categories?: string[] }): string =>
                     }}
                   >
                     {img ? (
-                      <img src={img} alt={p.name} style={{ width: 44, height: 44, objectFit: 'cover', borderRadius: 'var(--radius-sm)', flexShrink: 0, border: '1px solid var(--color-neutral-100)' }} />
+                      <ZoomImage src={img} alt={productDisplayName(p.name, p.id)} size={44} />
                     ) : (
                       <span style={{ width: 44, height: 44, borderRadius: 'var(--radius-sm)', background: 'var(--color-neutral-100)', flexShrink: 0, display: 'flex', alignItems: 'center', justifyContent: 'center', fontSize: 10, color: 'var(--color-neutral-400)' }}>无图</span>
                     )}
@@ -651,7 +652,7 @@ const l1OfProduct = (p: { category: string; categories?: string[] }): string =>
                   return (
                     <tr key={it.productId}>
                       <td className="mono" style={{ color: 'var(--color-neutral-400)' }}>{idx + 1}</td>
-                      <td>{img ? <img src={img} alt={it.productName} style={{ width: 44, height: 44, objectFit: 'cover', borderRadius: 'var(--radius-sm)', border: '1px solid var(--color-neutral-100)' }} /> : <span style={{ display: 'inline-flex', width: 44, height: 44, borderRadius: 'var(--radius-sm)', background: 'var(--color-neutral-100)', alignItems: 'center', justifyContent: 'center', fontSize: 10, color: 'var(--color-neutral-400)' }}>无图</span>}</td>
+                      <td>{img ? <ZoomImage src={img} alt={productDisplayName(it.productName, it.productId)} size={44} /> : <span style={{ display: 'inline-flex', width: 44, height: 44, borderRadius: 'var(--radius-sm)', background: 'var(--color-neutral-100)', alignItems: 'center', justifyContent: 'center', fontSize: 10, color: 'var(--color-neutral-400)' }}>无图</span>}</td>
                       <td>
                         <div style={{ fontWeight: 'var(--font-medium)' }}>{productDisplayName(it.productName, it.productId)}</div>
                         {warn && <div style={{ fontSize: 'var(--text-xs)', color: '#CB405D' }}>⚠ {warn}</div>}

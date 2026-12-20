@@ -2,6 +2,8 @@ import { RouterProvider } from 'react-router-dom';
 import { router } from './router';
 import { useEffect, useRef } from 'react';
 import { useAppStore } from './stores/appStore';
+import { useKeepScrollOnTabSwitch } from './hooks/useKeepScrollOnTabSwitch';
+import { useGlobalTableColumnResize } from './hooks/useGlobalTableColumnResize';
 import { ModuleKey } from './types';
 
 /** 根据 URL 路径首段推断当前模块 */
@@ -27,6 +29,11 @@ export default function App() {
   const currentModule = useAppStore((s) => s.currentModule);
   const switchModule = useAppStore((s) => s.switchModule);
   const initialized = useRef(false);
+
+  // 全局 Tab 切换保持页面滚动位置
+  useKeepScrollOnTabSwitch();
+  // 全局列表表头短竖线 + 拖拽列宽
+  useGlobalTableColumnResize();
 
   // 初始化：从 URL 路径同步 Store 状态（解决刷新后不同步问题）
   useEffect(() => {

@@ -1334,6 +1334,18 @@ export const useOrderFlowStore = create<OrderFlowState>((set, get) => {
       const order = get().orders.find((o) => o.id === id);
       if (!order) return { ok: false, msg: '订单不存在' };
       if (order.processStatus !== 'processed') return { ok: false, msg: '仅已接单订单可推进物流妥投' };
+      const pos = usePurchaseStore.getState().listByChildOrder(id);
+      /* 无真实包裹明细（历史 / 演示订单，列表以合成包裹展示）：物流妥投即整单推进到已妥投 */
+      if (packagesOf(order, pos).length === 0) {
+        const stage = order.fulfillment?.stage;
+        if (stage !== 'shipping' && stage !== 'transit') return { ok: false, msg: '订单尚未发货，不能确认妥投' };
+        if (stage === 'transit') return { ok: true, msg: '订单已妥投，待确认收货' };
+        patchOrder(id, { fulfillment: fulfil(order, { stage: 'transit', deliverTime: nowMin() }) }, {
+          action: '确认妥投',
+          detail: '运输中包裹物流妥投 → 履约已妥投，待确认收货',
+        });
+        return { ok: true, msg: '全部包裹已妥投，履约状态进入「已妥投」待确认收货' };
+      }
       let shipments = order.selfShipments ?? [];
       let note = '';
       if (shipmentId) {
@@ -1353,7 +1365,6 @@ export const useOrderFlowStore = create<OrderFlowState>((set, get) => {
       }
       /* 整单推进时，供货方直发的在途包裹一并妥投 */
       let poNote = '';
-      const pos = usePurchaseStore.getState().listByChildOrder(id);
       if (!shipmentId) {
         const inTransit = packagesOf({ selfShipments: shipments }, pos).filter((x) => x.kind === 'po' && x.status === 'shipped').length;
         if (inTransit > 0) {

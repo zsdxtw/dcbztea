@@ -8,7 +8,6 @@ import DetailDrawer, { DrawerSection, InfoGrid, InfoItem } from '../../component
 import { useOrderFlowStore, getSelfPurchaseEstimate } from '../../stores/orderFlowStore';
 import { usePurchaseStore } from '../../stores/purchaseStore';
 import { useSupplierStore } from '../../stores/supplierStore';
-import { usePriceStore } from '../../stores/priceStore';
 import { useSettlementStore, statementOfOrder } from '../../stores/settlementStore';
 import { useScoreStore, getScoreSummary } from '../../stores/scoreStore';
 import { EXTERNAL_PLATFORM_LABELS, EXTERNAL_CHANNEL_LABELS,
@@ -96,14 +95,12 @@ export default function ExternalOrders() {
   const store = useOrderFlowStore;
   const suppliers = useSupplierStore((s) => s.suppliers);
   const scoreEntries = useScoreStore((s) => s.entries);
-  const products = usePriceStore((s) => s.products);
 
-  /** 品牌/数量：本单商品去重品牌数 + 商品总数量 */
-  const brandQtyOf = (o: ExternalOrder) => {
-    const brands = new Set(o.items.map((it) => products.find((p) => p.id === it.productId)?.brand
-      ?? products.find((p) => p.name === it.productName)?.brand ?? '其他'));
+  /** 品类/数量：本单不同商品数 + 商品总数量 */
+  const categoryQtyOf = (o: ExternalOrder) => {
+    const kinds = new Set(o.items.map((it) => it.productId || it.productName)).size;
     const qty = o.items.reduce((s, it) => s + it.quantity, 0);
-    return `${brands.size}种/${qty}份`;
+    return `${kinds}种/${qty}份`;
   };
 
   const [filterStatus, setFilterStatus] = useState('');
@@ -386,7 +383,7 @@ export default function ExternalOrders() {
         <Card style={{ padding: 0 }}>
           <Table
             colMinWidths={COL_MIN_WIDTHS}
-            headers={['序号', '销售履约单号', '销售单号', '订单来源', '销售路径', '客户', '收件人 / 地区', '品牌/数量', '金额', '订单进度', '分发状态', '分发方式', '履约主体', '录入时间', '操作']}
+            headers={['序号', '销售履约单号', '销售单号', '订单来源', '销售路径', '客户', '收件人 / 地区', '品类/数量', '金额', '订单进度', '分发状态', '分发方式', '履约主体', '录入时间', '操作']}
             rows={pagedOrders.map((o, idx) => [
               <span key="no" className="mono cell-muted">{(page - 1) * pageSize + idx + 1}</span>,
               <span key="c" className="cell-mono-emph" style={{ whiteSpace: 'nowrap' }}>{fulfillmentCodeOf(o)}<span style={{ display: 'block', fontWeight: 400, fontSize: 'var(--text-xs)', color: 'var(--color-neutral-400)' }}>{o.externalOrderNo ?? '—'}</span></span>,
@@ -426,7 +423,7 @@ export default function ExternalOrders() {
                 <span className="cell-emph" style={{ fontSize: 'var(--text-sm)', display: 'block' }}>{o.receiver}</span>
                 <span style={{ display: 'block', fontSize: 'var(--text-xs)', color: 'var(--color-neutral-400)', whiteSpace: 'nowrap' }}>{regionText(o)}</span>
               </span>,
-              <span key="bq" className="mono" style={{ fontSize: 'var(--text-sm)', whiteSpace: 'nowrap' }}>{brandQtyOf(o)}</span>,
+              <span key="bq" className="mono" style={{ fontSize: 'var(--text-sm)', whiteSpace: 'nowrap' }}>{categoryQtyOf(o)}</span>,
               <span key="a" className="mono" style={{ fontWeight: 'var(--font-semibold)' }}>{money(o.totalAmount)}</span>,
               <span key="pg" style={{ whiteSpace: 'nowrap' }}>{progressPill(o)}</span>,
               <span key="s" style={{ whiteSpace: 'nowrap' }}>

@@ -4,6 +4,7 @@ import { useNavigate, useParams, useSearchParams } from 'react-router-dom';
 import ContentHeader from '../../components/layout/ContentHeader';
 import Card from '../../components/common/Card';
 import Button from '../../components/common/Button';
+import { ZoomImage } from '../../components/common/ZoomImage';
 import { DrawerSection, InfoGrid, InfoItem } from '../../components/common/DetailDrawer';
 import { useOrderFlowStore } from '../../stores/orderFlowStore';
 import { useCustomerStore, orderPlatformRate, customerByRef } from '../../stores/customerStore';
@@ -66,8 +67,9 @@ export function logisticsViewOf(
     const p = (n: number) => String(n).padStart(2, '0');
     return `${d.getFullYear()}-${p(d.getMonth() + 1)}-${p(d.getDate())} ${p(d.getHours())}:${p(d.getMinutes())}`;
   };
+  const selfDelivery = pkg.company === '自行配送';
   const trail: { time: string; loc: string; event: string }[] = [
-    { time: plus(0), loc: origin, event: `${pkg.company}已揽收` },
+    { time: plus(0), loc: origin, event: selfDelivery ? '商家自行配送已取件' : `${pkg.company}已揽收` },
     { time: plus(3), loc: origin, event: `离开${origin}，发往${destCity}` },
     { time: plus(14), loc: `${hub}转运中心`, event: `途经${hub}转运中心，装车发往${destCity}` },
   ];
@@ -184,7 +186,7 @@ export function ProductItemsTable({ items, customerCode, customerName, salesPath
             <tr key={i}>
               <td className="mono" style={{ color: 'var(--color-neutral-400)' }}>{i + 1}</td>
               <td>{img
-                ? <img src={img} alt={it.productName} style={{ width: 40, height: 40, objectFit: 'cover', borderRadius: 'var(--radius-sm)', border: '1px solid var(--color-neutral-100)' }} />
+                ? <ZoomImage src={img} alt={productDisplayName(it.productName, it.productId)} size={40} />
                 : <span style={{ display: 'inline-flex', width: 40, height: 40, borderRadius: 'var(--radius-sm)', background: 'var(--color-neutral-100)', alignItems: 'center', justifyContent: 'center', fontSize: 10, color: 'var(--color-neutral-400)' }}>无图</span>}
               </td>
               <td style={{ fontWeight: 'var(--font-medium)' }}>{productDisplayName(it.productName, it.productId)}</td>
@@ -592,6 +594,7 @@ export function SalesOrderDetailTabs({ family, poDocs, salesOrderCode, fulfillme
   const tabBtn = (code: string, label: string) => (
     <button
       key={code}
+      data-tab-trigger
       onClick={() => setActive(code)}
       style={{
         padding: '6px 14px', borderRadius: 'var(--radius-md)', cursor: 'pointer', whiteSpace: 'nowrap', flexShrink: 0,

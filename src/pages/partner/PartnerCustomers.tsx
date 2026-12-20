@@ -30,7 +30,7 @@ function ProductThumb({ p }: { p: TeaProduct }) {
     <img
       src={src} alt={productDisplayName(p.name, p.id)}
       onError={() => setFailed(true)}
-      style={{ width: 70, height: 70, objectFit: 'cover', borderRadius: 'var(--radius-sm)', border: '1px solid var(--color-neutral-100)', display: 'block', flexShrink: 0 }}
+      style={{ width: 70, height: 70, minWidth: 70, maxWidth: 70, objectFit: 'cover', borderRadius: 'var(--radius-sm)', border: '1px solid var(--color-neutral-100)', display: 'block', flexShrink: 0, boxSizing: 'border-box' }}
     />
   );
 }
@@ -369,7 +369,7 @@ export default function PartnerCustomers() {
                 <table>
                   <thead>
                     <tr>
-                      <th>序号</th><th style={{ width: 82 }}>图片</th><th>商品编号</th><th>客户侧商品编号</th><th>商品名称</th><th>品牌</th><th>分类</th>
+                      <th>序号</th><th style={{ width: 108 }}>图片</th><th>商品编号</th><th>客户侧商品编号</th><th>商品名称</th><th>品牌</th><th>分类</th>
                       <th>市场价</th><th>客户采购价</th>
                     </tr>
                   </thead>

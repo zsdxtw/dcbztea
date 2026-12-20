@@ -8,6 +8,7 @@ import ContentHeader from '../../components/layout/ContentHeader';
 import Card from '../../components/common/Card';
 import Table from '../../components/common/Table';
 import Button from '../../components/common/Button';
+import { ZoomImage } from '../../components/common/ZoomImage';
 import { useOrderFlowStore } from '../../stores/orderFlowStore';
 import { usePurchaseStore } from '../../stores/purchaseStore';
 import { usePriceStore } from '../../stores/priceStore';
@@ -337,6 +338,7 @@ export default function SalesOrders() {
               {([['group', '按销售单分组'], ['flat', '按履约单平铺']] as const).map(([m, label]) => (
                 <button
                   key={m}
+                  data-tab-trigger
                   onClick={() => setViewMode(m)}
                   style={{
                     padding: '6px 14px', borderRadius: 'var(--radius-md)', border: 'none', cursor: 'pointer',
@@ -553,7 +555,7 @@ export default function SalesOrders() {
                             <span>分发方式</span>
                             <span style={{ gridColumn: 'span 2' }}>履约主体</span>
                             <span>物流进度</span>
-                            <span>品牌/数量</span>
+                            <span>品类/数量</span>
                             <span style={{ textAlign: 'right' }}>金额</span>
                             <span>生成时间</span>
                             <span>订单进度</span>
@@ -616,9 +618,9 @@ export default function SalesOrders() {
                                   <span style={{ fontSize: 'var(--text-xs)', color: 'var(--color-neutral-400)', whiteSpace: 'nowrap' }}>暂无发货包裹</span>
                                 )}
                               </span>
-                              {/* 品牌数 / 总数量：x=本单商品去重品牌数，y=本单商品总数量 */}
+                              {/* 品类数 / 总数量：x=本单不同商品数，y=本单商品总数量 */}
                               <span className="mono" style={{ fontSize: 'var(--text-sm)', whiteSpace: 'nowrap' }}>
-                                {new Set(u.underlying.items.map((it) => priceProducts.find((x) => x.id === it.productId)?.brand ?? priceProducts.find((x) => x.name === it.productName)?.brand ?? '—')).size}种/{u.underlying.items.reduce((s, it) => s + it.quantity, 0)}份
+                                {new Set(u.underlying.items.map((it) => it.productId || it.productName)).size}种/{u.underlying.items.reduce((s, it) => s + it.quantity, 0)}份
                               </span>
                               {/* 履约单金额（与母单「总金额」列对齐） */}
                               <span className="mono" style={{ fontSize: 'var(--text-sm)', fontWeight: 'var(--font-semibold)', textAlign: 'right' }}>{money(u.amount)}</span>
@@ -833,10 +835,18 @@ export default function SalesOrders() {
                     </DrawerSection>
                     <DrawerSection title="商品明细修改">
                       <table className="detail-inline-table">
-                        <thead><tr><th>商品名称</th><th>规格</th><th style={{ width: 100 }}>数量</th><th style={{ width: 120 }}>单价</th><th style={{ width: 110 }}>小计</th><th style={{ width: 70 }}>操作</th></tr></thead>
+                        <thead><tr><th style={{ width: 44 }}>序号</th><th style={{ width: 50 }}>图片</th><th>商品名称</th><th>规格</th><th style={{ width: 100 }}>数量</th><th style={{ width: 120 }}>单价</th><th style={{ width: 110 }}>小计</th><th style={{ width: 70 }}>操作</th></tr></thead>
                         <tbody>
-                          {orderEdit.items.map((it, i) => (
+                          {orderEdit.items.map((it, i) => {
+                            const prod = priceProducts.find((x) => x.id === it.productId) ?? priceProducts.find((x) => x.name === it.productName);
+                            const img = prod?.mainImages?.[0];
+                            return (
                             <tr key={i}>
+                              <td className="mono" style={{ color: 'var(--color-neutral-400)' }}>{i + 1}</td>
+                              <td>{img
+                                ? <ZoomImage src={img} alt={productDisplayName(it.productName, it.productId)} size={40} />
+                                : <span style={{ display: 'inline-flex', width: 40, height: 40, borderRadius: 'var(--radius-sm)', background: 'var(--color-neutral-100)', alignItems: 'center', justifyContent: 'center', fontSize: 10, color: 'var(--color-neutral-400)' }}>无图</span>}
+                              </td>
                               <td style={{ fontWeight: 'var(--font-medium)' }}>{productDisplayName(it.productName, it.productId)}</td>
                               <td>{specOfProduct(it.productId, it.spec)}</td>
                               <td><input className="filter-input mono" type="number" min={1} style={{ width: 72 }} value={it.quantity} onChange={(e) => setOrderEdit((f) => (f ? { ...f, items: f.items.map((x, j) => (j === i ? { ...x, quantity: Number(e.target.value) || 0 } : x)) } : f))} /></td>
@@ -844,7 +854,8 @@ export default function SalesOrders() {
                               <td className="mono">{money(it.price * it.quantity)}</td>
                               <td><Button size="sm" variant="ghost" onClick={() => setOrderEdit((f) => (f ? { ...f, items: f.items.filter((_, j) => j !== i) } : f))}>删除</Button></td>
                             </tr>
-                          ))}
+                            );
+                          })}
                         </tbody>
                       </table>
                     </DrawerSection>

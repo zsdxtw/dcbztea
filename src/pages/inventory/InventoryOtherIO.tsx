@@ -85,8 +85,8 @@ export default function InventoryOtherIO() {
           <div className="category-dialog" onClick={(e) => e.stopPropagation()} style={{ width: 560 }}>
             <div style={{ fontSize: 'var(--text-lg)', fontWeight: 'var(--font-semibold)', marginBottom: 'var(--space-3)' }}>新建其他出入库</div>
             <div style={{ display: 'flex', gap: 'var(--space-2)', marginBottom: 'var(--space-3)' }}>
-              <Button variant={direction === 'in' ? 'primary' : 'ghost'} onClick={() => { setDirection('in'); setType(IN_TYPES[0]); }}>入库</Button>
-              <Button variant={direction === 'out' ? 'primary' : 'ghost'} onClick={() => { setDirection('out'); setType(OUT_TYPES[0]); }}>出库</Button>
+              <Button role="tab" variant={direction === 'in' ? 'primary' : 'ghost'} onClick={() => { setDirection('in'); setType(IN_TYPES[0]); }}>入库</Button>
+              <Button role="tab" variant={direction === 'out' ? 'primary' : 'ghost'} onClick={() => { setDirection('out'); setType(OUT_TYPES[0]); }}>出库</Button>
             </div>
             <div style={{ marginBottom: 'var(--space-3)' }}>
               <label className="drawer-label">类型</label>

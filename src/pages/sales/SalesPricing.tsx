@@ -741,6 +741,7 @@ function QuoteConfigurator({ customers, allowPlatformQuotes, selectedId, onSelec
               <div style={{ display: 'flex', gap: 4, padding: 2, background: 'var(--color-neutral-100)', borderRadius: 'var(--radius-md)', marginBottom: 'var(--space-4)', width: '100%', flexWrap: 'wrap', flexShrink: 0 }}>
                 <button
                   type="button"
+                  data-tab-trigger
                   onClick={() => setOverrideDialog((d) => (d ? { ...d, tab: 'direct' } : d))}
                   style={{
                     padding: '5px 16px', borderRadius: 'var(--radius-sm)', border: 'none', cursor: 'pointer',
@@ -756,6 +757,7 @@ function QuoteConfigurator({ customers, allowPlatformQuotes, selectedId, onSelec
                   <button
                     key={plat.id}
                     type="button"
+                    data-tab-trigger
                     onClick={() => setOverrideDialog((d) => (d ? { ...d, tab: plat.id } : d))}
                     style={{
                       padding: '5px 16px', borderRadius: 'var(--radius-sm)', border: 'none', cursor: 'pointer',
@@ -1004,7 +1006,7 @@ export default function SalesPricing() {
               : t.key === 'channel' ? configuredCount(channelCustomers)
                 : configuredCount(platformCustomers);
             return (
-              <button key={t.key} onClick={() => setActiveTab(t.key)}
+              <button key={t.key} data-tab-trigger onClick={() => setActiveTab(t.key)}
                 style={{
                   padding: '6px 16px', borderRadius: 'var(--radius-sm)', border: 'none',
                   background: isActive ? 'var(--color-neutral-0)' : 'transparent',

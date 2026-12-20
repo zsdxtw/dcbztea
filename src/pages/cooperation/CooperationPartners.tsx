@@ -370,7 +370,7 @@ export default function PurchaseSuppliers() {
           const count = tf.key === 'all' ? list.length : list.filter(s => s.types.includes(tf.key as SupplierType)).length;
           const isActive = activeType === tf.key;
           return (
-            <div key={tf.key} onClick={() => setActiveType(isActive ? 'all' : tf.key)} style={{ cursor: 'pointer', borderRadius: 'var(--radius-lg)', padding: 'var(--space-4)', position: 'relative', border: isActive ? '2px solid var(--color-module-current-base)' : '1px solid var(--color-neutral-200)', background: isActive ? 'var(--color-module-current-lightest)' : 'var(--color-neutral-0)', boxShadow: isActive ? 'var(--shadow-md)' : 'var(--shadow-sm)', transition: 'var(--transition-fast)' }}>
+            <div key={tf.key} data-tab-trigger onClick={() => setActiveType(isActive ? 'all' : tf.key)} style={{ cursor: 'pointer', borderRadius: 'var(--radius-lg)', padding: 'var(--space-4)', position: 'relative', border: isActive ? '2px solid var(--color-module-current-base)' : '1px solid var(--color-neutral-200)', background: isActive ? 'var(--color-module-current-lightest)' : 'var(--color-neutral-0)', boxShadow: isActive ? 'var(--shadow-md)' : 'var(--shadow-sm)', transition: 'var(--transition-fast)' }}>
               {/* 右上角合作模式徽章 */}
               <span style={{ position: 'absolute', top: 8, right: 8, fontSize: 10, fontWeight: 'var(--font-medium)', padding: '1px 6px', borderRadius: 'var(--radius-sm)', background: 'var(--color-module-current-lightest)', color: 'var(--color-module-current-base)', border: '1px solid var(--color-module-current-light)' }}>
                 {tf.tag}

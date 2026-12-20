@@ -35,7 +35,7 @@ export default function ProductCategory() {
         {CATEGORY_TABS.map(t => {
           const isActive = activeTab === t.key;
           return (
-            <div key={t.key} onClick={() => setActiveTab(t.key)} style={{
+            <div key={t.key} data-tab-trigger onClick={() => setActiveTab(t.key)} style={{
               padding: 'var(--space-3) var(--space-5)', cursor: 'pointer',
               fontSize: 'var(--text-sm)', fontWeight: isActive ? 'var(--font-semibold)' : 'var(--font-medium)',
               color: isActive ? 'var(--color-module-current-base)' : 'var(--color-neutral-500)',

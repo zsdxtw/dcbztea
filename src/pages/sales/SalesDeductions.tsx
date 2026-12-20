@@ -195,6 +195,7 @@ export default function SalesDeductions() {
           {TYPE_TABS.map((t) => (
             <button
               key={t}
+              data-tab-trigger
               onClick={() => { setActiveType(t); setKeyword(''); setSelectedId(''); }}
               style={{
                 padding: '6px 16px', borderRadius: 'var(--radius-sm)', border: 'none', cursor: 'pointer',
@@ -272,6 +273,7 @@ export default function SalesDeductions() {
                     ]).map((tab) => (
                       <button
                         key={tab.key}
+                        data-tab-trigger
                         onClick={() => setSettingTab(tab.key)}
                         style={{
                           padding: '6px 16px', borderRadius: 'var(--radius-sm)', border: 'none', cursor: 'pointer',

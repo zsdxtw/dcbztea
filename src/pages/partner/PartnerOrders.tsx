@@ -1,6 +1,7 @@
-import { useState, useMemo, useEffect, Fragment, type ReactNode } from 'react';
+import { useState, useMemo, useEffect, useRef, Fragment, type ReactNode, type MouseEvent as ReactMouseEvent } from 'react';
 import { specOfProductName, productDisplayName } from '../../utils/productSpec';
 import Button from '../../components/common/Button';
+import { ZoomImage } from '../../components/common/ZoomImage';
 import DetailDrawer, { DrawerSection, InfoGrid, InfoItem } from '../../components/common/DetailDrawer';
 import { PageHead, Pill, ORDER_STATUS_TONE } from './PartnerUI';
 import { getPartnerAuth } from './PartnerLayout';
@@ -50,6 +51,27 @@ const SOURCE_TYPE_LABELS: Record<string, string> = {
   compare: '比单',
   'order-opportunity': '商机报备',
 };
+
+/** 订单列表表头列定义：默认列宽按当前设计固定，可拖拽表头短竖线调整 */
+const ORDER_TABLE_COLS: { label: string; width: number }[] = [
+  { label: '序号', width: 52 },
+  { label: '销售履约单号', width: 178 },
+  { label: '客户', width: 132 },
+  { label: '销售路径', width: 96 },
+  { label: '商品', width: 320 },
+  { label: '品类/数量', width: 96 },
+  { label: '订单金额', width: 100 },
+  { label: '收件人 / 电话', width: 220 },
+  { label: '收货地区', width: 210 },
+  { label: '合作模式', width: 80 },
+  { label: '来源类型', width: 80 },
+  { label: '配送方式', width: 80 },
+  { label: '包裹物流', width: 186 },
+  { label: '状态', width: 105 },
+  { label: '下单日期', width: 112 },
+  { label: '操作', width: 240 },
+];
+const MIN_COL_WIDTH = 48;
 
 /** 物流公司选项（发货弹窗下拉，与销售退货 / 合作商退货保持一致） */
 const LOGISTICS_COMPANIES = ['顺丰速运', '京东物流', '德邦物流', '中通快递', '圆通速递', '韵达快递', '邮政EMS'];
@@ -129,9 +151,9 @@ const virtualPartnerPackageOf = (po: PartnerOrder, no: string, st: FulfillRowSta
   source: '合作商发货',
   sourceName: po.coopMode === 'service' ? '服务商履约' : '合作商发货',
   items: po.items.map((it) => ({ productId: '', productName: it.productName, qty: it.quantity })),
-  /* 平台流转外的历史 / 手工单无物流明细，占位「—」；包裹物流列显示「—」，不可点开弹窗 */
-  logisticsCompany: '—',
-  trackingNo: '—',
+  /* 平台流转外的历史 / 手工单发包默认展示自行配送，保证运输中订单包裹物流有数据 */
+  logisticsCompany: '自行配送',
+  trackingNo: '自送无单号',
   status: st === 'confirmed' ? 'confirmed' : st === 'delivered' ? 'delivered' : 'shipped',
   shippedAt: po.orderDate,
   kind: 'po',
@@ -362,7 +384,7 @@ function SignUpDialog({ state, tick, myId, myName, onClose, onDone }: {
   };
   return (
     <div className="category-dialog-overlay" onClick={onClose}>
-      <div className="category-dialog" onClick={(e) => e.stopPropagation()} style={{ width: 860, maxWidth: '94vw', height: '85vh', maxHeight: 'calc(100vh - 48px)', display: 'flex', flexDirection: 'column', overflow: 'hidden' }}>
+      <div className="category-dialog" onClick={(e) => e.stopPropagation()} style={{ width: 980, maxWidth: '94vw', height: '85vh', maxHeight: 'calc(100vh - 48px)', display: 'flex', flexDirection: 'column', overflow: 'hidden' }}>
         <div style={{ fontSize: 'var(--text-lg)', fontWeight: 'var(--font-semibold)', marginBottom: 4 }}>比单报名 · {fulfillmentNoOf(o.code)}</div>
         <div style={{ fontSize: 'var(--text-xs)', color: 'var(--color-text-tertiary)', marginBottom: 'var(--space-3)', lineHeight: 1.7 }}>
           客户 {o.customerName} · 订单金额 {money(o.totalAmount)}
@@ -372,18 +394,26 @@ function SignUpDialog({ state, tick, myId, myName, onClose, onDone }: {
         </div>
         <div style={{ flex: 1, minHeight: 0, overflowY: 'auto' }}>
           <table className="detail-inline-table" style={{ margin: 0 }}>
-            <thead><tr><th style={{ width: 40 }}></th><th>商品名称</th><th>规格</th><th>数量</th><th>售价</th><th>报名单价（元）</th><th>报价区间</th><th>小计</th></tr></thead>
+            <thead><tr><th style={{ width: 40 }}></th><th style={{ width: 44 }}>序号</th><th style={{ width: 72 }}>图片</th><th>商品名称</th><th>规格</th><th>数量</th><th>售价</th><th>报名单价（元）</th><th>报价区间</th><th>小计</th></tr></thead>
             <tbody>
-              {o.items.map((it) => {
+              {o.items.map((it, idx) => {
                 const fu = floorUnitOf(it.productName, it.price);
                 const mq = maxQuoteOf(it.productName, it.price);
                 const u = Number(units[it.productName]);
                 const picked = sel.includes(it.productName);
                 const bad = picked && Number.isFinite(u) && (u < fu || u > mq);
+                const productId = (it as { productId?: string }).productId ?? productIdOf(it.productName);
+                const prod = teaProducts.find((x) => x.id === productId) ?? teaProducts.find((x) => x.name === it.productName);
+                const img = prod?.mainImages?.[0];
                 return (
                   <tr key={it.productName}>
                     <td><input type="checkbox" checked={picked} disabled={signed} onChange={() => setSel((f) => (f.includes(it.productName) ? f.filter((x) => x !== it.productName) : [...f, it.productName]))} /></td>
-                    <td style={{ fontWeight: 'var(--font-medium)' }}>{productDisplayName(it.productName, (it as { productId?: string }).productId)}</td>
+                    <td className="mono" style={{ color: 'var(--color-neutral-400)' }}>{idx + 1}</td>
+                    <td>{img
+                      ? <ZoomImage src={img} alt={productDisplayName(it.productName, productId)} size={40} />
+                      : <span style={{ display: 'inline-flex', width: 40, height: 40, borderRadius: 'var(--radius-sm)', background: 'var(--color-neutral-100)', alignItems: 'center', justifyContent: 'center', fontSize: 10, color: 'var(--color-neutral-400)' }}>无图</span>}
+                    </td>
+                    <td style={{ fontWeight: 'var(--font-medium)' }}>{productDisplayName(it.productName, productId)}</td>
                     <td>{specOfProductName(it.productName, it.spec)}</td>
                     <td className="mono">{it.quantity}</td>
                     <td className="mono">{money(it.price)}</td>
@@ -417,7 +447,6 @@ function SignUpDialog({ state, tick, myId, myName, onClose, onDone }: {
         <div style={{ display: 'flex', justifyContent: 'flex-end', gap: 'var(--space-2)', marginTop: 'var(--space-3)', flexShrink: 0 }}>
           <Button variant="ghost" onClick={onClose}>关闭</Button>
           {!signed && <Button onClick={submit}>提交报名</Button>}
-          {signed && <span style={{ fontSize: 'var(--text-sm)', color: 'var(--color-neutral-400)', alignSelf: 'center' }}>已报名 · 仅可查看</span>}
           {signed && flowOrder?.processStatus === 'comparing' && (
             <Button variant="danger" onClick={() => { setErr(''); setConfirmCancel(true); }}>取消报名</Button>
           )}
@@ -485,6 +514,7 @@ function ShipDialog({ state, onClose, onDone }: {
   const lines = o.items.map((it) => ({
     productName: it.productName,
     productId: doc?.items.find((d) => d.productName === it.productName)?.productId ?? '',
+    spec: it.spec,
     quantity: it.quantity,
     shipped: shippedOfProduct(it.productName),
   }));
@@ -558,13 +588,21 @@ function ShipDialog({ state, onClose, onDone }: {
           <div>
             <div style={{ fontSize: 'var(--text-sm)', fontWeight: 'var(--font-semibold)', marginBottom: 6 }}>本次发货数量（支持拆单：同一商品可分多批发货）</div>
             <table className="detail-inline-table" style={{ margin: 0 }}>
-              <thead><tr><th>商品名称</th><th>数量</th><th>已发</th><th>剩余</th><th>本次发货</th></tr></thead>
+              <thead><tr><th style={{ width: 44 }}>序号</th><th style={{ width: 56 }}>图片</th><th>商品名称</th><th>规格</th><th>数量</th><th>已发</th><th>剩余</th><th>本次发货</th></tr></thead>
               <tbody>
-                {lines.map((it) => {
+                {lines.map((it, i) => {
                   const remain = it.quantity - it.shipped;
+                  const prod = teaProducts.find((x) => x.id === (it as { productId?: string }).productId) ?? teaProducts.find((x) => x.name === it.productName);
+                  const img = prod?.mainImages?.[0];
                   return (
                     <tr key={it.productName}>
+                      <td className="mono" style={{ color: 'var(--color-neutral-400)' }}>{i + 1}</td>
+                      <td>{img
+                        ? <ZoomImage src={img} alt={productDisplayName(it.productName, (it as { productId?: string }).productId)} size={25} />
+                        : <span title="无图" style={{ display: 'inline-block', width: 25, height: 25, borderRadius: 'var(--radius-sm)', background: 'var(--color-neutral-100)' }} />}
+                      </td>
                       <td style={{ fontWeight: 'var(--font-medium)' }}>{productDisplayName(it.productName, (it as { productId?: string }).productId)}</td>
+                      <td>{specOfProductName(it.productName, it.spec)}</td>
                       <td className="mono">{it.quantity}</td>
                       <td className="mono">{it.shipped}</td>
                       <td className="mono" style={{ color: remain > 0 ? '#9A7A1C' : 'var(--color-neutral-400)' }}>{remain}</td>
@@ -656,7 +694,7 @@ function ReturnDialog({ order, onClose, onDone }: {
             : <>退回整单后订单进入平台<strong>待分发</strong>，原履约单编号不变；也可只退回部分商品，退走部分生成新履约单。</>}
         </div>
         <table className="detail-inline-table">
-          <thead><tr><th style={{ width: 44 }}>序号</th><th style={{ width: 48 }}>图片</th><th>商品名称</th><th>规格</th><th>数量</th><th>已发</th><th>可退</th><th>退回数量</th></tr></thead>
+          <thead><tr><th style={{ width: 44 }}>序号</th><th style={{ width: 56 }}>图片</th><th>商品名称</th><th>规格</th><th>数量</th><th>已发</th><th>可退</th><th>退回数量</th></tr></thead>
           <tbody>
             {lines.map((l, i) => {
               const prod = teaProducts.find((x) => x.id === (l as { productId?: string }).productId) ?? teaProducts.find((x) => x.name === l.productName);
@@ -665,11 +703,7 @@ function ReturnDialog({ order, onClose, onDone }: {
                 <tr key={l.productName}>
                   <td className="mono" style={{ color: 'var(--color-neutral-400)' }}>{i + 1}</td>
                   <td>{img
-                    ? <img
-                        src={img}
-                        alt={productDisplayName(l.productName, (l as { productId?: string }).productId)}
-                        style={{ width: 25, height: 25, objectFit: 'cover', borderRadius: 'var(--radius-sm)', border: '1px solid var(--color-neutral-100)' }}
-                      />
+                    ? <ZoomImage src={img} alt={productDisplayName(l.productName, (l as { productId?: string }).productId)} size={25} />
                     : <span title="无图" style={{ display: 'inline-block', width: 25, height: 25, borderRadius: 'var(--radius-sm)', background: 'var(--color-neutral-100)' }} />}
                   </td>
                   <td style={{ fontWeight: 'var(--font-medium)' }}>{productDisplayName(l.productName, (l as { productId?: string }).productId)}</td>
@@ -768,8 +802,41 @@ export default function PartnerOrders() {
   /** 待接单：接单确认弹窗 / 退回确认弹窗 */
   const [acceptOf, setAcceptOf] = useState<PartnerOrder | null>(null);
   const [returnOf, setReturnOf] = useState<PartnerOrder | null>(null);
+  /** 确认妥投弹窗（发货单行 / 整单） */
+  const [deliverConfirm, setDeliverConfirm] = useState<{ order: PartnerOrder; row?: PartnerRow } | null>(null);
   /** 商品图片大图预览 */
   const [imgPreview, setImgPreview] = useState<string | null>(null);
+  /** 表头列宽（默认固定为设计宽度，可拖拽表头短竖线调整） */
+  const [colWidths, setColWidths] = useState<number[]>(() => ORDER_TABLE_COLS.map((c) => c.width));
+  const [resizingIdx, setResizingIdx] = useState<number | null>(null);
+  /** 列被拖拽缩窄后启用内容换行（配合 index.css 中 table[data-col-resized="1"] 规则） */
+  const [colResized, setColResized] = useState(false);
+  const resizeRef = useRef<{ idx: number; startX: number; startW: number } | null>(null);
+  const startColResize = (idx: number) => (e: ReactMouseEvent) => {
+    e.preventDefault();
+    resizeRef.current = { idx, startX: e.clientX, startW: colWidths[idx] };
+    setResizingIdx(idx);
+    document.body.style.userSelect = 'none';
+    document.body.style.cursor = 'col-resize';
+    const onMove = (ev: MouseEvent) => {
+      const drag = resizeRef.current;
+      if (!drag) return;
+      const next = Math.max(MIN_COL_WIDTH, drag.startW + ev.clientX - drag.startX);
+      if (next < drag.startW) setColResized(true);
+      setColWidths((prev) => prev.map((w, i) => (i === drag.idx ? next : w)));
+    };
+    const onUp = () => {
+      resizeRef.current = null;
+      setResizingIdx(null);
+      document.body.style.userSelect = '';
+      document.body.style.cursor = '';
+      window.removeEventListener('mousemove', onMove);
+      window.removeEventListener('mouseup', onUp);
+    };
+    window.addEventListener('mousemove', onMove);
+    window.addEventListener('mouseup', onUp);
+  };
+  const tableWidth = colWidths.reduce((acc, w) => acc + w, 0);
   const [msg, setMsg] = useState('');
   const flash = (text: string) => { setMsg(text); setTimeout(() => setMsg(''), 3500); };
   /** 一键复制字段内容 */
@@ -991,11 +1058,25 @@ export default function PartnerOrders() {
 
   const statusPill = (status: PartnerOrderStatus) => statusPillOf(status);
 
+  /** 平台流转订单操作后刷新详情抽屉状态（与履约单状态同口径） */
+  const syncSelectedByFlow = (poId: string) => {
+    const ext = useOrderFlowStore.getState().orders.find((x) => x.id === poId.replace('ext_', ''));
+    const stage = ext?.fulfillment?.stage;
+    const st: PartnerOrderStatus | undefined = stage === 'accepted' ? 'accepted'
+      : stage === 'shipping' ? 'shipping'
+        : stage === 'transit' ? 'transit'
+          : stage === 'confirmed' ? 'confirmed' : undefined;
+    if (st) setSelected((prev) => (prev && prev.id === poId ? { ...prev, status: st } : prev));
+  };
+
   /** 按发货单确认妥投（发货单行）：全部发出且全部发货单妥投后履约单进入已妥投 */
   const deliverShipmentOf = (r: PartnerRow) => {
     if (!r.o.id.startsWith('ext_')) { updateStatus(r.o.id, 'transit'); return; }
-    const res = useOrderFlowStore.getState().deliverSelfShipment(r.o.id.replace('ext_', ''), r.shipment?.id);
+    /* 合成包裹（历史 / 演示订单）无真实包裹 ID，按整单推进妥当处理 */
+    const shipmentId = r.shipment && !r.shipment.id.startsWith('virtual_') ? r.shipment.id : undefined;
+    const res = useOrderFlowStore.getState().deliverSelfShipment(r.o.id.replace('ext_', ''), shipmentId);
     if (res.msg) flash(res.msg);
+    syncSelectedByFlow(r.o.id);
   };
 
   /** 确认妥投（整单）：平台转派订单回写履约单（全部发出且全部发货单妥投才进入已妥投）；其余订单本地推进 */
@@ -1003,6 +1084,7 @@ export default function PartnerOrders() {
     if (o.id.startsWith('ext_')) {
       const res = useOrderFlowStore.getState().deliverSelfShipment(o.id.replace('ext_', ''));
       if (res.msg) flash(res.msg);
+      syncSelectedByFlow(o.id);
     } else updateStatus(o.id, 'transit');
   };
 
@@ -1015,8 +1097,8 @@ export default function PartnerOrders() {
     if (r.rowKind === 'shipment') {
       return (
         <>
-          {r.status === 'shipped' && <Button size="sm" onClick={() => deliverShipmentOf(r)}>确认妥投</Button>}
-          {r.status === 'delivered' && <span style={{ fontSize: 12, color: 'var(--color-neutral-400)', alignSelf: 'center' }}>待管理后台确收</span>}
+          {r.status === 'shipped' && <Button size="sm" className="btn-secondary-fill" onClick={() => setDeliverConfirm({ order: o, row: r })}>确认妥投</Button>}
+          {r.status === 'delivered' && <span style={{ fontSize: 12, color: 'var(--color-neutral-400)', alignSelf: 'center' }}>待客户确认收货</span>}
           <Button size="sm" onClick={() => setSelected(o)}>查看</Button>
         </>
       );
@@ -1037,14 +1119,22 @@ export default function PartnerOrders() {
         return (
           <>
             {o.compareSigned ? (
-              <button
-                type="button"
-                className="btn btn-sm btn-secondary-fill"
-                onClick={() => setSignUpOf({ order: o })}
-                title="点击查看报名情况"
-              >
-                已报名
-              </button>
+              <span style={{ display: 'inline-flex', alignItems: 'center', gap: 4 }}>
+                <button
+                  type="button"
+                  className="btn btn-sm btn-secondary-fill"
+                  onClick={() => setSignUpOf({ order: o })}
+                  title="点击查看报名情况"
+                >
+                  已报名
+                </button>
+                {/* 仅已报名展示报名截止倒计时，紧靠按钮同一行 */}
+                {o.compareDeadline !== undefined && (
+                  <span className="mono" style={{ fontSize: 11, color: 'var(--pk-ink3)', whiteSpace: 'nowrap' }}>
+                    [{countdownOf(o.compareDeadline, tick).replace(/\s+/g, '')}]
+                  </span>
+                )}
+              </span>
             ) : (
               <>
                 <Button size="sm" className="btn-secondary-fill" onClick={() => setSignUpOf({ order: o })}>报名</Button>
@@ -1068,7 +1158,7 @@ export default function PartnerOrders() {
       <>
         <Button size="sm" className="btn-secondary-fill" onClick={() => setShipOf({ order: o, mode: 'logistics', company: '', trackingNo: '', qty: {}, err: '' })}>发货</Button>
         {o.id.startsWith('ext_') && r.remainingQty > 0 && <Button size="sm" onClick={() => setReturnOf(o)}>退回</Button>}
-        {r.packages.some((pk) => pk.status === 'shipped') && <Button size="sm" variant="ghost" onClick={() => confirmDelivered(o)}>确认妥投</Button>}
+        {r.packages.some((pk) => pk.status === 'shipped') && <Button size="sm" className="btn-secondary-fill" onClick={() => setDeliverConfirm({ order: o })}>确认妥投</Button>}
         <Button size="sm" onClick={() => setSelected(o)}>查看</Button>
       </>
     );
@@ -1079,7 +1169,7 @@ export default function PartnerOrders() {
       <PageHead
         eyebrow="合作商终端 · 订单处理"
         title="销售订单"
-        desc="订单来源：指定 / 报备 / 比单（转派仅服务商承接；进行中的比单订单在待接单展示报名截止倒计时：未报名状态为「待接单」并可点击「报名」参与，已报名状态为「比单中」，已报名点击「已报名」可查看报名情况，比单中标后归入已接单并进入履约）。配送方式：直送订单（服务商直发客户）与入仓订单（先入合作仓再发）；合作模式：扣点模式 / 差价模式（分发时确定）。列表按「销售履约单号」唯一（一履约单一行，不展示发货单号、不设分组）：一次发货可含多个内部包裹并共享内部 shipmentId；部分发货时发出部分取同 m 下下一个未用 n 生成新履约单，原履约单号保留给未发剩余。已取消＝下单人在订单还未开始发货时取消；已退货＝下单人在订单已经开始运输时发起退货；「退回」是把分发到名下的订单退回管理后台重新分发，不属于取消或退货。"
+        desc="订单来源：指定 / 报备 / 比单（转派仅服务商承接；进行中的比单订单：未报名状态为「待接单」并可点击「报名」参与，已报名状态为「比单中」，已报名点击「已报名」可查看报名情况，且「已报名」按钮后展示报名截止倒计时，比单中标后归入已接单并进入履约）。配送方式：直送订单（服务商直发客户）与入仓订单（先入合作仓再发）；合作模式：扣点模式 / 差价模式（分发时确定）。列表按「销售履约单号」唯一（一履约单一行，不展示发货单号、不设分组）：一次发货可含多个内部包裹并共享内部 shipmentId；部分发货时发出部分取同 m 下下一个未用 n 生成新履约单，原履约单号保留给未发剩余。已取消＝下单人在订单还未开始发货时取消；已退货＝下单人在订单已经开始运输时发起退货；「退回」是把分发到名下的订单退回管理后台重新分发，不属于取消或退货。"
       />
 
       {/* 订单状态 Tab 卡片 */}
@@ -1157,25 +1247,36 @@ export default function PartnerOrders() {
         <div className="pk-panel-body">
         <div className="pk-table-panel" style={{ margin: 0 }}>
         <HScrollBox className="table-wrapper">
-        <table style={{ minWidth: 1358, tableLayout: 'fixed', width: '100%' }}>
+        <table data-col-resized={colResized ? '1' : undefined} style={{ width: tableWidth, minWidth: tableWidth, tableLayout: 'fixed' }}>
           <colgroup>
             {/* 合作商工作台：一张履约单一行，唯一记录键为销售履约单号；不展示销售单号与发货单号 */}
-            <col style={{ width: 52 }} /><col style={{ width: 178 }} /><col style={{ width: 200 }} /><col style={{ width: 96 }} /><col style={{ width: 180 }} /><col style={{ width: 100 }} />
-            <col style={{ width: 128 }} /><col style={{ width: 186 }} /><col style={{ width: 88 }} /><col style={{ width: 88 }} /><col style={{ width: 88 }} /><col style={{ width: 186 }} /><col style={{ width: 105 }} /><col style={{ width: 112 }} /><col style={{ width: 184 }} />
+            {colWidths.map((w, i) => <col key={ORDER_TABLE_COLS[i].label} style={{ width: w }} />)}
           </colgroup>
           <thead>
             <tr>
-              <th>序号</th><th>销售履约单号</th><th>客户</th><th>销售路径</th><th>商品</th><th>订单金额</th>
-              <th>收件人 / 电话</th><th>收货地区</th><th>合作模式</th><th>来源类型</th><th>配送方式</th><th>包裹物流</th><th>状态</th><th>下单日期</th><th>操作</th>
+              {ORDER_TABLE_COLS.map((c, i) => (
+                <th key={c.label} style={{ position: 'relative' }}>
+                  {c.label}
+                  {i < ORDER_TABLE_COLS.length - 1 && (
+                    <span
+                      className={`pk-col-resizer${resizingIdx === i ? ' is-dragging' : ''}`}
+                      title="拖拽调整列宽"
+                      onMouseDown={startColResize(i)}
+                    />
+                  )}
+                </th>
+              ))}
             </tr>
           </thead>
           <tbody>
             {pagedRows.map((r, idx) => {
               const o = r.o;
               const platformHandled = o.transferKind === 'order-opportunity';
-              /* 副标签：未发剩余显示待发件数；已发部分按方案 A 已拆成新履约单独立成行 */
-              const subLabel = r.rowKind === 'stay' && r.status === 'accepted'
-                ? (r.shippedQty > 0 && r.remainingQty > 0 ? `部分发货 · 已发 ${r.shippedQty}/${r.orderedQty} 件` : `待发剩余 ${r.remainingQty} 件`)
+              /** 品类数：本履约单内含有的不同商品数 */
+              const categoryCount = new Set(o.items.map((it) => it.productId || it.productName)).size;
+              /* 副标签：仅部分发货时提示；待发剩余件数不再展示 */
+              const subLabel = r.rowKind === 'stay' && r.status === 'accepted' && r.shippedQty > 0 && r.remainingQty > 0
+                ? `部分发货 · 已发 ${r.shippedQty}/${r.orderedQty} 件`
                 : '';
               return (
                 <Fragment key={r.key}>
@@ -1187,16 +1288,20 @@ export default function PartnerOrders() {
                       {platformHandled && <Pill tone="blue">平台履约</Pill>}
                     </div>
                   </td>
-                  <td className="cell-emph">{o.customerName}</td>
+                  <td className="cell-emph" title={o.customerName} style={{ overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>{o.customerName}</td>
                   <td style={{ fontSize: 13, whiteSpace: 'nowrap' }}>{salesPathLabelOf(o)}</td>
-                  <td style={{ fontSize: 13, whiteSpace: 'nowrap' }}>
-                    {productDisplayName(o.items[0].productName, (o.items[0] as { productId?: string }).productId)}{o.items.length > 1 ? ` 等${o.items.length}种` : ''}
-                    {' '}<span style={{ color: 'var(--pk-accent)' }}>（共{r.orderedQty}份）</span>
+                  <td
+                    style={{ fontSize: 13, whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis' }}
+                    title={productDisplayName(o.items[0].productName, (o.items[0] as { productId?: string }).productId)}
+                  >
+                    {productDisplayName(o.items[0].productName, (o.items[0] as { productId?: string }).productId)}
+                  </td>
+                  <td style={{ whiteSpace: 'nowrap' }}>
+                    <span className="mono" style={{ fontSize: 'var(--text-sm)' }}>{categoryCount}种/{r.orderedQty}份</span>
                   </td>
                   <td className="mono" style={{ fontWeight: 'var(--font-semibold)', color: 'var(--pk-accent)' }}>{money(o.totalAmount)}</td>
                   <td style={{ whiteSpace: 'nowrap' }}>
-                    {o.receiver}
-                    <div className="mono" style={{ fontSize: 12, color: 'var(--pk-ink3)', marginTop: 2 }}>{o.receiverPhone}</div>
+                    {o.receiver} / <span className="mono">{o.receiverPhone}</span>
                   </td>
                   <td style={{ fontSize: 13 }}>{regionTextOf(o.customerRegion, o.receiverAddress)}</td>
                   <td style={{ fontSize: 13, whiteSpace: 'nowrap' }}>{PARTNER_COOP_LABELS[o.coopMode]}</td>
@@ -1204,7 +1309,7 @@ export default function PartnerOrders() {
                   <td style={{ fontSize: 13, whiteSpace: 'nowrap' }}>{PARTNER_DELIVERY_LABELS[o.deliveryMode]}</td>
                   {/* 包裹物流：多包裹时主行展示首个包裹物流，其余在详情中查看；未发货显示「—」 */}
                   <td style={{ whiteSpace: 'nowrap' }}>
-                    {r.shipment && r.shipment.logisticsCompany !== '—' && r.shipment.trackingNo !== '—'
+                    {r.shipment && r.shipment.logisticsCompany && r.shipment.logisticsCompany !== '—'
                       ? <span
                           style={{ fontSize: 13, color: 'var(--pk-accent)', cursor: 'pointer', textDecoration: 'underline', textDecorationStyle: 'dotted' }}
                           title="点击查看物流详情"
@@ -1217,21 +1322,15 @@ export default function PartnerOrders() {
                             supplierName: r.shipment!.kind === 'po' ? r.shipment!.sourceName : undefined,
                           }))}
                         >
-                          {r.shipment.logisticsCompany}：<span className="mono">{r.shipment.trackingNo}</span>
+                          {r.shipment.logisticsCompany}
+                          {r.shipment.trackingNo && r.shipment.trackingNo !== '—' && <>：<span className="mono">{r.shipment.trackingNo}</span></>}
                         </span>
                       : <span style={{ color: 'var(--pk-ink3)' }}>—</span>}
                   </td>
                   {/* 状态：记录状态 + 进度副标签（部分发货 / 本单件数） */}
                   <td>
                     {isCompareRow(r)
-                      ? (
-                        <>
-                          {compareStatusPillOf(o)}
-                          <div style={{ fontSize: 11, color: 'var(--pk-ink3)', marginTop: 2, whiteSpace: 'nowrap' }}>
-                            {o.compareDeadline ? `[${countdownOf(o.compareDeadline, tick)}]` : '[—]'}
-                          </div>
-                        </>
-                      )
+                      ? compareStatusPillOf(o)
                       : <Pill tone={ROW_STATUS_TONE[r.status]}>{ROW_STATUS_META[r.status].label}</Pill>}
                     {subLabel && <div style={{ fontSize: 12, color: 'var(--pk-ink3)', marginTop: 2, whiteSpace: 'nowrap' }}>{subLabel}</div>}
                   </td>
@@ -1242,7 +1341,7 @@ export default function PartnerOrders() {
               );
             })}
             {filtered.length === 0 && (
-              <tr><td colSpan={15} style={{ textAlign: 'center', color: 'var(--pk-ink3)', padding: '28px 0' }}>暂无订单</td></tr>
+              <tr><td colSpan={ORDER_TABLE_COLS.length} style={{ textAlign: 'center', color: 'var(--pk-ink3)', padding: '28px 0' }}>暂无订单</td></tr>
             )}
           </tbody>
         </table>
@@ -1286,7 +1385,9 @@ export default function PartnerOrders() {
               )}
               {selected.status === 'accepted' && <Button className="btn-secondary-fill" onClick={() => setShipOf({ order: selected, mode: 'logistics', company: '', trackingNo: '', qty: {}, err: '' })}>发货</Button>}
               {selected.status === 'accepted' && selected.id.startsWith('ext_') && <Button onClick={() => setReturnOf(selected)}>退回</Button>}
-              {selected.status === 'shipping' && <Button onClick={() => confirmDelivered(selected)}>确认妥投</Button>}
+              {(selected.status === 'shipping' || (selected.status === 'accepted' && progressOf(selected).packages.some((pk) => pk.status === 'shipped'))) && (
+                <Button className="btn-secondary-fill" onClick={() => setDeliverConfirm({ order: selected })}>确认妥投</Button>
+              )}
               {selected.status === 'transit' && <span style={{ fontSize: 12, color: 'var(--color-neutral-400)', alignSelf: 'center' }}>已妥投 · 待管理后台确认收货</span>}
             </>
           )
@@ -1303,7 +1404,7 @@ export default function PartnerOrders() {
                   <table className="detail-inline-table">
                     <thead>
                       <tr>
-                        <th style={{ width: 44 }}>序号</th><th style={{ width: 70 }}>图片</th><th>商品名称</th><th style={{ width: 90 }}>品牌</th>
+                        <th style={{ width: 44 }}>序号</th><th style={{ width: 84 }}>图片</th><th>商品名称</th><th style={{ width: 90 }}>品牌</th>
                         <th style={{ width: 110 }}>规格</th><th style={{ width: 80 }}>数量</th><th style={{ width: 120 }}>单价（结算价）</th>
                         {hasQuote && <th style={{ width: 100 }}>报价</th>}
                         <th style={{ width: 100, textAlign: 'right' }}>小计</th>
@@ -1322,7 +1423,7 @@ export default function PartnerOrders() {
                                   alt={productDisplayName(it.productName, (it as { productId?: string }).productId)}
                                   title="点击查看大图"
                                   onClick={() => setImgPreview(img)}
-                                  style={{ width: 50, height: 50, objectFit: 'cover', borderRadius: 'var(--radius-sm)', border: '1px solid var(--color-neutral-100)', cursor: 'zoom-in' }}
+                                  style={{ width: 50, height: 50, minWidth: 50, maxWidth: 50, objectFit: 'cover', borderRadius: 'var(--radius-sm)', border: '1px solid var(--color-neutral-100)', cursor: 'zoom-in', boxSizing: 'border-box' }}
                                 />
                               : <span style={{ display: 'inline-flex', width: 50, height: 50, borderRadius: 'var(--radius-sm)', background: 'var(--color-neutral-100)', alignItems: 'center', justifyContent: 'center', fontSize: 10, color: 'var(--color-neutral-400)' }}>无图</span>}
                             </td>
@@ -1466,6 +1567,32 @@ export default function PartnerOrders() {
           </div>
         </div>
       )}
+      {deliverConfirm && (
+        <div
+          onClick={() => setDeliverConfirm(null)}
+          style={{ position: 'fixed', inset: 0, zIndex: 1200, background: 'rgba(15,23,42,0.45)', display: 'flex', alignItems: 'center', justifyContent: 'center' }}
+        >
+          <div className="category-dialog" onClick={(e) => e.stopPropagation()} style={{ width: 400, maxWidth: '92vw', textAlign: 'center', padding: 'var(--space-5)' }}>
+            <div style={{ fontSize: 'var(--text-lg)', fontWeight: 'var(--font-semibold)', marginBottom: 'var(--space-2)' }}>确认妥投？</div>
+            <div style={{ fontSize: 'var(--text-sm)', color: 'var(--color-neutral-500)', lineHeight: 1.8, marginBottom: 'var(--space-4)' }}>
+              {fulfillmentLabelOf(deliverConfirm.order)} · {deliverConfirm.order.customerName}
+              <br />确认后订单将进入「已妥投」状态，待管理后台确认收货；请确保收件人已签收。
+            </div>
+            <div style={{ display: 'flex', justifyContent: 'center', gap: 'var(--space-2)' }}>
+              <Button variant="ghost" onClick={() => setDeliverConfirm(null)}>再想想</Button>
+              <Button
+                className="btn-secondary-fill"
+                onClick={() => {
+                  const target = deliverConfirm;
+                  setDeliverConfirm(null);
+                  if (target.row) deliverShipmentOf(target.row);
+                  else confirmDelivered(target.order);
+                }}
+              >确认妥投</Button>
+            </div>
+          </div>
+        </div>
+      )}
       {compareMgmtOpen && <CompareMgmtDialog myId={myId} myName={myName} tick={tick} onClose={() => setCompareMgmtOpen(false)} />}
       {shipOf && <ShipDialog state={shipOf} onClose={() => setShipOf(null)} onDone={flash} />}
       {returnsOpen && (
@@ -1509,7 +1636,7 @@ export default function PartnerOrders() {
               <br />接单后请按期备货发货，发货后状态自动流转为「运输中」。
             </div>
             <table className="detail-inline-table">
-              <thead><tr><th style={{ width: 44 }}>序号</th><th style={{ width: 48 }}>图片</th><th>商品名称</th><th>规格</th><th>数量</th><th>单价（结算价）</th><th>小计</th></tr></thead>
+              <thead><tr><th style={{ width: 44 }}>序号</th><th style={{ width: 56 }}>图片</th><th>商品名称</th><th>规格</th><th>数量</th><th>单价（结算价）</th><th>小计</th></tr></thead>
               <tbody>
                 {acceptOf.items.map((it, i) => {
                   const prod = teaProducts.find((x) => x.id === (it as { productId?: string }).productId) ?? teaProducts.find((x) => x.name === it.productName);
@@ -1523,7 +1650,7 @@ export default function PartnerOrders() {
                             alt={productDisplayName(it.productName, (it as { productId?: string }).productId)}
                             title="点击查看大图"
                             onClick={() => setImgPreview(img)}
-                            style={{ width: 25, height: 25, objectFit: 'cover', borderRadius: 'var(--radius-sm)', border: '1px solid var(--color-neutral-100)', cursor: 'zoom-in' }}
+                            style={{ width: 25, height: 25, minWidth: 25, maxWidth: 25, objectFit: 'cover', borderRadius: 'var(--radius-sm)', border: '1px solid var(--color-neutral-100)', cursor: 'zoom-in', boxSizing: 'border-box' }}
                           />
                         : <span title="无图" style={{ display: 'inline-block', width: 25, height: 25, borderRadius: 'var(--radius-sm)', background: 'var(--color-neutral-100)' }} />}
                       </td>
