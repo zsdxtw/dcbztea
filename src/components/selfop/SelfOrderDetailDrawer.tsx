@@ -1,31 +1,37 @@
 import { useEffect, useMemo, useState } from 'react';
-import { specOfProduct, productDisplayName } from '../../utils/productSpec';
+import { specOfProductName, productDisplayName } from '../../utils/productSpec';
 import Button from '../common/Button';
 import DetailDrawer, { DrawerSection, InfoGrid, InfoItem } from '../common/DetailDrawer';
 import { useOrderFlowStore } from '../../stores/orderFlowStore';
 import { usePurchaseStore } from '../../stores/purchaseStore';
 import { useInventoryStore } from '../../stores/inventoryStore';
-import { EXTERNAL_CHANNEL_LABELS, platformLabelOf } from '../../data/externalOrders';
 import { selfStageOf, acceptedSub, STAGE_META } from './selfStage';
 import { buildSelfLedger } from '../../utils/selfLedger';
 import {
   FULFILLMENT_STAGE_LABELS, FULFILLMENT_STAGE_COLORS, stageOfOrder, fulfillmentTimes,
 } from '../../utils/fulfillment';
 import {
-  PURCHASE_CONFIRM_LABELS, PURCHASE_EXEC_LABELS, PURCHASE_BUSINESS_TYPE_LABELS, purchaseBusinessTypeOf, DELIVERY_MODE_LABELS,
+  PURCHASE_CONFIRM_LABELS, PURCHASE_EXEC_LABELS, PURCHASE_BUSINESS_TYPE_LABELS, purchaseBusinessTypeOf,
 } from '../../types';
-import type { SelfShipment } from '../../types';
+import type { ExternalOrder } from '../../types';
 import SelfOutboundDialog from './SelfOutboundDialog';
 import SelfDemandDialog from './SelfDemandDialog';
-import { ProductItemsTable } from '../../pages/sales/SalesOrderDetail';
 import ShipmentRecordsTable from '../business/ShipmentRecordsTable';
 import { buildFulfillGroup } from '../../utils/fulfillmentRows';
 import { fulfillmentNoOf } from '../../utils/orderCodes';
+import { teaProducts } from '../../data/teaProducts';
+import { regionTextOf } from '../../data/regions';
+import { PARTNER_DELIVERY_LABELS } from '../../data/partner';
 
 const money = (n: number) => `¥${Math.round(n).toLocaleString()}`;
 const pill = (bg: string, color: string, text: string) => (
   <span style={{ padding: '2px 8px', borderRadius: 'var(--radius-full)', fontSize: 'var(--text-xs)', fontWeight: 500, background: bg, color, whiteSpace: 'nowrap' }}>{text}</span>
 );
+
+/** 销售路径（详情版）：经平台销售展示具体平台客户名（同合作商销售订单详情） */
+const salesPathTextOf = (o: Pick<ExternalOrder, 'salesPath' | 'platformCustomerName'>) => (o.salesPath === 'via_platform'
+  ? `经平台销售（${o.platformCustomerName ?? '—'}）`
+  : '直接销售');
 
 export default function SelfOrderDetailDrawer({ orderId, onClose }: { orderId: string; onClose: () => void }) {
   const store = useOrderFlowStore;
@@ -41,9 +47,10 @@ export default function SelfOrderDetailDrawer({ orderId, onClose }: { orderId: s
   const [outboundOpen, setOutboundOpen] = useState(false);
   const [demandOpen, setDemandOpen] = useState(false);
   const [notice, setNotice] = useState('');
+  const [imgPreview, setImgPreview] = useState<string | null>(null);
 
   useEffect(() => {
-    setSplitOpen(false); setSplitQty({}); setOutboundOpen(false); setDemandOpen(false); setNotice('');
+    setSplitOpen(false); setSplitQty({}); setOutboundOpen(false); setDemandOpen(false); setNotice(''); setImgPreview(null);
   }, [orderId]);
 
   const currentPos = useMemo(
@@ -55,7 +62,6 @@ export default function SelfOrderDetailDrawer({ orderId, onClose }: { orderId: s
     [applications, current],
   );
 
-  const inv = useInventoryStore.getState();
   const ledger = useMemo(
     () => (current
       ? buildSelfLedger({ order: current, outbounds, applications, docs: purchaseDocs })
@@ -72,7 +78,6 @@ export default function SelfOrderDetailDrawer({ orderId, onClose }: { orderId: s
   /* 包裹明细与列表同口径（一履约单最多 1 条发货记录、可含多个内部包裹） */
   const group = buildFulfillGroup(current, purchaseDocs);
   const packages = group.packages;
-  const shippedText = { shipped: group.shippedQty, ordered: group.orderedQty };
 
   const ownShipments = current.selfShipments ?? [];
   const poPackages = currentPos.flatMap((d) => (d.shipments ?? []).filter((x) => x.status !== 'void').map((x) => ({
@@ -85,25 +90,38 @@ export default function SelfOrderDetailDrawer({ orderId, onClose }: { orderId: s
     && poPackages.every((x) => x.status === 'delivered')
     && (ownShipments.length + poPackages.length) > 0;
 
-  const renderShipmentRow = (pkg: SelfShipment) => (
-    <div key={pkg.id} style={{ display: 'flex', alignItems: 'center', gap: 'var(--space-3)', padding: 'var(--space-2) var(--space-3)', border: '1px solid var(--color-neutral-100)', borderRadius: 'var(--radius-md)', flexWrap: 'wrap' }}>
-      <span className="mono" style={{ fontWeight: 500, minWidth: 130 }}>{pkg.packageNo}</span>
-      <span style={{ fontSize: 'var(--text-sm)', minWidth: 80 }}>{pkg.warehouseName}</span>
-      <span style={{ fontSize: 'var(--text-sm)', flex: 1 }}>{pkg.items.map((i) => `${productDisplayName(i.productName, i.productId)}×${i.qty}`).join('、')}</span>
-      <span style={{ fontSize: 'var(--text-sm)', color: 'var(--color-neutral-500)' }}>{pkg.logisticsCompany} <span className="mono">{pkg.trackingNo}</span></span>
-      {pkg.status === 'delivered' ? pill('#E0F2F1', '#00695C', '已妥投') : pill('#E1F5FE', '#0277BD', '运输中')}
-      {pkg.status !== 'delivered' && <Button size="sm" variant="ghost" onClick={() => store.getState().deliverSelfShipment(current.id, pkg.id)}>模拟妥投</Button>}
-    </div>
-  );
+  const flash = (text: string) => {
+    setNotice(text);
+    window.setTimeout(() => setNotice((cur) => (cur === text ? '' : cur)), 3500);
+  };
+  /** 一键复制字段内容（同合作商销售订单详情） */
+  const copyField = async (text: string, label: string) => {
+    try {
+      await navigator.clipboard.writeText(text);
+      flash(`已复制${label}`);
+    } catch {
+      flash('复制失败，请手动复制');
+    }
+  };
+
+  const deliveryLabel = PARTNER_DELIVERY_LABELS[current.deliveryMode ?? 'direct'];
+  /** 入仓配送：同时展示入仓收货信息与收货信息；直送客户：仅展示收货信息 */
+  const showReceiver = true;
+  const receiverTitle = '收货信息';
+  const itemTotal = current.items.reduce((sum, it) => sum + it.price * it.quantity, 0);
 
   return (
     <DetailDrawer
       open
       onClose={onClose}
-      badge="WB"
-      title={current.code}
+      badge="SO"
+      title={fulfillmentNoOf(current.code, current.parentCode)}
       statusTag={pill(meta.bg, meta.color, meta.label)}
-      subtitle={`${platformLabelOf(current)} · ${EXTERNAL_CHANNEL_LABELS[current.sourceChannel]} · ${current.customerName} · ${money(current.totalAmount)}`}
+      subtitle={(
+        <span style={{ color: 'var(--color-module-current-base)', fontWeight: 'normal' }}>
+          {`${current.customerName} · ${deliveryLabel} · ${salesPathTextOf(current)}`}
+        </span>
+      )}
       footer={
         <>
           <Button variant="ghost" onClick={onClose}>关闭</Button>
@@ -123,42 +141,157 @@ export default function SelfOrderDetailDrawer({ orderId, onClose }: { orderId: s
         <div style={{ padding: '8px 12px', background: '#E8F5E9', color: '#01795D', borderRadius: 'var(--radius-md)', fontSize: 'var(--text-sm)', marginBottom: 'var(--space-3)' }}>{notice}</div>
       )}
 
-      <DrawerSection title={`商品明细（${current.items.length} 种 · 已发 ${ledger.shipped}/${ledger.ordered} 件）`}>
-        <ProductItemsTable
-          items={current.items}
-          customerCode={current.customerCode}
-          customerName={current.customerName}
-          salesPath={current.salesPath}
-          platformCustomerId={current.platformCustomerId}
-          platform={current.platform}
-          platformRateSnapshot={current.platformRateSnapshot}
-          footerAmount={current.totalAmount}
-          extraHead="发货进度"
-          extraCell={(it) => {
-            const l = ledger.byProduct[it.productId];
-            if (!l) return null;
-            return (
-              <span>
-                <span className="mono" style={{ fontWeight: 500, color: l.shipped > 0 ? '#01795D' : 'var(--color-neutral-400)' }}>已发 {l.shipped} / {l.ordered}</span>
-                {(l.pendingOutbound > 0 || l.purchasing > 0) && (
-                  <span style={{ display: 'block', fontSize: 'var(--text-xs)', color: 'var(--color-neutral-400)', whiteSpace: 'nowrap' }}>
-                    {[l.pendingOutbound > 0 ? `待出库 ${l.pendingOutbound}` : '', l.purchasing > 0 ? `采购中 ${l.purchasing}` : ''].filter(Boolean).join(' · ')}
-                  </span>
-                )}
-              </span>
-            );
-          }}
-        />
+      {/* 商品明细置顶：内容与样式参照合作商工作台销售订单详情（图片 / 品牌 / 规格 / 数量 / 单价 / 小计 / 合计），自营保留发货进度列 */}
+      <DrawerSection title={`商品明细（${current.items.length} 种 · 已发 ${group.shippedQty}/${group.orderedQty} 件）`}>
+        <table className="detail-inline-table">
+          <thead>
+            <tr>
+              <th style={{ width: 44 }}>序号</th>
+              <th style={{ width: 84 }}>图片</th>
+              <th>商品名称</th>
+              <th style={{ width: 90 }}>品牌</th>
+              <th style={{ width: 110 }}>规格</th>
+              <th style={{ width: 80 }}>数量</th>
+              <th style={{ width: 120 }}>单价</th>
+              <th style={{ width: 100, textAlign: 'right' }}>小计</th>
+              <th style={{ width: 128 }}>发货进度</th>
+            </tr>
+          </thead>
+          <tbody>
+            {current.items.map((it, i) => {
+              const prod = teaProducts.find((x) => x.id === it.productId) ?? teaProducts.find((x) => x.name === it.productName);
+              const img = prod?.mainImages?.[0];
+              const l = ledger.byProduct[it.productId];
+              return (
+                <tr key={i}>
+                  <td className="mono" style={{ color: 'var(--color-neutral-400)' }}>{i + 1}</td>
+                  <td>{img
+                    ? <img
+                        src={img}
+                        alt={productDisplayName(it.productName, it.productId)}
+                        title="点击查看大图"
+                        onClick={() => setImgPreview(img)}
+                        style={{ width: 50, height: 50, minWidth: 50, maxWidth: 50, objectFit: 'cover', borderRadius: 'var(--radius-sm)', border: '1px solid var(--color-neutral-100)', cursor: 'zoom-in', boxSizing: 'border-box' }}
+                      />
+                    : <span style={{ display: 'inline-flex', width: 50, height: 50, borderRadius: 'var(--radius-sm)', background: 'var(--color-neutral-100)', alignItems: 'center', justifyContent: 'center', fontSize: 10, color: 'var(--color-neutral-400)' }}>无图</span>}
+                  </td>
+                  <td style={{ fontWeight: 'var(--font-medium)' }}>{productDisplayName(it.productName, it.productId)}</td>
+                  <td>{prod?.brand ?? '—'}</td>
+                  <td style={{ fontSize: 'var(--text-sm)', color: 'var(--color-neutral-500)' }}>{specOfProductName(it.productName, it.spec)}</td>
+                  <td className="mono">{it.quantity}</td>
+                  <td className="mono">{money(it.price)}</td>
+                  <td className="mono" style={{ textAlign: 'right', fontWeight: 'var(--font-medium)' }}>{money(it.price * it.quantity)}</td>
+                  <td>
+                    {l ? (
+                      <span>
+                        <span className="mono" style={{ fontWeight: 500, color: l.shipped > 0 ? '#01795D' : 'var(--color-neutral-400)', whiteSpace: 'nowrap' }}>已发 {l.shipped} / {l.ordered}</span>
+                        {(l.pendingOutbound > 0 || l.purchasing > 0) && (
+                          <span style={{ display: 'block', fontSize: 'var(--text-xs)', color: 'var(--color-neutral-400)', whiteSpace: 'nowrap' }}>
+                            {[l.pendingOutbound > 0 ? `待出库 ${l.pendingOutbound}` : '', l.purchasing > 0 ? `采购中 ${l.purchasing}` : ''].filter(Boolean).join(' · ')}
+                          </span>
+                        )}
+                      </span>
+                    ) : '—'}
+                  </td>
+                </tr>
+              );
+            })}
+          </tbody>
+        </table>
+        <div style={{ fontSize: 'var(--text-sm)', textAlign: 'right', borderTop: '1px solid var(--color-neutral-100)', marginTop: 'var(--space-3)', paddingTop: 'var(--space-3)' }}>
+          合计：<strong className="mono" style={{ color: 'var(--color-module-current-base)', fontSize: 'var(--text-md)' }}>{money(itemTotal)}</strong>
+        </div>
       </DrawerSection>
 
-      <DrawerSection title={`包裹明细（${packages.length} 个包裹 · 已发 ${shippedText.shipped}/${shippedText.ordered} 件）`}>
+      {current.deliveryMode === 'warehouse' && (
+        <DrawerSection
+          title={(
+            <span style={{ display: 'inline-flex', alignItems: 'center', gap: 8 }}>
+              <span>入仓收货信息</span>
+              <button
+                type="button"
+                style={{ fontSize: 12, background: 'none', border: 0, padding: 0, cursor: 'pointer', fontFamily: 'inherit', color: 'var(--color-module-current-secondary)' }}
+                onClick={() => copyField(
+                  `入仓收货人：${current.warehouseReceiver || '—'}\n联系电话：${current.warehousePhone || '—'}\n入仓地区：${current.warehouseRegion || '—'}\n详细地址：${current.warehouseAddress || '—'}`,
+                  '一键复制完成',
+                )}
+              >一键复制</button>
+            </span>
+          )}
+        >
+          <InfoGrid cols={4}>
+            <InfoItem label="入仓收货人">{current.warehouseReceiver || '—'}</InfoItem>
+            <InfoItem label="联系电话" mono>{current.warehousePhone || '—'}</InfoItem>
+            <InfoItem label="入仓地区">{current.warehouseRegion || '—'}</InfoItem>
+            <InfoItem label="详细地址">{current.warehouseAddress || '—'}</InfoItem>
+            <InfoItem label="备注" span={4}>{current.remark || '—'}</InfoItem>
+          </InfoGrid>
+        </DrawerSection>
+      )}
+      {showReceiver && (
+        <DrawerSection
+          title={(
+            <span style={{ display: 'inline-flex', alignItems: 'center', gap: 8 }}>
+              <span>{receiverTitle}</span>
+              <button
+                type="button"
+                style={{ fontSize: 12, background: 'none', border: 0, padding: 0, cursor: 'pointer', fontFamily: 'inherit', color: 'var(--color-module-current-secondary)' }}
+                onClick={() => copyField(
+                  `收货人：${current.receiver}\n联系电话：${current.receiverPhone}\n详细地址：${current.receiverAddress}`,
+                  '一键复制完成',
+                )}
+              >一键复制</button>
+            </span>
+          )}
+        >
+          <InfoGrid cols={4}>
+            <InfoItem label="收货人">{current.receiver}</InfoItem>
+            <InfoItem label="联系电话" mono>{current.receiverPhone}</InfoItem>
+            <InfoItem label="收货地区">{regionTextOf(current.customerRegion, current.receiverAddress)}</InfoItem>
+            <InfoItem label="详细地址">{current.receiverAddress || '—'}</InfoItem>
+            {current.deliveryMode !== 'warehouse' && <InfoItem label="备注" span={4}>{current.remark || '—'}</InfoItem>}
+          </InfoGrid>
+        </DrawerSection>
+      )}
+
+      <DrawerSection title="订单信息">
+        <InfoGrid cols={4}>
+          <InfoItem label="销售履约单号" mono emph>{fulfillmentNoOf(current.code, current.parentCode)}</InfoItem>
+          {current.parentCode && <InfoItem label="关联母销售单" mono>{current.parentCode}</InfoItem>}
+          <InfoItem label="客户名称">{current.customerName}</InfoItem>
+          <InfoItem label="客户类型">{current.customerType || '—'}</InfoItem>
+          <InfoItem label="销售路径">{salesPathTextOf(current)}</InfoItem>
+          <InfoItem label="配送方式">{deliveryLabel}</InfoItem>
+          <InfoItem label="订单状态">{meta.label}</InfoItem>
+          <InfoItem label="下单日期">{current.entryTime.slice(0, 10)}</InfoItem>
+          <InfoItem label="总金额" mono emph valueStyle={{ color: 'var(--color-module-current-base)' }}>{money(current.totalAmount)}</InfoItem>
+        </InfoGrid>
+      </DrawerSection>
+
+      <DrawerSection title={`包裹明细（${packages.length} 个包裹 · 已发 ${group.shippedQty}/${group.orderedQty} 件）`}>
         <ShipmentRecordsTable
           packages={packages}
           onDeliver={(pid) => store.getState().deliverSelfShipment(current.id, pid)}
           onConfirm={(pid) => store.getState().confirmShipment(current.id, pid)}
         />
         <div style={{ fontSize: 'var(--text-xs)', color: 'var(--color-neutral-400)', marginTop: 'var(--space-2)', lineHeight: 1.7 }}>
-          部分发货时发出部分生成新履约单（同 m 下下一个未用 n），未发剩余保留原履约单号；一次发货多包裹仅占 1 个 n 并共享内部 shipmentId，不再生成对外发货单号。全部包裹确收后订单进入「已确收」。
+          自营订单以销售履约单号唯一成行（不展示发货单号）；一次发货可含多个内部包裹并共享内部 shipmentId。
+          全部数量发出后订单进入「运输中」，管理后台按包裹确认收货，全部包裹确收后订单进入「已确收」。
+        </div>
+      </DrawerSection>
+
+      <DrawerSection title="履约时间线">
+        <div style={{ display: 'flex', alignItems: 'center', gap: 8, marginBottom: 12 }}>
+          {(() => { const st = stageOfOrder(current); const sc = FULFILLMENT_STAGE_COLORS[st]; return pill(sc.bg, sc.color, FULFILLMENT_STAGE_LABELS[st]); })()}
+          <span style={{ fontSize: 12, color: 'var(--color-neutral-400)' }}>待接单 → 已接单 → 运输中 → 已妥投 → 已确收（按包裹确收）</span>
+        </div>
+        <div style={{ display: 'grid', gridTemplateColumns: 'repeat(5, minmax(0, 1fr))', gap: 12 }}>
+          {fulfillmentTimes(current).map((t) => (
+            <div key={t.label}>
+              <div style={{ fontSize: 12, color: 'var(--color-neutral-500)', marginBottom: 2 }}>{t.label}</div>
+              <div className="mono" style={{ fontSize: 13, fontWeight: 500, color: t.value === '—' ? 'var(--color-neutral-400)' : 'var(--color-neutral-800)', whiteSpace: 'nowrap' }}>{t.value}</div>
+            </div>
+          ))}
         </div>
       </DrawerSection>
 
@@ -205,41 +338,6 @@ export default function SelfOrderDetailDrawer({ orderId, onClose }: { orderId: s
           </div>
         </DrawerSection>
       )}
-
-      <DrawerSection title="订单与收货信息">
-        <InfoGrid>
-          <InfoItem label="销售履约单号" mono emph>{fulfillmentNoOf(current.code, current.parentCode)}</InfoItem>
-          {current.parentCode && <InfoItem label="关联母销售单" mono>{current.parentCode}</InfoItem>}
-          <InfoItem label="客户">{current.customerName}（{current.customerType}）</InfoItem>
-          <InfoItem label="订单金额" mono emph>{money(current.totalAmount)}</InfoItem>
-          <InfoItem label="来源">{platformLabelOf(current)} · {EXTERNAL_CHANNEL_LABELS[current.sourceChannel]}</InfoItem>
-          <InfoItem label="录入时间">{current.entryTime}</InfoItem>
-          <InfoItem label="收货人">{current.receiver}（{current.receiverPhone}）</InfoItem>
-          <InfoItem label="配送方式">{DELIVERY_MODE_LABELS[current.deliveryMode ?? 'direct']}</InfoItem>
-          <InfoItem label="收货地址" span={3}>{current.receiverAddress}</InfoItem>
-          {current.deliveryMode === 'warehouse' && (
-            <>
-              <InfoItem label="入仓收货人">{current.warehouseReceiver || '—'}（{current.warehousePhone || '—'}）</InfoItem>
-              <InfoItem label="入仓地址" span={3}>{`${current.warehouseRegion ?? ''}${current.warehouseAddress ?? ''}` || '—'}</InfoItem>
-            </>
-          )}
-        </InfoGrid>
-      </DrawerSection>
-
-      <DrawerSection title="履约时间线">
-        <div style={{ display: 'flex', alignItems: 'center', gap: 8, marginBottom: 12 }}>
-          {(() => { const st = stageOfOrder(current); const sc = FULFILLMENT_STAGE_COLORS[st]; return pill(sc.bg, sc.color, FULFILLMENT_STAGE_LABELS[st]); })()}
-          <span style={{ fontSize: 12, color: 'var(--color-neutral-400)' }}>待接单 → 已接单 → 运输中 → 已妥投 → 已确收（按包裹确收）</span>
-        </div>
-        <div style={{ display: 'grid', gridTemplateColumns: 'repeat(5, minmax(0, 1fr))', gap: 12 }}>
-          {fulfillmentTimes(current).map((t) => (
-            <div key={t.label}>
-              <div style={{ fontSize: 12, color: 'var(--color-neutral-500)', marginBottom: 2 }}>{t.label}</div>
-              <div className="mono" style={{ fontSize: 13, fontWeight: 500, color: t.value === '—' ? 'var(--color-neutral-400)' : 'var(--color-neutral-800)', whiteSpace: 'nowrap' }}>{t.value}</div>
-            </div>
-          ))}
-        </div>
-      </DrawerSection>
 
       {splitOpen && canArrange && (
         <DrawerSection title="拆单 · 按商品+数量拆出子订单">
@@ -304,6 +402,22 @@ export default function SelfOrderDetailDrawer({ orderId, onClose }: { orderId: s
           onClose={() => setDemandOpen(false)}
           onDone={(msg) => { setDemandOpen(false); setNotice(msg); }}
         />
+      )}
+
+      {/* 商品图片大图预览（同合作商销售订单详情） */}
+      {imgPreview && (
+        <div className="category-dialog-overlay" onClick={() => setImgPreview(null)} style={{ zIndex: 1100 }}>
+          <div onClick={(e) => e.stopPropagation()} style={{ display: 'flex', flexDirection: 'column', alignItems: 'center', gap: 'var(--space-3)' }}>
+            <div style={{
+              width: 400, height: 400, borderRadius: 'var(--radius-lg)', overflow: 'hidden',
+              background: '#fff', border: '1px solid var(--color-neutral-150)',
+              display: 'flex', alignItems: 'center', justifyContent: 'center',
+            }}>
+              <img src={imgPreview} alt="商品图片" style={{ maxWidth: '100%', maxHeight: '100%', objectFit: 'contain' }} />
+            </div>
+            <Button variant="ghost" onClick={() => setImgPreview(null)}>关闭</Button>
+          </div>
+        </div>
       )}
     </DetailDrawer>
   );

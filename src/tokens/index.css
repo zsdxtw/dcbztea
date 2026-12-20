@@ -383,6 +383,15 @@ body {
   font-weight: var(--font-medium); color: var(--color-module-current-dark);
   cursor: pointer; transition: var(--transition-module);
 }
+/* ── 当前登录用户菜单（头像下拉：账号信息 + 退出登录） ── */
+.topnav-user-wrap { position: relative; }
+button.topnav-avatar { border: none; padding: 0; font-family: var(--font-family-sans); }
+.topnav-avatar:hover { box-shadow: 0 0 0 3px var(--color-module-current-light); }
+.topnav-user-menu { min-width: 236px; }
+.topnav-user-head { padding: 8px 10px 10px; border-bottom: 1px solid var(--color-neutral-200); margin-bottom: 4px; }
+.topnav-user-name { font-size: var(--text-sm); font-weight: var(--font-semibold); color: var(--color-neutral-800); }
+.topnav-user-meta { font-size: var(--text-xs); color: var(--color-neutral-500); margin-top: 3px; }
+.topnav-terminal-item.topnav-user-logout:hover { background: var(--color-semantic-error-bg); color: var(--color-semantic-error); }
 .notification-dot { position: absolute; top: 6px; right: 6px; width: 8px; height: 8px; border-radius: var(--radius-full); background: var(--color-semantic-error); border: 2px solid var(--color-neutral-0); }
 
 /* ── 主体 ── */

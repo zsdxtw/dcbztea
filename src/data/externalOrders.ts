@@ -358,6 +358,366 @@ const baseSeeds: ExternalOrder[] = [
   },
 ];
 
+/* ═══════════════════════════════════════════════════════════════
+ * 自营订单状态示例：覆盖待接单 / 运输中 / 已妥投 / 已确收 / 已取消 / 已退货
+ * 含直接销售与经平台销售（入仓）两类销售路径，便于自营订单列表与详情演示
+ * ═══════════════════════════════════════════════════════════════ */
+const selfStageSeeds: ExternalOrder[] = [
+  /* ── 待接单：直接销售 ── */
+  {
+    id: 'eo_self_pending_1', code: 'XS-2612190001',
+    ...customerSnapshot('华茗堂茶庄'),
+    items: [productLine('1', 20)],
+    totalAmount: 9040,
+    remark: '客户年会用茶，需在 12 月 24 日前送达',
+    entryTime: '2026-12-19', operator: '运营老陈', sourceChannel: 'manual',
+    processStatus: 'self_pending',
+    path: 'self',
+    fulfillment: { stage: 'pending_accept', arriveTime: '2026-12-19 09:20' },
+    history: [
+      { time: '2026-12-19 09:20', action: '手工录入订单', detail: '微信小店' },
+      { time: '2026-12-19 09:21', action: '选择自营路径', detail: '进入自营工作台 · 等待接单' },
+    ],
+  },
+  /* ── 待接单：经平台销售（入仓配送） ── */
+  {
+    id: 'eo_self_pending_2', code: 'XS-2612190002',
+    platform: 'jd', externalOrderNo: 'JD-20261219-3318',
+    salesPath: 'via_platform',
+    ...platformSnapshot('p1'),
+    ...customerSnapshot('国网采购中心'),
+    items: [productLine('2', 30), productLine('5', 10)],
+    totalAmount: 15140,
+    deliveryMode: 'warehouse',
+    warehouseReceiver: '华东云仓收货组', warehousePhone: '021-5096****',
+    warehouseRegion: '上海浦东', warehouseAddress: '上海市浦东新区张江物流园 B2 库',
+    remark: '平台大客户订单，入仓后按平台指令直发终端',
+    entryTime: '2026-12-19', operator: '系统直连', sourceChannel: 'push',
+    processStatus: 'self_pending',
+    path: 'self',
+    fulfillment: { stage: 'pending_accept', arriveTime: '2026-12-19 10:05' },
+    history: [
+      { time: '2026-12-19 10:05', action: '直连推送订单', detail: '京东平台 API 同步' },
+      { time: '2026-12-19 10:06', action: '选择自营路径', detail: '进入自营工作台 · 等待接单' },
+    ],
+  },
+  /* ── 运输中：直接销售（1 个包裹在途） ── */
+  {
+    id: 'eo_self_shipped_1', code: 'XS-2612180001',
+    ...customerSnapshot('茶里王国'),
+    items: [productLine('10', 20)],
+    totalAmount: 10940,
+    entryTime: '2026-12-18', operator: '运营小周', sourceChannel: 'manual',
+    processStatus: 'processed',
+    path: 'self',
+    selfPo: { supplierId: '9', supplierName: '武夷星茶业有限公司', mode: 'direct', purchaseDate: '2026-12-18' },
+    fulfillment: { stage: 'shipping', arriveTime: '2026-12-18 09:10', acceptTime: '2026-12-18 09:30', shipTime: '2026-12-18 16:40' },
+    selfShipments: [{
+      id: 'ss_self_s1', shipmentId: 'SHP-SELF-S1', packageNo: 'PKG-2612180001-1',
+      source: 'warehouse', warehouseId: 'wh-ind-01', warehouseName: '杭州总仓',
+      logisticsCompany: '顺丰速运', trackingNo: 'SF142889032118',
+      items: [{ productId: '10', productName: '大红袍·特级', qty: 20 }],
+      status: 'shipped', shippedAt: '2026-12-18 16:40',
+    }],
+    history: [
+      { time: '2026-12-18 09:10', action: '手工录入订单', detail: '企业团购' },
+      { time: '2026-12-18 09:11', action: '选择自营路径', detail: '进入自营工作台 · 等待接单' },
+      { time: '2026-12-18 09:30', action: '接单（自营）', detail: '履约已接单' },
+      { time: '2026-12-18 10:20', action: '以销定采（直发客户）', detail: '直发采购单（武夷星茶业有限公司）· 供应商直发客户' },
+      { time: '2026-12-18 16:40', action: '出库发货', detail: '1 个包裹发出 · 顺丰速运 SF142889032118' },
+    ],
+  },
+  /* ── 运输中：经平台销售（入仓分仓发货，1 个包裹在途、1 个已妥投） ── */
+  {
+    id: 'eo_self_shipped_2', code: 'XS-2612180002',
+    platform: 'tmall', externalOrderNo: 'TM-20261218-7745',
+    salesPath: 'via_platform',
+    ...platformSnapshot('p2'),
+    ...customerSnapshot('中信证券'),
+    items: [productLine('13', 12), productLine('11', 20)],
+    totalAmount: 14304,
+    deliveryMode: 'warehouse',
+    warehouseReceiver: '华东云仓收货组', warehousePhone: '021-5096****',
+    warehouseRegion: '上海浦东', warehouseAddress: '上海市浦东新区张江物流园 B2 库',
+    entryTime: '2026-12-18', operator: '系统直连', sourceChannel: 'push',
+    processStatus: 'processed',
+    path: 'self',
+    selfPo: { supplierId: '5', supplierName: '福建品品香茶业有限公司', mode: 'warehouse', purchaseDate: '2026-12-18' },
+    fulfillment: { stage: 'shipping', arriveTime: '2026-12-18 08:50', acceptTime: '2026-12-18 09:15', shipTime: '2026-12-18 15:20' },
+    selfShipments: [
+      {
+        id: 'ss_self_s2_1', shipmentId: 'SHP-SELF-S2', packageNo: 'PKG-2612180002-1',
+        source: 'warehouse', warehouseId: 'wh-ind-01', warehouseName: '杭州总仓',
+        logisticsCompany: '顺丰速运', trackingNo: 'SF143021889001',
+        items: [{ productId: '13', productName: '白毫银针·特级', qty: 8 }],
+        status: 'shipped', shippedAt: '2026-12-18 15:20',
+      },
+      {
+        id: 'ss_self_s2_2', shipmentId: 'SHP-SELF-S2', packageNo: 'PKG-2612180002-2',
+        source: 'warehouse', warehouseId: 'wh-ind-04', warehouseName: '福鼎分仓',
+        logisticsCompany: '京东物流', trackingNo: 'JD0031882202',
+        items: [{ productId: '13', productName: '白毫银针·特级', qty: 4 }, { productId: '11', productName: '铁观音·清香一级', qty: 20 }],
+        status: 'delivered', shippedAt: '2026-12-18 15:20', deliveredAt: '2026-12-19 11:05',
+      },
+    ],
+    history: [
+      { time: '2026-12-18 08:50', action: '直连推送订单', detail: '天猫平台 API 同步' },
+      { time: '2026-12-18 08:51', action: '选择自营路径', detail: '进入自营工作台 · 等待接单' },
+      { time: '2026-12-18 09:15', action: '接单（自营）', detail: '履约已接单' },
+      { time: '2026-12-18 10:30', action: '以销定采（入仓）', detail: '入库采购单（福建品品香茶业有限公司）' },
+      { time: '2026-12-18 15:20', action: '出库发货', detail: '分仓发出 2 个包裹 · 顺丰速运 SF143021889001 / 京东物流 JD0031882202' },
+      { time: '2026-12-19 11:05', action: '物流妥投', detail: '京东物流 JD0031882202 已签收' },
+    ],
+  },
+  /* ── 已妥投：经平台销售（入仓配送） ── */
+  {
+    id: 'eo_self_delivered_1', code: 'XS-2612170001',
+    platform: 'jd', externalOrderNo: 'JD-20261217-8820',
+    salesPath: 'via_platform',
+    ...platformSnapshot('p1'),
+    ...customerSnapshot('国网采购中心'),
+    items: [productLine('7', 10)],
+    totalAmount: 10240,
+    deliveryMode: 'warehouse',
+    warehouseReceiver: '华东云仓收货组', warehousePhone: '021-5096****',
+    warehouseRegion: '上海浦东', warehouseAddress: '上海市浦东新区张江物流园 B2 库',
+    entryTime: '2026-12-17', operator: '系统直连', sourceChannel: 'push',
+    processStatus: 'processed',
+    path: 'self',
+    selfPo: { supplierId: '3', supplierName: '杭州茶厂有限公司', mode: 'warehouse', purchaseDate: '2026-12-17' },
+    fulfillment: { stage: 'transit', arriveTime: '2026-12-17 09:00', acceptTime: '2026-12-17 09:25', shipTime: '2026-12-17 14:10', deliverTime: '2026-12-18 10:30' },
+    selfShipments: [{
+      id: 'ss_self_d1', shipmentId: 'SHP-SELF-D1', packageNo: 'PKG-2612170001-1',
+      source: 'warehouse', warehouseId: 'wh-ind-01', warehouseName: '杭州总仓',
+      logisticsCompany: '顺丰速运', trackingNo: 'SF142880031702',
+      items: [{ productId: '7', productName: '金骏眉·特级', qty: 10 }],
+      status: 'delivered', shippedAt: '2026-12-17 14:10', deliveredAt: '2026-12-18 10:30',
+    }],
+    history: [
+      { time: '2026-12-17 09:00', action: '直连推送订单', detail: '京东平台 API 同步' },
+      { time: '2026-12-17 09:01', action: '选择自营路径', detail: '进入自营工作台 · 等待接单' },
+      { time: '2026-12-17 09:25', action: '接单（自营）', detail: '履约已接单' },
+      { time: '2026-12-17 10:15', action: '以销定采（入仓）', detail: '入库采购单（杭州茶厂有限公司）' },
+      { time: '2026-12-17 14:10', action: '出库发货', detail: '1 个包裹发出 · 顺丰速运 SF142880031702' },
+      { time: '2026-12-18 10:30', action: '物流妥投', detail: '顺丰速运 SF142880031702 已签收 → 待客户确认收货' },
+    ],
+  },
+  /* ── 已妥投：直接销售（分仓 2 个包裹均已妥投） ── */
+  {
+    id: 'eo_self_delivered_2', code: 'XS-2612170002',
+    ...customerSnapshot('茶里王国'),
+    items: [productLine('5', 8), productLine('11', 10)],
+    totalAmount: 6670,
+    entryTime: '2026-12-17', operator: '运营小周', sourceChannel: 'manual',
+    processStatus: 'processed',
+    path: 'self',
+    selfPo: { supplierId: '2', supplierName: '苏州碧螺春茶业有限公司', mode: 'direct', purchaseDate: '2026-12-17' },
+    fulfillment: { stage: 'transit', arriveTime: '2026-12-17 09:30', acceptTime: '2026-12-17 09:50', shipTime: '2026-12-17 15:00', deliverTime: '2026-12-18 14:20' },
+    selfShipments: [
+      {
+        id: 'ss_self_d2_1', shipmentId: 'SHP-SELF-D2', packageNo: 'PKG-2612170002-1',
+        source: 'warehouse', warehouseId: 'wh-ind-03', warehouseName: '苏州分仓',
+        logisticsCompany: '京东物流', trackingNo: 'JD0031882201',
+        items: [{ productId: '5', productName: '太平猴魁·特级', qty: 8 }],
+        status: 'delivered', shippedAt: '2026-12-17 15:00', deliveredAt: '2026-12-18 13:40',
+      },
+      {
+        id: 'ss_self_d2_2', shipmentId: 'SHP-SELF-D2', packageNo: 'PKG-2612170002-2',
+        source: 'warehouse', warehouseId: 'wh-ind-03', warehouseName: '苏州分仓',
+        logisticsCompany: '中通快递', trackingNo: 'ZT7620113302',
+        items: [{ productId: '11', productName: '铁观音·清香一级', qty: 10 }],
+        status: 'delivered', shippedAt: '2026-12-17 15:00', deliveredAt: '2026-12-18 14:20',
+      },
+    ],
+    history: [
+      { time: '2026-12-17 09:30', action: '手工录入订单', detail: '企业团购' },
+      { time: '2026-12-17 09:31', action: '选择自营路径', detail: '进入自营工作台 · 等待接单' },
+      { time: '2026-12-17 09:50', action: '接单（自营）', detail: '履约已接单' },
+      { time: '2026-12-17 10:30', action: '以销定采（直发客户）', detail: '直发采购单（苏州碧螺春茶业有限公司）' },
+      { time: '2026-12-17 15:00', action: '出库发货', detail: '分仓发出 2 个包裹 · 京东物流 JD0031882201 / 中通快递 ZT7620113302' },
+      { time: '2026-12-18 14:20', action: '物流妥投', detail: '全部包裹已签收 → 待客户确认收货' },
+    ],
+  },
+  /* ── 已确收：直接销售（已结算） ── */
+  {
+    id: 'eo_self_confirmed_1', code: 'XS-2612150001',
+    ...customerSnapshot('华茗堂茶庄'),
+    items: [productLine('3', 40)],
+    totalAmount: 11480,
+    entryTime: '2026-12-15', operator: '运营老陈', sourceChannel: 'manual',
+    processStatus: 'processed',
+    invoiceStatus: 'invoiced',
+    path: 'self',
+    selfPo: { supplierId: '8', supplierName: '四川省峨眉山竹叶青茶业有限公司', mode: 'direct', purchaseDate: '2026-12-15' },
+    fulfillment: { stage: 'confirmed', arriveTime: '2026-12-15 09:00', acceptTime: '2026-12-15 09:20', shipTime: '2026-12-15 15:30', deliverTime: '2026-12-16 10:15', confirmTime: '2026-12-16 11:00' },
+    selfShipments: [{
+      id: 'ss_self_c1', shipmentId: 'SHP-SELF-C1', packageNo: 'PKG-2612150001-1',
+      source: 'warehouse', warehouseId: 'wh-ind-01', warehouseName: '杭州总仓',
+      logisticsCompany: '顺丰速运', trackingNo: 'SF142900771201',
+      items: [{ productId: '3', productName: '竹叶青·品味级', qty: 40 }],
+      status: 'confirmed', shippedAt: '2026-12-15 15:30', deliveredAt: '2026-12-16 10:15', confirmedAt: '2026-12-16 11:00', settled: true,
+    }],
+    history: [
+      { time: '2026-12-15 09:00', action: '手工录入订单', detail: '企业团购' },
+      { time: '2026-12-15 09:01', action: '选择自营路径', detail: '进入自营工作台 · 等待接单' },
+      { time: '2026-12-15 09:20', action: '接单（自营）', detail: '履约已接单' },
+      { time: '2026-12-15 10:05', action: '以销定采（直发客户）', detail: '直发采购单（四川省峨眉山竹叶青茶业有限公司）' },
+      { time: '2026-12-15 15:30', action: '出库发货', detail: '1 个包裹发出 · 顺丰速运 SF142900771201' },
+      { time: '2026-12-16 10:15', action: '物流妥投', detail: '顺丰速运 SF142900771201 已签收' },
+      { time: '2026-12-16 11:00', action: '确认收货', detail: '客户已确认收货 → 已确收' },
+      { time: '2026-12-16 11:05', action: '结算完成', detail: '按履约单结算完成' },
+    ],
+  },
+  /* ── 已确收：经平台销售（入仓配送） ── */
+  {
+    id: 'eo_self_confirmed_2', code: 'XS-2612150002',
+    platform: 'tmall', externalOrderNo: 'TM-20261215-6602',
+    salesPath: 'via_platform',
+    ...platformSnapshot('p2'),
+    ...customerSnapshot('交通银行'),
+    items: [productLine('1', 12), productLine('13', 6)],
+    totalAmount: 10146,
+    deliveryMode: 'warehouse',
+    warehouseReceiver: '华东云仓收货组', warehousePhone: '021-5096****',
+    warehouseRegion: '上海浦东', warehouseAddress: '上海市浦东新区张江物流园 B2 库',
+    entryTime: '2026-12-15', operator: '系统直连', sourceChannel: 'push',
+    processStatus: 'processed',
+    invoiceStatus: 'invoiced',
+    path: 'self',
+    selfPo: { supplierId: '5', supplierName: '福建品品香茶业有限公司', mode: 'warehouse', purchaseDate: '2026-12-15' },
+    fulfillment: { stage: 'confirmed', arriveTime: '2026-12-15 08:40', acceptTime: '2026-12-15 09:00', shipTime: '2026-12-15 16:20', deliverTime: '2026-12-16 14:30', confirmTime: '2026-12-16 19:40' },
+    selfShipments: [{
+      id: 'ss_self_c2', shipmentId: 'SHP-SELF-C2', packageNo: 'PKG-2612150002-1',
+      source: 'warehouse', warehouseId: 'wh-ind-04', warehouseName: '福鼎分仓',
+      logisticsCompany: '顺丰速运', trackingNo: 'SF142815003301',
+      items: [{ productId: '1', productName: '西湖龙井·明前特级', qty: 12 }, { productId: '13', productName: '白毫银针·特级', qty: 6 }],
+      status: 'confirmed', shippedAt: '2026-12-15 16:20', deliveredAt: '2026-12-16 14:30', confirmedAt: '2026-12-16 19:40', settled: true,
+    }],
+    history: [
+      { time: '2026-12-15 08:40', action: '直连推送订单', detail: '天猫平台 API 同步' },
+      { time: '2026-12-15 08:41', action: '选择自营路径', detail: '进入自营工作台 · 等待接单' },
+      { time: '2026-12-15 09:00', action: '接单（自营）', detail: '履约已接单' },
+      { time: '2026-12-15 09:40', action: '以销定采（入仓）', detail: '入库采购单（福建品品香茶业有限公司）' },
+      { time: '2026-12-15 16:20', action: '出库发货', detail: '1 个包裹发出 · 顺丰速运 SF142815003301' },
+      { time: '2026-12-16 14:30', action: '物流妥投', detail: '顺丰速运 SF142815003301 已签收' },
+      { time: '2026-12-16 19:40', action: '确认收货', detail: '客户已确认收货 → 已确收' },
+      { time: '2026-12-16 19:45', action: '结算完成', detail: '按履约单结算完成' },
+    ],
+  },
+  /* ── 已确收：直接销售（分仓 2 个包裹） ── */
+  {
+    id: 'eo_self_confirmed_3', code: 'XS-2612160001',
+    ...customerSnapshot('浦发银行'),
+    items: [productLine('2', 20), productLine('10', 10)],
+    totalAmount: 12030,
+    entryTime: '2026-12-16', operator: '运营老陈', sourceChannel: 'manual',
+    processStatus: 'processed',
+    invoiceStatus: 'invoiced',
+    settleOnTime: true,
+    path: 'self',
+    selfPo: { supplierId: '2', supplierName: '苏州碧螺春茶业有限公司', mode: 'direct', purchaseDate: '2026-12-16' },
+    fulfillment: { stage: 'confirmed', arriveTime: '2026-12-16 09:10', acceptTime: '2026-12-16 09:30', shipTime: '2026-12-16 15:00', deliverTime: '2026-12-17 10:40', confirmTime: '2026-12-17 11:20' },
+    selfShipments: [
+      {
+        id: 'ss_self_c3_1', shipmentId: 'SHP-SELF-C3', packageNo: 'PKG-2612160001-1',
+        source: 'warehouse', warehouseId: 'wh-ind-01', warehouseName: '杭州总仓',
+        logisticsCompany: '顺丰速运', trackingNo: 'SF142910011601',
+        items: [{ productId: '2', productName: '碧螺春·一级', qty: 20 }],
+        status: 'confirmed', shippedAt: '2026-12-16 15:00', deliveredAt: '2026-12-17 09:50', confirmedAt: '2026-12-17 11:20', settled: true,
+      },
+      {
+        id: 'ss_self_c3_2', shipmentId: 'SHP-SELF-C3', packageNo: 'PKG-2612160001-2',
+        source: 'warehouse', warehouseId: 'wh-ind-03', warehouseName: '苏州分仓',
+        logisticsCompany: '京东物流', trackingNo: 'JD003199002201',
+        items: [{ productId: '10', productName: '大红袍·特级', qty: 10 }],
+        status: 'confirmed', shippedAt: '2026-12-16 15:00', deliveredAt: '2026-12-17 10:40', confirmedAt: '2026-12-17 11:20', settled: true,
+      },
+    ],
+    history: [
+      { time: '2026-12-16 09:10', action: '手工录入订单', detail: '企业团购' },
+      { time: '2026-12-16 09:11', action: '选择自营路径', detail: '进入自营工作台 · 等待接单' },
+      { time: '2026-12-16 09:30', action: '接单（自营）', detail: '履约已接单' },
+      { time: '2026-12-16 10:10', action: '以销定采（直发客户）', detail: '直发采购单（苏州碧螺春茶业有限公司）' },
+      { time: '2026-12-16 15:00', action: '出库发货', detail: '分仓发出 2 个包裹 · 顺丰速运 SF142910011601 / 京东物流 JD003199002201' },
+      { time: '2026-12-17 10:40', action: '物流妥投', detail: '全部包裹已签收' },
+      { time: '2026-12-17 11:20', action: '确认收货', detail: '客户已确认收货 → 已确收' },
+      { time: '2026-12-17 11:25', action: '结算完成', detail: '按时履约 · 按履约单结算完成' },
+    ],
+  },
+  /* ── 已取消：直接销售（接单后客户取消） ── */
+  {
+    id: 'eo_self_cancelled_1', code: 'XS-2612160002',
+    ...customerSnapshot('茶里王国'),
+    items: [productLine('1', 10)],
+    totalAmount: 4520,
+    remark: '客户临时取消采购计划',
+    entryTime: '2026-12-16', operator: '运营小周', sourceChannel: 'manual',
+    processStatus: 'cancelled',
+    path: 'self',
+    fulfillment: { stage: 'cancelled', arriveTime: '2026-12-16 09:00', acceptTime: '2026-12-16 09:20' },
+    history: [
+      { time: '2026-12-16 09:00', action: '手工录入订单', detail: '企业团购' },
+      { time: '2026-12-16 09:01', action: '选择自营路径', detail: '进入自营工作台 · 等待接单' },
+      { time: '2026-12-16 09:20', action: '接单（自营）', detail: '履约已接单' },
+      { time: '2026-12-16 13:30', action: '取消订单', detail: '客户取消采购计划 → 订单进度＝已取消' },
+    ],
+  },
+  /* ── 已取消：经平台销售（入仓配送，接单前平台取消） ── */
+  {
+    id: 'eo_self_cancelled_2', code: 'XS-2612160003',
+    platform: 'jd', externalOrderNo: 'JD-20261216-1107',
+    salesPath: 'via_platform',
+    ...platformSnapshot('p1'),
+    ...customerSnapshot('国网采购中心'),
+    items: [productLine('5', 12)],
+    totalAmount: 6360,
+    deliveryMode: 'warehouse',
+    warehouseReceiver: '华东云仓收货组', warehousePhone: '021-5096****',
+    warehouseRegion: '上海浦东', warehouseAddress: '上海市浦东新区张江物流园 B2 库',
+    remark: '平台订单取消',
+    entryTime: '2026-12-16', operator: '系统直连', sourceChannel: 'push',
+    processStatus: 'cancelled',
+    path: 'self',
+    fulfillment: { stage: 'cancelled', arriveTime: '2026-12-16 11:30' },
+    history: [
+      { time: '2026-12-16 11:30', action: '直连推送订单', detail: '京东平台 API 同步' },
+      { time: '2026-12-16 11:31', action: '选择自营路径', detail: '进入自营工作台 · 等待接单' },
+      { time: '2026-12-16 14:10', action: '取消订单', detail: '平台订单取消 → 订单进度＝已取消' },
+    ],
+  },
+  /* ── 已退货：直接销售（已确收后售后退货） ── */
+  {
+    id: 'eo_self_returned_1', code: 'XS-2612200001',
+    ...customerSnapshot('华茗堂茶庄'),
+    items: [productLine('1', 20)],
+    totalAmount: 9040,
+    remark: '客户反馈 1 罐包装压损，申请部分退货',
+    entryTime: '2026-12-20', operator: '运营老陈', sourceChannel: 'manual',
+    processStatus: 'processed',
+    invoiceStatus: 'invoiced',
+    path: 'self',
+    selfPo: { supplierId: '3', supplierName: '杭州茶厂有限公司', mode: 'direct', purchaseDate: '2026-12-20' },
+    fulfillment: { stage: 'confirmed', arriveTime: '2026-12-20 09:00', acceptTime: '2026-12-20 09:15', shipTime: '2026-12-20 15:00', deliverTime: '2026-12-21 09:30', confirmTime: '2026-12-21 10:10' },
+    selfShipments: [{
+      id: 'ss_self_r1', shipmentId: 'SHP-SELF-R1', packageNo: 'PKG-2612200001-1',
+      source: 'warehouse', warehouseId: 'wh-ind-01', warehouseName: '杭州总仓',
+      logisticsCompany: '顺丰速运', trackingNo: 'SF143190022101',
+      items: [{ productId: '1', productName: '西湖龙井·明前特级', qty: 20 }],
+      status: 'confirmed', shippedAt: '2026-12-20 15:00', deliveredAt: '2026-12-21 09:30', confirmedAt: '2026-12-21 10:10', settled: true,
+    }],
+    history: [
+      { time: '2026-12-20 09:00', action: '手工录入订单', detail: '企业团购' },
+      { time: '2026-12-20 09:01', action: '选择自营路径', detail: '进入自营工作台 · 等待接单' },
+      { time: '2026-12-20 09:15', action: '接单（自营）', detail: '履约已接单' },
+      { time: '2026-12-20 10:00', action: '以销定采（直发客户）', detail: '直发采购单（杭州茶厂有限公司）' },
+      { time: '2026-12-20 15:00', action: '出库发货', detail: '1 个包裹发出 · 顺丰速运 SF143190022101' },
+      { time: '2026-12-21 09:30', action: '物流妥投', detail: '顺丰速运 SF143190022101 已签收' },
+      { time: '2026-12-21 10:10', action: '确认收货', detail: '客户已确认收货 → 已确收' },
+      { time: '2026-12-21 11:20', action: '售后退货', detail: '客户申请退回 1 罐 · 已受理并完成退款' },
+    ],
+  },
+];
+
 /* ── 标签与配色 ── */
 
 /* ═══════════════════════════════════════════════════════════════
@@ -479,6 +839,7 @@ const registerSOCode = (code: string) => {
   if (m) soDaySeq.set(m[1], Math.max(soDaySeq.get(m[1]) ?? 0, Number(m[2])));
 };
 baseSeeds.forEach((o) => { registerSOCode(o.code); if (o.parentCode) registerSOCode(o.parentCode); });
+selfStageSeeds.forEach((o) => { registerSOCode(o.code); if (o.parentCode) registerSOCode(o.parentCode); });
 const nextSOCodeOf = (dateKey: string): string => {
   const n = (soDaySeq.get(dateKey) ?? 0) + 1;
   soDaySeq.set(dateKey, n);
@@ -1166,7 +1527,7 @@ const withSeedFulfillment = (o: ExternalOrder): ExternalOrder => {
   return o;
 };
 
-export const externalOrderSeeds: ExternalOrder[] = [...baseSeeds, ...buildDemoOrders()].map(withSeedFulfillment);
+export const externalOrderSeeds: ExternalOrder[] = [...baseSeeds, ...selfStageSeeds, ...buildDemoOrders()].map(withSeedFulfillment);
 
 /* 已拆单的母销售单只作聚合：清空分发 / 履约身份，避免与子履约单同号并存（母单号 + -LYnn 同时作为履约单出现） */
 const splitMotherCodes = new Set(externalOrderSeeds.filter((o) => o.parentCode).map((o) => o.parentCode!));

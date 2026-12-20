@@ -15,23 +15,47 @@ export interface PartnerAuth {
   role?: 'admin' | 'operator';
   /** 登录账号 ID（账号管理页定位本人账号） */
   accountId?: string;
+  /** 勾选「记住密码」时的登录态过期时间戳；未勾选时不存在（登录态随标签页关闭失效） */
+  expiresAt?: number;
 }
 
+const PARTNER_AUTH_KEY = 'partnerAuth';
+const PARTNER_REMEMBER_MS = 7 * 24 * 3600 * 1000;
+
 export function getPartnerAuth(): PartnerAuth | null {
+  // 先查持久存储（记住密码），再查标签页会话；已过期即清除
+  for (const storage of [localStorage, sessionStorage]) {
+    try {
+      const raw = storage.getItem(PARTNER_AUTH_KEY);
+      if (!raw) continue;
+      const auth = JSON.parse(raw) as PartnerAuth;
+      if (auth.expiresAt !== undefined && auth.expiresAt <= Date.now()) {
+        storage.removeItem(PARTNER_AUTH_KEY);
+        return null;
+      }
+      return auth;
+    } catch {
+      storage.removeItem(PARTNER_AUTH_KEY);
+    }
+  }
+  return null;
+}
+
+/** 写入登录态：remember 为 true（或传入的登录态已带过期时间）时 7 天内免登录，否则仅当前标签页有效 */
+export function setPartnerAuth(auth: PartnerAuth, remember?: boolean) {
+  clearPartnerAuth();
+  const keep = remember ?? auth.expiresAt !== undefined;
+  const next: PartnerAuth = keep ? { ...auth, expiresAt: Date.now() + PARTNER_REMEMBER_MS } : auth;
   try {
-    const raw = localStorage.getItem('partnerAuth');
-    return raw ? (JSON.parse(raw) as PartnerAuth) : null;
+    (keep ? localStorage : sessionStorage).setItem(PARTNER_AUTH_KEY, JSON.stringify(next));
   } catch {
-    return null;
+    /* 存储不可用时登录态仅保留在当前页面内 */
   }
 }
 
-export function setPartnerAuth(auth: PartnerAuth) {
-  localStorage.setItem('partnerAuth', JSON.stringify(auth));
-}
-
 export function clearPartnerAuth() {
-  localStorage.removeItem('partnerAuth');
+  localStorage.removeItem(PARTNER_AUTH_KEY);
+  sessionStorage.removeItem(PARTNER_AUTH_KEY);
 }
 
 /** 一级菜单配置（serviceOnly=true 的菜单仅服务商类型合作商可见） */

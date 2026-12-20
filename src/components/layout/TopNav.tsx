@@ -5,6 +5,7 @@ import { TOPNAV_TABS, MODULE_HOME_PATH } from '../../data/modules';
 import { ModuleKey } from '../../types';
 import BrandLogo from '../common/BrandLogo';
 import { TERMINAL_SWITCH_LIST } from '../../data/terminals';
+import { useAuthStore } from '../../stores/authStore';
 
 /** 终端切换按钮图标（与合作商/自营/客户三端一一对应） */
 const TERMINAL_ICONS: Record<string, React.ReactNode> = {
@@ -49,6 +50,7 @@ export default function TopNav() {
   const tabsRef = useRef<HTMLElement>(null);
   const measureRef = useRef<HTMLDivElement>(null);
   const terminalRef = useRef<HTMLDivElement>(null);
+  const userRef = useRef<HTMLDivElement>(null);
   const moreRef = useRef<HTMLDivElement>(null);
 
   /** 可见模块 Tab 数量（空间不足时后面的折叠进「更多」） */
@@ -57,6 +59,9 @@ export default function TopNav() {
   const [density, setDensity] = useState(0);
   const [moreOpen, setMoreOpen] = useState(false);
   const [terminalOpen, setTerminalOpen] = useState(false);
+  const [userOpen, setUserOpen] = useState(false);
+  /** 当前登录用户（右上角头像与用户菜单） */
+  const user = useAuthStore((s) => s.session?.user);
 
   const densityStyle = {
     '--topnav-tab-pad-x': `${NAV_DENSITIES[density].pad}px`,
@@ -114,14 +119,15 @@ export default function TopNav() {
 
   /** 点击外部 / Esc 关闭下拉 */
   useEffect(() => {
-    if (!moreOpen && !terminalOpen) return;
+    if (!moreOpen && !terminalOpen && !userOpen) return;
     const onDown = (e: MouseEvent) => {
       const t = e.target as Node;
       if (moreOpen && !moreRef.current?.contains(t)) setMoreOpen(false);
       if (terminalOpen && !terminalRef.current?.contains(t)) setTerminalOpen(false);
+      if (userOpen && !userRef.current?.contains(t)) setUserOpen(false);
     };
     const onKey = (e: KeyboardEvent) => {
-      if (e.key === 'Escape') { setMoreOpen(false); setTerminalOpen(false); }
+      if (e.key === 'Escape') { setMoreOpen(false); setTerminalOpen(false); setUserOpen(false); }
     };
     document.addEventListener('mousedown', onDown);
     document.addEventListener('keydown', onKey);
@@ -129,7 +135,7 @@ export default function TopNav() {
       document.removeEventListener('mousedown', onDown);
       document.removeEventListener('keydown', onKey);
     };
-  }, [moreOpen, terminalOpen]);
+  }, [moreOpen, terminalOpen, userOpen]);
 
   const handleTabClick = (key: ModuleKey) => {
     switchModule(key);
@@ -146,6 +152,13 @@ export default function TopNav() {
       return;
     }
     navigate(path);
+  };
+
+  /** 退出登录：清除会话并回到登录页 */
+  const handleLogout = () => {
+    setUserOpen(false);
+    useAuthStore.getState().signOut();
+    navigate('/login', { replace: true });
   };
 
   const visibleTabs = navTabs.slice(0, visibleCount);
@@ -249,7 +262,32 @@ export default function TopNav() {
             </div>
           )}
         </div>
-        <div className="topnav-avatar">陈</div>
+        {/* 当前登录用户：点击展开账号信息与退出登录 */}
+        <div className="topnav-user-wrap" ref={userRef}>
+          <button
+            className="topnav-avatar"
+            title={user ? `${user.name}（${user.role}）` : undefined}
+            aria-label="账号菜单"
+            aria-expanded={userOpen}
+            onClick={() => setUserOpen((v) => !v)}
+          >
+            {user?.name.charAt(0) ?? ''}
+          </button>
+          {userOpen && user && (
+            <div className="topnav-terminal-menu topnav-user-menu">
+              <div className="topnav-user-head">
+                <div className="topnav-user-name">{user.name}</div>
+                <div className="topnav-user-meta">{user.role} · {user.department} · @{user.username}</div>
+              </div>
+              <button className="topnav-terminal-item topnav-user-logout" onClick={handleLogout}>
+                <svg viewBox="0 0 16 16" fill="none" style={{ width: 14, height: 14 }}>
+                  <path d="M6.5 2.5H3.5v11h3M10 5l3 3-3 3M13 8H6.5" stroke="currentColor" strokeWidth="1.3" strokeLinecap="round" strokeLinejoin="round"/>
+                </svg>
+                <span className="topnav-terminal-item-name">退出登录</span>
+              </button>
+            </div>
+          )}
+        </div>
       </div>
 
       {/* 隐藏镜像：仅用于测量每个 Tab 的自然宽度 */}

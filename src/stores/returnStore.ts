@@ -129,6 +129,24 @@ const seedReturns: PartnerReturn[] = [
       { time: '2026-12-15', action: '管理后台发起退货', detail: '浦发银行 · XS-2612100001 · 白毫银针·特级×1（原单 10）→ 推送至自营工作台' },
     ],
   },
+  /** 自营退货种子：关联自营订单 eo_self_returned_1（XS-2612200001 · 华茗堂茶庄 · 已确收），已完成退款 */
+  {
+    id: 'rt_seed_self_2', code: 'XS-2612200001TH01',
+    handlerType: 'self',
+    supplierId: 'self', supplierName: '淡茶半盏（自营）',
+    sourceOrderId: 'eo_self_returned_1', sourceOrderCode: 'XS-2612200001-LY11', customerName: '华茗堂茶庄',
+    customerContact: { name: '张明华', phone: '010-8234****' },
+    items: [{ productId: '1', productName: '西湖龙井·明前特级', spec: '50g/罐', price: 452, quantity: 1, orderQty: 20 }],
+    reason: '客户反馈 1 罐包装压损，申请部分退货',
+    solution: 'refund', refundAmount: 452,
+    status: 'completed', applyTime: '2026-12-21', acceptTime: '2026-12-21', finishTime: '2026-12-21',
+    history: [
+      { time: '2026-12-21', action: '管理后台发起退货', detail: '华茗堂茶庄 · XS-2612200001 · 西湖龙井·明前特级×1（原单 20）→ 推送至自营工作台' },
+      { time: '2026-12-21', action: '已受理', detail: '退款处理' },
+      { time: '2026-12-21', action: '已收货', detail: '质检通过' },
+      { time: '2026-12-21', action: '完成处理', detail: '退款完成 ¥452' },
+    ],
+  },
 ];
 
 export const useReturnStore = create<ReturnState>((set, get) => ({

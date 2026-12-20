@@ -15,7 +15,7 @@ export interface TerminalDef {
   docTitle: string;
   /** 路由前缀 */
   base: string;
-  /** 登录入口（admin 免登，指向首页） */
+  /** 登录入口 */
   loginPath: string;
   /** 侧边栏品牌副题（admin 主站无副题） */
   brandSub?: string;
@@ -30,7 +30,7 @@ export const TERMINALS: Record<TerminalKey, TerminalDef> = {
     short: '管理后台',
     docTitle: '淡茶半盏 — 管理后台',
     base: '',
-    loginPath: '/dashboard',
+    loginPath: '/login',
     themeModule: 'dashboard',
   },
   partner: {

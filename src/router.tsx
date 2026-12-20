@@ -1,5 +1,5 @@
 import { createBrowserRouter, Navigate } from 'react-router-dom';
-import { AppLayout } from './components/layout/ContentArea';
+import { RequireAdmin } from './components/layout/ContentArea';
 
 /* ── 页面组件 ── */
 import DashboardOverview from './pages/dashboard/DashboardOverview';
@@ -103,6 +103,9 @@ import PersonnelOrganization from './pages/personnel/PersonnelOrganization';
 import PersonnelTeaProfessional from './pages/personnel/PersonnelTeaProfessional';
 import PersonnelEmployee from './pages/personnel/PersonnelEmployee';
 
+/* ── 管理后台登录页 ── */
+import AdminLogin from './pages/login/AdminLogin';
+
 /* ── 合作商终端（独立后台） ── */
 import PartnerLogin from './pages/partner/PartnerLogin';
 import PartnerRegister from './pages/partner/PartnerRegister';
@@ -136,9 +139,10 @@ import CustomerOrders from './pages/customer/CustomerOrders';
 import CustomerAccountPage from './pages/customer/CustomerAccountPage';
 
 export const router = createBrowserRouter([
+  { path: '/login', element: <AdminLogin /> },
   {
     path: '/',
-    element: <AppLayout />,
+    element: <RequireAdmin />,
     children: [
       { index: true, element: <Navigate to="/dashboard" replace /> },
       /* ── 工作台 ── */

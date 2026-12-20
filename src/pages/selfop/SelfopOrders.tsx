@@ -4,7 +4,6 @@ import Table from '../../components/common/Table';
 import Button from '../../components/common/Button';
 import Card from '../../components/common/Card';
 import Pagination from '../../components/common/Pagination';
-import ShipmentRecordsTable from '../../components/business/ShipmentRecordsTable';
 import { usePurchaseStore } from '../../stores/purchaseStore';
 import { useInventoryStore } from '../../stores/inventoryStore';
 import { useOrderFlowStore } from '../../stores/orderFlowStore';
@@ -22,9 +21,32 @@ import {
   ROW_STATUS_META, type FulfillGroup, type FulfillRow, type FulfillRowStatus,
 } from '../../utils/fulfillmentRows';
 import { useSelfOrders } from './selfopShared';
-import { DELIVERY_MODE_LABELS, type ExternalOrder } from '../../types';
+import { regionTextOf } from '../../data/regions';
+import { PARTNER_DELIVERY_LABELS } from '../../data/partner';
+import { LogisticsTrailDialog, logisticsViewOf, type LogisticsView } from '../sales/SalesOrderDetail';
+import type { ExternalOrder } from '../../types';
 
 const money = (n: number) => `¥${n.toLocaleString()}`;
+
+/** 列内容最小宽度（按表头文本匹配，不含单元格内边距）：列字段与合作商工作台销售订单列表一致，按各列当前数值留出余量，避免列宽被表头压缩后内容重叠 / 换行 */
+const COL_MIN_WIDTHS = {
+  销售履约单号: 178,
+  客户: 132,
+  销售路径: 96,
+  商品: 320,
+  '品类/数量': 96,
+  订单金额: 100,
+  '收件人 / 电话': 200,
+  收货地区: 210,
+  配送方式: 80,
+  包裹物流: 186,
+  状态: 128,
+  下单日期: 112,
+  操作: 240,
+};
+
+/** 销售路径标签（与合作商销售订单列表一致） */
+const salesPathLabelOf = (o: Pick<ExternalOrder, 'salesPath'>) => (o.salesPath === 'via_platform' ? '经平台销售' : '直接销售');
 
 const pill = (bg: string, color: string, text: string) => (
   <span style={{ padding: '2px 8px', borderRadius: 'var(--radius-full)', fontSize: 'var(--text-xs)', fontWeight: 'var(--font-medium)', background: bg, color, whiteSpace: 'nowrap' }}>{text}</span>
@@ -65,8 +87,8 @@ export default function SelfopOrders() {
   const [outboundId, setOutboundId] = useState<string | null>(null);
   const [demandId, setDemandId] = useState<string | null>(null);
   const [notice, setNotice] = useState('');
-  /** 行内展开的包裹明细（仅内部包裹标识） */
-  const [expanded, setExpanded] = useState<string | null>(null);
+  /** 物流跟踪弹窗（点击包裹物流列打开，同合作商销售订单列表） */
+  const [logView, setLogView] = useState<LogisticsView | null>(null);
 
   /** 自营订单 → 分组（一履约单一行；多包裹合并展示） */
   const groups = useMemo(() => orders
@@ -149,13 +171,16 @@ export default function SelfopOrders() {
 
         <Card style={{ padding: 0 }}>
           <Table
-            headers={['序号', '销售履约单号', '销售路径', '配送方式', '客户', '商品', '金额', '已发货', '状态', '收货地区', '包裹物流', '录入时间', '操作']}
+            colMinWidths={COL_MIN_WIDTHS}
+            headers={['序号', '销售履约单号', '客户', '销售路径', '商品', '品类/数量', '订单金额', '收件人 / 电话', '收货地区', '配送方式', '包裹物流', '状态', '下单日期', '操作']}
             rows={paged.map((r, idx) => {
               const o = r.order;
               const g = groupOf(r);
               const lg = ledgerOf(o);
               const meta = ROW_STATUS_META[r.status];
-              const isVia = o.salesPath === 'via_platform';
+              /** 品类数：本履约单内含有的不同商品数（同合作商销售订单列表） */
+              const categoryCount = new Set(o.items.map((it) => it.productId || it.productName)).size;
+              const productName = productDisplayName(o.items[0].productName, o.items[0].productId);
               /* 待发货剩余行：仍可继续安排（接单后）；待接单行只能接单 */
               const isStay = r.rowKind === 'stay';
               const canArrange = isStay && r.status === 'accepted' && lg.allocatable > 0;
@@ -168,63 +193,49 @@ export default function SelfopOrders() {
                 delivered: g.packages.filter((p) => p.status !== 'shipped').length,
                 confirmed: g.packages.filter((p) => p.status === 'confirmed').length,
               };
-              /* 副标签：已接单剩余行显示进度 / 待办；待接单行显示待办；已取消 / 已退货行不显示待发提示 */
+              /* 副标签：已发货行仅部分发货时提示（同合作商）；已接单剩余行显示进度 / 待办；待接单行显示待办 */
               const subLabel = !isStay
-                ? `${r.shipment?.source ?? ''} ${r.shipment?.logisticsCompany ?? ''}`.trim()
+                ? (r.remainingQty > 0 ? `部分发货 · 已发 ${r.shippedQty}/${r.orderedQty} 件` : '')
                 : r.status === 'accepted'
                   ? (progressLabelOf(progress, stageOfOrder(o)) || acceptedSub(lg))
                   : r.status === 'pending_accept'
                     ? (lg.pendingOutbound > 0 ? `待出库 ${lg.pendingOutbound}` : '等待自营接单')
                     : '';
-              const rest = [lg.pendingOutbound > 0 ? `待出库 ${lg.pendingOutbound}` : '', lg.purchasing > 0 ? `采购中 ${lg.purchasing}` : '']
-                .filter(Boolean).join(' · ');
               return [
                 <span key="no" className="mono cell-muted">{(page - 1) * pageSize + idx + 1}</span>,
-                <span key="c" className="cell-mono-emph" style={{ whiteSpace: 'nowrap' }}>
-                  {r.fulfillmentCode}
-                  {o.parentCode && <span style={{ display: 'block', fontWeight: 400, fontSize: 'var(--text-xs)', color: 'var(--color-neutral-400)' }}>母单 {o.parentCode}</span>}
-                  <span style={{ display: 'block', fontWeight: 400, fontSize: 'var(--text-xs)', color: 'var(--color-neutral-400)' }}>
-                    {r.status === 'pending_accept' ? '待接单（未发货）' : r.status === 'accepted' ? `待发剩余 ${r.remainingQty} 件` : `共 ${r.orderedQty} 件`}
-                  </span>
-                </span>,
-                <span key="sp">{isVia
-                  ? <><span style={{ padding: '2px 8px', borderRadius: 'var(--radius-full)', fontSize: 'var(--text-xs)', fontWeight: 'var(--font-medium)', background: '#E3F2FD', color: '#0F64B5', whiteSpace: 'nowrap' }}>经平台销售</span><span style={{ display: 'block', fontWeight: 400, fontSize: 'var(--text-xs)', color: '#0F64B5' }}>{o.platformCustomerName ?? '—'}</span></>
-                  : <span style={{ padding: '2px 8px', borderRadius: 'var(--radius-full)', fontSize: 'var(--text-xs)', fontWeight: 'var(--font-medium)', background: '#E8F5E9', color: '#2E7D32', whiteSpace: 'nowrap' }}>直接销售</span>}</span>,
-                <span key="dm" style={{ fontSize: 'var(--text-sm)', whiteSpace: 'nowrap' }}>{DELIVERY_MODE_LABELS[o.deliveryMode ?? 'direct']}</span>,
-                <span key="cu" className="cell-emph">
-                  {o.customerName}
-                  <span style={{ display: 'block', fontWeight: 400, fontSize: 'var(--text-xs)', color: 'var(--color-neutral-400)' }}>{o.customerType}</span>
-                </span>,
-                <span key="i" style={{ fontSize: 'var(--text-sm)', whiteSpace: 'nowrap' }}>{productDisplayName(o.items[0].productName, o.items[0].productId)}{o.items.length > 1 ? ` 等${o.items.length}种` : ''} · 共{g.orderedQty}件</span>,
-                <span key="a" className="mono" style={{ fontWeight: 'var(--font-semibold)' }}>{money(o.totalAmount)}</span>,
-                <span key="sh">
-                  <span className="mono" style={{ fontWeight: 500, color: g.remainingQty === 0 ? '#01795D' : g.shippedQty > 0 ? '#B26A00' : 'var(--color-neutral-400)' }}>
-                    {g.shippedQty} / {g.orderedQty}
-                  </span>
-                  <span style={{ display: 'block', fontSize: 'var(--text-xs)', color: 'var(--color-neutral-400)', whiteSpace: 'nowrap' }}>
-                    {g.remainingQty === 0 ? '已全部发出' : (rest || `未安排 ${lg.allocatable}`)}
-                  </span>
+                <span key="c" className="cell-mono-emph" style={{ whiteSpace: 'nowrap' }}>{r.fulfillmentCode}</span>,
+                <span key="cu" className="cell-emph" title={o.customerName} style={{ display: 'block', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>{o.customerName}</span>,
+                <span key="sp" style={{ fontSize: 'var(--text-sm)', whiteSpace: 'nowrap' }}>{salesPathLabelOf(o)}</span>,
+                <span key="i" title={productName} style={{ display: 'block', fontSize: 'var(--text-sm)', whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis' }}>{productName}</span>,
+                <span key="ct" className="mono" style={{ fontSize: 'var(--text-sm)', whiteSpace: 'nowrap' }}>{categoryCount}种/{r.orderedQty}份</span>,
+                <span key="a" className="mono" style={{ fontWeight: 'var(--font-semibold)', color: 'var(--color-module-current-base)', whiteSpace: 'nowrap' }}>{money(o.totalAmount)}</span>,
+                <span key="rc" style={{ fontSize: 'var(--text-sm)', whiteSpace: 'nowrap' }}>{o.receiver} / <span className="mono">{o.receiverPhone}</span></span>,
+                <span key="rg" style={{ fontSize: 'var(--text-sm)', whiteSpace: 'nowrap' }}>{regionTextOf(o.customerRegion, o.receiverAddress)}</span>,
+                <span key="dm" style={{ fontSize: 'var(--text-sm)', whiteSpace: 'nowrap' }}>{PARTNER_DELIVERY_LABELS[o.deliveryMode ?? 'direct']}</span>,
+                <span key="lg" style={{ fontSize: 'var(--text-sm)', whiteSpace: 'nowrap' }}>
+                  {r.shipment && r.shipment.logisticsCompany && r.shipment.logisticsCompany !== '—'
+                    ? (
+                      <span
+                        style={{ color: 'var(--color-module-current-base)', cursor: 'pointer', textDecoration: 'underline', textDecorationStyle: 'dotted' }}
+                        title="点击查看物流详情"
+                        onClick={() => setLogView(logisticsViewOf(o, {
+                          company: r.shipment!.logisticsCompany,
+                          tracking: r.shipment!.trackingNo,
+                          status: r.shipment!.status,
+                          shippedAt: r.shipment!.shippedAt,
+                          warehouseName: r.shipment!.kind === 'self' ? r.shipment!.sourceName : undefined,
+                          supplierName: r.shipment!.kind === 'po' ? r.shipment!.sourceName : undefined,
+                        }))}
+                      >
+                        {r.shipment.logisticsCompany}
+                        {r.shipment.trackingNo && r.shipment.trackingNo !== '—' && <>：<span className="mono">{r.shipment.trackingNo}</span></>}
+                      </span>
+                    )
+                    : <span style={{ color: 'var(--color-neutral-400)' }}>—</span>}
                 </span>,
                 <span key="st">
                   {pill(meta.bg, meta.color, meta.label)}
                   {subLabel && <span style={{ display: 'block', fontSize: 'var(--text-xs)', color: 'var(--color-neutral-500)', marginTop: 2, whiteSpace: 'nowrap' }}>{subLabel}</span>}
-                </span>,
-                <span key="rg" style={{ fontSize: 'var(--text-sm)', whiteSpace: 'nowrap' }}>{o.customerRegion || '—'}</span>,
-                <span key="lg" style={{ fontSize: 'var(--text-sm)', whiteSpace: 'nowrap' }}>
-                  {g.packages.length > 0 ? (
-                    <button
-                      type="button"
-                      onClick={() => setExpanded((cur) => (cur === r.key ? null : r.key))}
-                      style={{ border: 'none', background: 'transparent', padding: 0, cursor: 'pointer', textAlign: 'left', color: 'inherit', font: 'inherit' }}
-                      title="展开 / 收起包裹明细（内部包裹标识）"
-                    >
-                      <span style={{ display: 'block' }}>{g.packages[0].source} · {g.packages[0].logisticsCompany}</span>
-                      <span className="mono" style={{ display: 'block', fontSize: 'var(--text-xs)', color: 'var(--color-module-current-base)' }}>
-                        {g.packages[0].trackingNo}
-                        {g.packages.length > 1 ? ` 等 ${g.packages.length} 个包裹` : ''} {expanded === r.key ? '▴' : '▾'}
-                      </span>
-                    </button>
-                  ) : '—'}
                 </span>,
                 <span key="t" className="mono cell-muted" style={{ fontSize: 'var(--text-sm)', whiteSpace: 'nowrap' }}>{o.entryTime.slice(0, 10)}</span>,
                 <div key="act" className="row-actions" style={{ whiteSpace: 'nowrap' }}>
@@ -241,15 +252,6 @@ export default function SelfopOrders() {
                 </div>,
               ];
             })}
-            expandedRows={paged.map((r) => (expanded === r.key ? (
-              <div style={{ padding: 'var(--space-3) var(--space-4)' }}>
-                <ShipmentRecordsTable
-                  packages={groupOf(r).packages}
-                  onDeliver={(pid) => deliverAllPackages(r.order, groupOf(r), pid)}
-                  onConfirm={(pid) => confirmAllPackages(r.order, groupOf(r), pid)}
-                />
-              </div>
-            ) : null))}
           />
           {filtered.length === 0 && (
             <div style={{ padding: 'var(--space-6)', textAlign: 'center', fontSize: 'var(--text-sm)', color: 'var(--color-neutral-400)' }}>
@@ -285,6 +287,9 @@ export default function SelfopOrders() {
           onDone={(msg) => { setDemandId(null); setNotice(msg); }}
         />
       )}
+
+      {/* 物流跟踪弹窗（点击包裹物流列） */}
+      {logView && <LogisticsTrailDialog view={logView} onClose={() => setLogView(null)} />}
     </>
   );
 }

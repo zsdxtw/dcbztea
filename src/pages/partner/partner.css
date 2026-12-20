@@ -422,6 +422,30 @@
 }
 .pk-login-back:hover { color: #01795D; }
 
+/* 登录表单增强：密码显隐、验证码、记住密码、提交中/锁定状态 */
+.pk-login-input { font-family: inherit; }
+.pk-login-input-wrap { position: relative; }
+.pk-login-input-wrap .pk-login-input { padding-right: 44px; }
+.pk-login-eye {
+  position: absolute; right: 4px; top: 50%; transform: translateY(-50%);
+  width: 36px; height: 36px; border: none; background: none; border-radius: 8px;
+  color: #99A29D; cursor: pointer; display: flex; align-items: center; justify-content: center;
+}
+.pk-login-eye svg { width: 18px; height: 18px; }
+.pk-login-eye:hover { color: #01795D; background: #F3F7F5; }
+.pk-login-captcha { display: flex; gap: 10px; }
+.pk-login-captcha .pk-login-input { flex: 1; min-width: 0; letter-spacing: 0.2em; text-transform: uppercase; }
+.pk-captcha-img { width: 104px; height: 44px; flex-shrink: 0; border-radius: 10px; border: 1px solid #E5E9E5; cursor: pointer; display: block; }
+.pk-captcha-img:hover { border-color: #01795D; }
+.pk-login-remember {
+  display: flex; align-items: center; gap: 8px; margin: 2px 0 4px;
+  font-size: 13px; color: #57625C; cursor: pointer; user-select: none;
+}
+.pk-login-remember input { width: 15px; height: 15px; margin: 0; accent-color: #01795D; cursor: pointer; }
+.pk-login-btn { font-family: inherit; }
+.pk-login-btn:disabled { cursor: not-allowed; opacity: 0.72; box-shadow: none; transform: none; }
+.pk-login-btn.pk-login-btn-locked { letter-spacing: 0.04em; text-indent: 0; font-size: 14px; }
+
 /* ── 合作商注册页（分节长表单） ── */
 /* body 全局 overflow:hidden（管理端固定布局），注册页需自带滚动容器 */
 .pk-register {
