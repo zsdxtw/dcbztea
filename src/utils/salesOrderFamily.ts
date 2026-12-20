@@ -12,7 +12,7 @@
  * - 订单状态（4 态）：未处理（尚未送分发，未生成履约单）/ 处理中 / 已办结（全部履约单办结）/ 已取消（全部取消）
  * - 进度聚合：分发进度 / 履约进度 / 结算进度（按履约单维度，x/y 分母为有效履约单数）
  */
-import { fulfillmentNoOf } from './orderCodes';
+import { compareFulfillmentCodes, fulfillmentNoOf } from './orderCodes';
 import type { ExternalOrder } from '../types';
 import { stageOfOrder } from './fulfillment';
 
@@ -22,7 +22,7 @@ export interface OrderFamily {
   rootCode: string;
   /** 母销售单（parentCode 为空；极端情况下家族无母单时退化为首个子单） */
   mother: ExternalOrder;
-  /** 子履约单（按编号升序：LY01、LY02…） */
+  /** 子履约单（按编号数值升序：LY11、LY12…LY1z、LY21…） */
   children: ExternalOrder[];
   /** 家族全部单（母销售单 + 子履约单） */
   all: ExternalOrder[];
@@ -37,7 +37,7 @@ export function buildFamilies(orders: ExternalOrder[]): OrderFamily[] {
   }
   return [...map.entries()].map(([rootCode, list]) => {
     const mother = list.find((x) => !x.parentCode) ?? list[0];
-    const children = list.filter((x) => x.parentCode).sort((a, b) => a.code.localeCompare(b.code));
+    const children = list.filter((x) => x.parentCode).sort((a, b) => compareFulfillmentCodes(a.code, b.code));
     return { rootCode, mother, children, all: [mother, ...children] };
   }).sort((a, b) => b.mother.entryTime.localeCompare(a.mother.entryTime));
 }
@@ -75,14 +75,24 @@ export interface FulfillmentUnit {
 /** 推导某销售单（家族）的履约单列表 */
 export function fulfillmentUnitsOf(family: OrderFamily): FulfillmentUnit[] {
   if (family.children.length > 0) {
-    return family.children.map((c, i) => ({
+    const list: Omit<FulfillmentUnit, 'seq'>[] = family.children.map((c) => ({
       underlying: c,
-      seq: i + 1,
       code: c.code,
       virtual: false,
       createdAt: c.history?.[0]?.time ?? c.entryTime,
       amount: c.totalAmount,
     }));
+    /* 方案 A 部分发货/部分退回后：母单仍保留履约身份（原履约单号 LY11 承接未发剩余），作为虚拟履约单与子单一并展示 */
+    if (!isAggregateMother(family.mother, family.all) && (family.mother.partnerId || family.mother.path || family.mother.fulfillment)) {
+      list.push({
+        underlying: family.mother,
+        code: fulfillmentNoOf(family.mother.code, family.mother.parentCode),
+        virtual: true,
+        createdAt: family.mother.entryTime,
+        amount: family.mother.totalAmount,
+      });
+    }
+    return list.sort((a, b) => compareFulfillmentCodes(a.code, b.code)).map((u, i) => ({ ...u, seq: i + 1 }));
   }
   if (family.mother.dispatchState === 'unprocessed') return [];
   return [{

@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState, type CSSProperties, type ReactNode } from 'react';
+import { useEffect, useMemo, useState, type CSSProperties } from 'react';
 import ContentHeader from '../../components/layout/ContentHeader';
 import Card from '../../components/common/Card';
 import Table from '../../components/common/Table';
@@ -17,7 +17,7 @@ import { EXTERNAL_PLATFORM_LABELS, EXTERNAL_CHANNEL_LABELS, SOURCE_TAG_LABELS, p
 import { regionTextOf } from '../../data/regions';
 import { buildFamilies, familyStatesOf, orderProgressOf, FAMILY_STATE_COLORS, isAggregateMother } from '../../utils/salesOrderFamily';
 import {
-  buildFulfillGroups, flattenFulfillGroups, groupStatusOf, groupMatchesKeyword,
+  buildFulfillGroups, flattenFulfillGroups, groupMatchesKeyword,
   ROW_STATUS_META, type FulfillRow,
 } from '../../utils/fulfillmentRows';
 import type { ExternalOrder } from '../../types';
@@ -39,7 +39,7 @@ const statePill = (text: string) => {
   return pill(c.bg, c.color, text);
 };
 
-/** 行状态药丸（履约单 × 发货单维度） */
+/** 行状态药丸（一履约单一行，多包裹综合状态） */
 const rowPill = (r: FulfillRow) => {
   const m = ROW_STATUS_META[r.status];
   return pill(m.bg, m.color, m.label);
@@ -52,7 +52,7 @@ const TAB_OF_STATUS: Record<string, string> = {
   cancelled: '已取消/退货', returned: '已取消/退货',
 };
 
-/** 履约单元：子订单 + 未被拆分的母销售单（有子单的母单由其子单代表），按「履约单号 + 发货单号」拆行 */
+/** 履约单履约：一履约单一行（履约单 : 发货记录 = 1 : 0..1；履约单 : 包裹 = 1 : N），按履约单状态筛选 */
 export default function SalesFulfillment() {
   const orders = useOrderFlowStore((s) => s.orders);
   const purchaseDocs = usePurchaseStore((s) => s.docs);
@@ -68,13 +68,11 @@ export default function SalesFulfillment() {
   const families = useMemo(() => buildFamilies(orders), [orders]);
   /** 关键字：支持输入履约单号精准查询该履约单下全部关联记录 */
   const [keyword, setKeyword] = useState('');
-  /** 按履约单分组聚合展示（默认平铺） */
-  const [grouped, setGrouped] = useState(false);
   /** 待接单取回弹窗 */
   const [recallOf, setRecallOf] = useState<ExternalOrder | null>(null);
   /** 操作结果提示（取回 / 确认收货） */
   const [actionMsg, setActionMsg] = useState('');
-  /** 确认收货弹窗（已妥投发货单，人工确认后 → 已确收） */
+  /** 确认收货弹窗（已妥投履约单，人工确认后全部已妥投包裹 → 已确收） */
   const [confirming, setConfirming] = useState<FulfillRow | null>(null);
   /** 物流跟踪弹窗（点击列表包裹物流列） */
   const [logView, setLogView] = useState<LogisticsView | null>(null);
@@ -109,7 +107,7 @@ export default function SalesFulfillment() {
     return groups.filter((g) => groupMatchesKeyword(g, kw));
   }, [groups, keyword]);
 
-  /** 平铺行：分组内未发完的剩余行在前，其后为各发货单行 */
+  /** 平铺行：一履约单一行 */
   const rows = useMemo(() => flattenFulfillGroups(matchedGroups), [matchedGroups]);
 
   const inTab = (r: FulfillRow) => tab === '' || TAB_OF_STATUS[r.status] === tab;
@@ -118,38 +116,16 @@ export default function SalesFulfillment() {
   useEffect(() => { setPage(1); }, [tab, pageSize, keyword]);
   const countOf = (k: string) => (k === '' ? rows.length : rows.filter((r) => TAB_OF_STATUS[r.status] === k).length);
 
-  /** 分组标题行（按履约单分组时，每张履约单首行之前插入） */
-  const groupHeaders = useMemo(() => {
-    if (!grouped) return undefined;
-    const out: Record<number, ReactNode> = {};
-    const seen = new Set<string>();
-    paged.forEach((r, i) => {
-      if (seen.has(r.groupKey)) return;
-      seen.add(r.groupKey);
-      const g = matchedGroups.find((x) => x.key === r.groupKey)!;
-      out[i] = (
-        <div style={{ display: 'flex', alignItems: 'center', gap: 10, padding: '8px 16px', fontSize: 'var(--text-sm)' }}>
-          <span style={{ fontWeight: 'var(--font-semibold)', color: 'var(--color-module-current-base)' }} className="mono">{g.fulfillmentCode}</span>
-          <span style={{ color: 'var(--color-neutral-500)' }}>{g.order.customerName}</span>
-          <span style={{ color: 'var(--color-neutral-400)' }}>已发 {g.shippedQty}/{g.orderedQty} 件 · {g.packages.length} 个发货单</span>
-          <span style={{ marginLeft: 'auto' }}>{statePill(ROW_STATUS_META[groupStatusOf(g)].label)}</span>
-        </div>
-      );
-    });
-    return out;
-  }, [grouped, paged, matchedGroups]);
-
   return (
     <>
       <ContentHeader title="履约单履约" breadcrumbs={['销售', '销售单管理', '履约单履约']} />
       <div className="content-body">
         <div style={{ marginBottom: 'var(--space-4)', fontSize: 'var(--text-sm)', color: 'var(--color-neutral-500)', padding: 'var(--space-3) var(--space-4)', background: 'var(--color-module-current-lightest)', borderRadius: 'var(--radius-md)', lineHeight: 1.7 }}>
-          按<strong>销售履约单号 + 销售发货单号</strong>维度跟踪履约进度（<strong>任何履约单都有独立编号</strong>：整单转履约为 `销售单编号-LY01`，拆单后为 `销售单编号-LYnn`；发货单号为 `履约单号-FHnn`，前缀与履约单号一致）：
+          按<strong>销售履约单号</strong>唯一维度跟踪履约进度（履约单号格式 <span className="mono">母销售单号-LYm[n]</span>，采用 35 进制字符序，不回收不回绕）：
           待接单 → 已接单 → 运输中 / 已妥投 → 已确收，并记录<strong>来单 / 接单 / 发货 / 妥投 / 确收</strong>五个时间节点。
-          <strong>已取消</strong>＝下单人在订单还未开始发货时取消；<strong>已退货</strong>＝下单人在订单已经开始运输时发起退货；
+          <strong>已取消</strong>＝下单人在订单还未开始发货时取消；<strong>已退货</strong>＝下单人在订单已经开始运输时发起退货（仅生成退货单，不改变原履约单号）；
           「取回 / 退回」是履约方把分发到名下的订单退回管理后台重新分发，不属于取消或退货。
-          一张履约单可多次部分发货：每张发货单独立成行（保留履约单号并展示对应发货单号），未发完的剩余部分保留在已接单行（发货单号为空）；
-          支持<strong>按履约单分组</strong>聚合查看，也可直接输入履约单号精准查询该履约单下的全部关联记录。
+          一张履约单最多有 1 条发货记录、可含多个包裹（共享内部 shipmentId，不生成对外发货单号）；部分发货时发出部分取同 m 下下一个未用 n 生成新履约单，原履约单号保留给未发剩余。
         </div>
 
         {actionMsg && (
@@ -171,29 +147,20 @@ export default function SalesFulfillment() {
         <div style={{ display: 'flex', alignItems: 'center', gap: 'var(--space-2)', marginBottom: 'var(--space-3)', flexWrap: 'wrap' }}>
           <input
             className="filter-input"
-            placeholder="输入履约单号 / 发货单号 / 客户，回车精准查询..."
+            placeholder="输入履约单号 / 销售单号 / 客户 / 包裹号 / 快递单号..."
             value={keyword}
             onChange={(e) => setKeyword(e.target.value)}
-            style={{ width: 340 }}
+            style={{ width: 360 }}
           />
-          <Button
-            size="sm"
-            variant={grouped ? 'primary' : 'ghost'}
-            onClick={() => setGrouped((v) => !v)}
-            title="同一履约单下的多条记录聚合展示"
-          >
-            {grouped ? '按履约单分组：开' : '按履约单分组：关'}
-          </Button>
           <span style={{ marginLeft: 'auto', fontSize: 'var(--text-xs)', color: 'var(--color-neutral-400)' }}>
-            共 {matchedGroups.length} 张履约单 · {filtered.length} 条记录（履约单号+发货单号唯一）
+            共 {matchedGroups.length} 张履约单 · 当前筛选 {filtered.length} 张（一履约单一行）
           </span>
         </div>
 
         <Card style={{ padding: 0 }}>
           <Table
             colMinWidths={COL_MIN_WIDTHS}
-            headers={['序号', '销售履约单号', '销售发货单号', '订单来源', '销售路径', '客户', '履约主体', '收件人 / 地区', '品牌/数量', '金额', '订单进度', '履约状态', '包裹物流', '录入时间', '操作']}
-            groupHeaders={groupHeaders}
+            headers={['序号', '销售履约单号', '订单来源', '销售路径', '客户', '履约主体', '收件人 / 地区', '品牌/数量', '金额', '订单进度', '履约状态', '包裹物流', '录入时间', '操作']}
             rows={paged.map((r, idx) => {
               const o = r.order;
               const g = matchedGroups.find((x) => x.key === r.groupKey)!;
@@ -201,16 +168,12 @@ export default function SalesFulfillment() {
               return [
                 <span key="no" className="mono cell-muted">{(page - 1) * pageSize + idx + 1}</span>,
                 <span key="c" className="cell-mono-emph" style={{ whiteSpace: 'nowrap' }}>
-                  {r.groupIndex > 0 && <span style={{ color: 'var(--color-neutral-400)', marginRight: 4 }}>↳</span>}
                   {r.fulfillmentCode}
                   {o.externalOrderNo && (
                     <span className="mono" style={{ display: 'block', fontWeight: 400, fontSize: 'var(--text-xs)', color: 'var(--color-neutral-400)' }}>
                       平台单号 {o.externalOrderNo}
                     </span>
                   )}
-                </span>,
-                <span key="sn" className="mono" style={{ fontSize: 'var(--text-sm)', whiteSpace: 'nowrap', color: r.shipmentNo ? 'var(--color-module-current-base)' : 'var(--color-neutral-400)' }}>
-                  {r.shipmentNo || '—'}
                   {r.rowKind === 'stay' && (r.status === 'pending_accept' || r.status === 'accepted') && (
                     <span style={{ display: 'block', fontWeight: 400, fontSize: 'var(--text-xs)', color: 'var(--color-neutral-400)' }}>
                       {r.status === 'pending_accept' ? '待接单（未发货）' : `待发剩余 ${r.qty} 件`}
@@ -265,10 +228,11 @@ export default function SalesFulfillment() {
                         }))}
                       >
                         {pkg.logisticsCompany} <span className="mono">{pkg.trackingNo}</span>
+                        {r.packages.length > 1 && <span style={{ color: 'var(--color-neutral-500)', marginLeft: 4 }}>等 {r.packages.length} 个包裹</span>}
                       </span>
                     : <span key="pkg" style={{ fontSize: 'var(--text-sm)', color: 'var(--color-neutral-400)', whiteSpace: 'nowrap' }}>—</span>)
                   : <span key="pkg" style={{ fontSize: 'var(--text-sm)', color: 'var(--color-neutral-400)', whiteSpace: 'nowrap' }}>
-                      {g.packages.length > 0 ? `${g.packages.length} 个发货单 · ${g.packages.filter((x) => x.status !== 'shipped').length} 妥投` : '—'}
+                      {g.packages.length > 0 ? `${g.packages.length} 个包裹 · ${g.packages.filter((x) => x.status !== 'shipped').length} 妥投` : '—'}
                     </span>,
                 <span key="t" className="cell-muted" style={{ whiteSpace: 'nowrap' }}>{o.entryTime.slice(0, 10)}</span>,
                 <div key="act" className="row-actions" style={{ whiteSpace: 'nowrap' }}>
@@ -301,24 +265,22 @@ export default function SalesFulfillment() {
         onDone={(m) => { setActionMsg(m); setTimeout(() => setActionMsg(''), 3600); }}
       />
 
-      {/* 确认收货弹窗（已妥投发货单：人工确认后 → 已确收；全部发货单确收后履约单已确收） */}
+      {/* 确认收货弹窗（已妥投履约单：人工确认后全部已妥投包裹 → 已确收） */}
       {confirming && (
         <div className="category-dialog-overlay" onClick={() => setConfirming(null)}>
           <div className="category-dialog" onClick={(e) => e.stopPropagation()} style={{ width: 460 }}>
             <div style={{ fontSize: 'var(--text-lg)', fontWeight: 'var(--font-semibold)', marginBottom: 'var(--space-2)' }}>确认收货</div>
             <div style={{ fontSize: 'var(--text-sm)', color: 'var(--color-neutral-500)', marginBottom: 'var(--space-4)', lineHeight: 1.7 }}>
               确认履约单 <strong className="mono">{confirming.fulfillmentCode}</strong>
-              {confirming.shipmentNo ? <> 的发货单 <strong className="mono">{confirming.shipmentNo}</strong>（{confirming.qty} 件）</> : ''}
+              {confirming.packages.length > 0 ? <> 的 {confirming.packages.length} 个包裹（{confirming.qty} 件）</> : ''}
               （{confirming.order.customerName} · {money(confirming.order.totalAmount)}）已签收？
-              确认后该发货单变为<strong>已确收</strong>，全部发货单确收后履约单进入<strong>已确收</strong>。
+              确认后全部已妥投包裹变为<strong>已确收</strong>，履约单进入<strong>已确收</strong>。
             </div>
             <div style={{ display: 'flex', justifyContent: 'flex-end', gap: 'var(--space-3)' }}>
               <Button variant="ghost" onClick={() => setConfirming(null)}>关闭</Button>
               <Button onClick={() => {
                 const store = useOrderFlowStore.getState();
-                const res = confirming.shipment
-                  ? store.confirmShipment(confirming.order.id, confirming.shipment.id)
-                  : store.confirmReceipt(confirming.order.id);
+                const res = store.confirmReceipt(confirming.order.id);
                 setConfirming(null);
                 setActionMsg(res.msg);
                 setTimeout(() => setActionMsg(''), 3600);
@@ -351,7 +313,16 @@ export default function SalesFulfillment() {
         {(() => {
           const fam = families.find((f) => f.rootCode === view?.root);
           if (!fam) return null;
-          return <SalesOrderDetailTabs family={fam} poDocs={purchaseDocs} initialTab={view?.child ?? 'info'} />;
+          return (
+            <SalesOrderDetailTabs
+              key={`${fam.rootCode}-${view?.child ?? 'ful'}`}
+              family={fam}
+              poDocs={purchaseDocs}
+              salesOrderCode={fam.rootCode}
+              fulfillmentCode={view?.child}
+              defaultTab={view?.child ? 'fulfillment' : 'fulfillment'}
+            />
+          );
         })()}
       </DetailDrawer>
 

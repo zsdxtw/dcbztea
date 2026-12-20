@@ -10,7 +10,7 @@
  * 订单进入不自动匹配报备：所有订单先进销售单处理待人工处理，报备匹配均由管理员手动发起，无中间待确认状态。
  * 履约状态：pending_accept 待接单 → accepted 已接单 → shipping 运输中 / transit 妥投 → confirmed 已确收
  *           （履约状态进入已接单及后续 → 分发状态自动置 processed；cancelled 已取消贯穿分发与履约状态）
- * 结算：按发货单（包裹）粒度 settled 标记 → 履约单 未结算/部分结算/已结算；开票：invoiceStatus 未开票/部分开票/已开票
+ * 结算：按履约单核销（保留内部包裹分摊标记 settled）→ 未结算/部分结算/已结算；开票：invoiceStatus 未开票/部分开票/已开票
  * 拆单家族：子订单 parentCode 指向母销售单编号，列表独立展示，详情按「母销售单/履约单N」Tab 切换
  */
 import { create } from 'zustand';
@@ -34,8 +34,8 @@ import {
 } from '../utils/compareScoring';
 import { hasShipmentOf } from '../utils/fulfillmentRows';
 import {
-  genSalesOrderCode, genFulfillmentCode as genFulfillmentCodeUtil, nextShipmentCode, soRootOf,
-  fulfillmentNoOf,
+  genSalesOrderCode, nextGlobalFulfillmentCode, nextPartialShipmentCode, nextPartialReturnCode,
+  soRootOf, fulfillmentNoOf, compareFulfillmentCodes,
 } from '../utils/orderCodes';
 import type { CompareQuote, CompareScoreBreakdown, FulfillmentTimeline } from '../types';
 
@@ -48,29 +48,112 @@ const nowMin = () => new Date().toISOString().slice(0, 16).replace('T', ' ');
 const genOrderCode = (orders: ExternalOrder[]): string =>
   genSalesOrderCode(orders.filter((o) => !o.parentCode).map((o) => o.code));
 
-/** 生成履约单编号：`XSLY-` + 销售单 10 位数字 + 2 位序号（01 起） */
-const genFulfillmentCode = (soCode: string, orders: ExternalOrder[]): string =>
-  genFulfillmentCodeUtil(soCode, orders.filter((o) => o.parentCode === soCode).map((o) => o.code));
+/** 已归档/退役的履约单编号：保留历史、不回收、不复用（随演示数据重置） */
+const retiredFulfillmentCodes = new Map<string, string[]>();
+const retireFulfillmentCode = (soCode: string, code: string) => {
+  const arr = retiredFulfillmentCodes.get(soCode) ?? [];
+  if (!arr.includes(code)) arr.push(code);
+  retiredFulfillmentCodes.set(soCode, arr);
+};
+const retiredCodesOf = (soCode: string): string[] => retiredFulfillmentCodes.get(soCode) ?? [];
 
-/** 收集某履约单下全部发货单号（自营包裹 + 采购单包裹），用于该履约单 FH 顺序编号 */
-const collectFulfillmentShipmentNos = (fulfillmentCode: string): string[] => {
-  const orders = useOrderFlowStore.getState().orders;
-  const docs = usePurchaseStore.getState().docs;
-  const order = orders.find((o) => fulfillmentNoOf(o.code, o.parentCode) === fulfillmentCode);
-  const selfNos = (order?.selfShipments ?? []).map((s) => s.packageNo);
-  const poNos = docs
-    .filter((d) => d.childOrderCode === fulfillmentCode
-      || (d.childOrderCode === order?.code && !!order))
-    .flatMap((d) => d.packages.map((p) => p.packageNo));
-  return [...selfNos, ...poNos];
+/** 生成履约单编号：全局分配器（同一销售单全局最大 m + 1，n = 1），跳过已占用与已退役编号 */
+const genFulfillmentCode = (soCode: string, orders: ExternalOrder[]): string =>
+  nextGlobalFulfillmentCode(soCode, existingFulfillmentCodesOf(soCode, orders));
+
+/** 某销售单下已占用的全部履约单编号（子履约单 + 在履约中的母单履约号 + 已退役历史号） */
+const existingFulfillmentCodesOf = (soCode: string, orders: ExternalOrder[], excludeId?: string): string[] => {
+  const codes = orders.filter((o) => o.parentCode === soCode && o.id !== excludeId).map((o) => o.code);
+  const mother = orders.find((o) => o.code === soCode && !o.parentCode);
+  if (mother && mother.path) codes.push(fulfillmentNoOf(mother.code));
+  codes.push(...retiredCodesOf(soCode));
+  return codes;
 };
 
-/** 批量生成该履约单下的发货单编号（履约单号 + -FH + 2 位，履约单内递增） */
-const genShipmentNos = (fulfillmentCode: string, count: number): string[] => {
-  const existing = collectFulfillmentShipmentNos(fulfillmentCode);
-  const out: string[] = [];
-  for (let i = 0; i < count; i += 1) out.push(nextShipmentCode(fulfillmentCode, existing));
-  return out;
+/** 内部发货记录 / 包裹 ID（仅内部关联，不再生成对外发货单号） */
+const genInternalId = (prefix: string): string => `${prefix}-${nowTs()}-${Math.floor(Math.random() * 10000)}`;
+
+/** 内部包裹记录（同一次发货的多包裹共享 shipmentId） */
+type SelfPkg = NonNullable<ExternalOrder['selfShipments']>[number];
+
+/** 按商品行构造一次发货的包裹子记录 */
+const makeSelfPackages = (
+  order: ExternalOrder,
+  packages: { lines: { productId: string; productName: string; qty: number }[]; warehouseId?: string; warehouseName: string; logisticsCompany: string; trackingNo: string; partner?: boolean }[],
+): SelfPkg[] => {
+  const shipmentId = genInternalId('SHP');
+  return packages.map((p, i) => ({
+    id: genInternalId('SS'),
+    shipmentId,
+    packageNo: genInternalId(`PKG-${order.code.slice(-4)}-${i + 1}`),
+    warehouseId: p.warehouseId ?? 'partner',
+    warehouseName: p.warehouseName,
+    source: p.partner ? 'partner' as const : undefined,
+    logisticsCompany: p.logisticsCompany,
+    trackingNo: p.trackingNo,
+    items: p.lines.map((l) => ({ productId: l.productId, productName: l.productName, qty: l.qty })),
+    status: 'shipped' as const,
+    shippedAt: nowMin(),
+  }));
+};
+
+/**
+ * 方案 A 部分发货：一次发货只取同 m 下一个未用 n，发出部分生成新履约单（parentCode 仍指向母销售单），
+ * 剩余未发数量保留在原履约单号；一次发货多包裹共享同一内部 shipmentId，挂在新履约单下。
+ * 返回 null 表示本次发货后无剩余（全部发完，由原履约单直接产生唯一发货记录）。
+ */
+const buildPartialShipment = (
+  order: ExternalOrder,
+  allOrders: ExternalOrder[],
+  lines: { productId?: string; productName: string; qty: number }[],
+  pkgs: SelfPkg[],
+  actionLabel: string,
+): { newOrder: ExternalOrder; patch: Partial<ExternalOrder> } | null => {
+  const qtyOf = (it: ExternalOrderItem) =>
+    lines.filter((l) => (l.productId && it.productId && l.productId === it.productId) || l.productName === it.productName)
+      .reduce((s, l) => s + l.qty, 0);
+  const shippedItems: ExternalOrderItem[] = [];
+  const remainItems: ExternalOrderItem[] = [];
+  for (const it of order.items) {
+    const q = qtyOf(it);
+    if (q > 0) shippedItems.push({ ...it, quantity: Math.min(q, it.quantity) });
+    const left = it.quantity - Math.min(q, it.quantity);
+    if (left > 0) remainItems.push({ ...it, quantity: left });
+  }
+  if (shippedItems.length === 0) return null;
+  const remainQty = remainItems.reduce((s, it) => s + it.quantity, 0);
+  if (remainQty <= 0) return null;
+  const root = order.parentCode ?? order.code;
+  const sourceCode = fulfillmentNoOf(order.code, order.parentCode);
+  const existing = existingFulfillmentCodesOf(root, allOrders);
+  const newCode = nextPartialShipmentCode(sourceCode, [...existing, sourceCode]);
+  const newOrder: ExternalOrder = {
+    ...order,
+    id: `eo_${nowTs()}_ship_${Math.floor(Math.random() * 10000)}`,
+    code: newCode,
+    parentCode: root,
+    items: shippedItems,
+    totalAmount: shippedItems.reduce((s, it) => s + it.price * it.quantity, 0),
+    selfShipments: pkgs.length > 0 ? pkgs : undefined,
+    fulfillment: fulfil(order, { stage: 'shipping', shipTime: nowMin(), acceptTime: order.fulfillment?.acceptTime ?? nowMin() }),
+    compare: undefined,
+    reportMatches: undefined,
+    settleOnTime: undefined,
+    invoiceStatus: undefined,
+    settled: undefined,
+    settlementStarted: undefined,
+    history: [{
+      time: now(),
+      action: `${actionLabel}（部分发货）`,
+      detail: `由履约单 ${sourceCode} 部分发出 ${shippedItems.map((i) => `${i.productName}×${i.quantity}`).join('、')} → 按方案 A 分配新履约单 ${newCode}（同 m 下一个 n），未发剩余保留原履约单 ${sourceCode}`,
+    }],
+  };
+  const patch: Partial<ExternalOrder> = {
+    items: remainItems,
+    totalAmount: remainItems.reduce((s, it) => s + it.price * it.quantity, 0),
+    selfShipments: pkgs.length > 0 ? [] : order.selfShipments,
+  };
+  return { newOrder, patch };
 };
 
 /** 履约时间线补丁：保留已有节点时间，只更新本次流转的状态与时间 */
@@ -222,13 +305,13 @@ interface OrderFlowState {
   /**
    * 销售出库完成回写（管理后台「仓储 → 销售出库」拣货出库后调用）：
    * 写入自营包裹（物流单号）→ 履约运输中（写发货时间），已发货数量随之增加。
-   * packageNo 传入时复用仓储已生成的**销售发货单号**，避免同一履约单二次取号造成跳号。
+   * packageNo 传入时复用仓储已生成的**内部包裹标识**，避免同一履约单二次取号造成跳号。
    */
   selfOutboundCompleted: (id: string, outbound: {
     code: string; warehouseId: string; warehouseName: string;
     logisticsCompany: string; trackingNo: string;
     items: { productId: string; productName: string; qty: number }[];
-    /** 仓储侧已生成的销售发货单号（`履约单号-FHnn`），缺省时按履约单内序号新取 */
+    /** 仓储侧已生成的内部包裹标识（`PKG-...`），缺省时按履约单内序号新取 */
     packageNo?: string;
   }) => { ok: boolean; msg: string };
   /**
@@ -237,27 +320,27 @@ interface OrderFlowState {
    */
   shipmentRegistered: (id: string) => { ok: boolean; msg: string };
   /**
-   * 合作商登记发货（无采购单关联时的兜底）：按本次发货数量生成销售发货单（履约单号-FHnn），
-   * 支持多次部分发货；与采购单直发包裹共用同一套发货单号序号。
+   * 合作商登记发货（无采购单关联时的兜底）：按本次发货数量登记内部包裹（PKG-...），
+   * 支持多次部分发货；一次发货多包裹共享内部 shipmentId，不生成对外发货单号。
    */
   partnerShipmentRegistered: (id: string, input: {
     logisticsCompany: string; trackingNo: string;
     items: { productId: string; productName: string; qty: number }[];
   }) => { ok: boolean; msg: string };
   /**
-   * 发货单妥投（按发货单；不传 shipmentId = 该单全部在途发货单一次妥投）。
-   * 全部数量发出且全部发货单妥投 → 履约已妥投；未发完时只推进发货单，主状态保持已接单。
+   * 包裹妥投（不传 shipmentId = 该履约单全部在途包裹一次妥投）。
+   * 全部数量发出且全部包裹妥投 → 履约已妥投；未发完时只推进包裹，主状态保持已接单。
    */
   deliverSelfShipment: (id: string, shipmentId?: string) => { ok: boolean; msg: string };
-  /** 发货单确认收货（按发货单）：全部发货单确收 → 履约已确收 */
+  /** 包裹确认收货：全部包裹确收 → 履约单已确收 */
   confirmShipment: (id: string, shipmentId: string) => { ok: boolean; msg: string };
-  /** 整单确认收货（管理后台手工/联机，自营/分发链通用）：全部发货单妥投 → 履约已确收 */
+  /** 整单确认收货（管理后台手工/联机，自营/分发链通用）：全部包裹妥投 → 履约单已确收 */
   confirmReceipt: (id: string) => { ok: boolean; msg: string };
 
   /* ── 结算 / 开票 / 取消 ── */
   /** 发起对账结算（已确收履约单 → 订单进度＝结算中） */
   startSettlement: (id: string) => { ok: boolean; msg: string };
-  /** 结算（按发货单粒度）：不传 packageNos 结算全部已妥投发货单 → 已收款；传入 → 部分结算 */
+  /** 结算（按履约单核销，保留内部包裹分摊）：不传 packageNos 核销全部已妥投包裹 → 已收款；传入 → 部分核销 */
   settleOrder: (id: string, opts?: { packageNos?: string[]; onTime?: boolean }) => { ok: boolean; msg: string };
   /** 取消订单（已确收前可取消）：订单进度变为已取消（分发/履约状态不再展示已取消） */
   cancelOrder: (id: string, reason?: string) => { ok: boolean; msg: string };
@@ -335,8 +418,10 @@ export const useOrderFlowStore = create<OrderFlowState>((set, get) => {
     const manualPrices = opts?.purchasePrices && Object.keys(opts.purchasePrices).length > 0
       ? opts.purchasePrices : undefined;
     const dachaRateSnapshot = cur ? dachaRateSettingOf(cur, supplierId) : null;
+    /* 比单不设拒接环节：定标即直接派到履约主体作为已接单订单；退回按已接单退回逻辑处理 */
+    const directAccept = source === 'compare';
     patchOrder(id, {
-      processStatus: 'distribute_pending',
+      processStatus: directAccept ? 'processed' : 'distribute_pending',
       path: 'distribute',
       partnerId: supplierId,
       partnerName: supplierName,
@@ -346,8 +431,10 @@ export const useOrderFlowStore = create<OrderFlowState>((set, get) => {
       ...(dachaRateSnapshot !== null ? { dachaRateSnapshot } : {}),
       ...(coopMode ? { coopMode } : {}),
       ...(manualPrices ? { purchasePrices: manualPrices } : {}),
-      fulfillment: fulfil(cur, { stage: 'pending_accept', arriveTime: nowMin() }),
-    }, { action: source === 'report' ? '报备匹配转出' : source === 'assign' ? '指定转派' : '比单转派', detail: `${detail} → ${supplierName} · 等待合作商接单` });
+      fulfillment: directAccept
+        ? fulfil(cur, { stage: 'accepted', acceptTime: nowMin() })
+        : fulfil(cur, { stage: 'pending_accept', arriveTime: nowMin() }),
+    }, { action: source === 'report' ? '报备匹配转出' : source === 'assign' ? '指定转派' : '比单定标派单', detail: `${detail} → ${supplierName} · ${directAccept ? '直接派为已接单（无拒接环节）' : '等待合作商接单'}` });
     // 三单联动：转派定案自动生成直送采购单（取价方式随单固化）
     const after = get().orders.find((o) => o.id === id);
     if (after) {
@@ -388,14 +475,14 @@ export const useOrderFlowStore = create<OrderFlowState>((set, get) => {
     }
   };
 
-  /** 内部：由母销售单构造子订单（比单按商品分拆定案共用；seq 为子序号） */
+  /** 内部：由母销售单构造子订单（比单按商品分拆定案共用；code 由全局分配器传入） */
   const makeSplitChild = (
-    mother: ExternalOrder, rootCode: string, seq: number, items: ExternalOrderItem[],
+    mother: ExternalOrder, rootCode: string, code: string, items: ExternalOrderItem[],
     extra: Partial<ExternalOrder>, lastAction: string, lastDetail: string,
   ): ExternalOrder => ({
     ...mother,
-    id: `eo_${nowTs()}_${seq}_${Math.floor(Math.random() * 1000)}`,
-    code: `${rootCode}-LY${String(seq).padStart(2, '0')}`,
+    id: `eo_${nowTs()}_${Math.floor(Math.random() * 100000)}`,
+    code,
     parentCode: rootCode,
     items,
     totalAmount: items.reduce((s, it) => s + it.price * it.quantity, 0),
@@ -459,11 +546,12 @@ export const useOrderFlowStore = create<OrderFlowState>((set, get) => {
       if (get().orders.some((o) => o.parentCode === order.code)) {
         return { ok: false, msg: '该销售单已生成履约单，请勿重复送去分发' };
       }
+      const fulCode = fulfillmentNoOf(order.code, order.parentCode);
       patchOrder(id, { dispatchState: 'dispatched', processStatus: 'pending' }, {
         action: '送去分发',
-        detail: `未拆单，整单作为一张履约单（${order.code}）进入履约单分发（待分发）`,
+        detail: `未拆单，整单作为一张履约单（${fulCode}）进入履约单分发（待分发）`,
       });
-      return { ok: true, msg: `销售单 ${order.code} 已整单送去分发（该销售单即一张履约单）` };
+      return { ok: true, msg: `销售单 ${order.code} 已整单送去分发（履约单 ${fulCode}）` };
     },
 
     splitSalesOrderToFulfillments: (id, groups) => {
@@ -579,11 +667,16 @@ export const useOrderFlowStore = create<OrderFlowState>((set, get) => {
         .filter((it) => it.quantity > 0);
       const finalGroups = [...normalized, ...(remainder.length > 0 ? [remainder] : [])];
       const rootCode = order.parentCode ?? order.code;
+      const isMother = !order.parentCode;
       const childStatus = isAcceptedSelf ? 'processed' as const : 'pending' as const;
       const childPath = isAcceptedSelf ? 'self' as const : order.path;
       const created: ExternalOrder[] = [];
+      const baseCodes = existingFulfillmentCodesOf(rootCode, get().orders, id);
+      if (!isMother) baseCodes.push(order.code);
+      if (!isMother) retireFulfillmentCode(rootCode, order.code);
+      if (isMother && order.path) retireFulfillmentCode(rootCode, fulfillmentNoOf(order.code));
       for (const items of finalGroups) {
-        const code = genFulfillmentCode(rootCode, [...get().orders, ...created]);
+        const code = nextGlobalFulfillmentCode(rootCode, [...baseCodes, ...created.map((c) => c.code)]);
         created.push({
           ...order,
           id: `eo_${nowTs()}_s${created.length + 1}_${Math.floor(Math.random() * 1000)}`,
@@ -615,9 +708,18 @@ export const useOrderFlowStore = create<OrderFlowState>((set, get) => {
           ...created,
           ...s.orders
             .filter((o) => !(order.parentCode && o.id === id))
-            .map((o) => (o.id === id
-              ? { ...o, history: [...o.history, { time: now(), action: '拆单', detail: `生成 ${created.length} 张子履约单 ${created.map((c) => c.code).join('、')}` }] }
-              : o)),
+            .map((o) => {
+              if (o.id !== id) return o;
+              if (isMother && order.path) {
+                return {
+                  ...o,
+                  path: undefined, partnerId: undefined, partnerName: undefined, partnerStatus: undefined,
+                  fulfillment: undefined, selfPo: undefined, selfShipments: undefined, compare: undefined,
+                  history: [...o.history, { time: now(), action: '拆单', detail: `生成 ${created.length} 张子履约单 ${created.map((c) => c.code).join('、')}（原履约单号 ${fulfillmentNoOf(order.code)} 不回收）` }],
+                };
+              }
+              return { ...o, history: [...o.history, { time: now(), action: '拆单', detail: `生成 ${created.length} 张子履约单 ${created.map((c) => c.code).join('、')}` }] };
+            }),
         ],
       }));
       return { ok: true, msg: `已拆为 ${created.length} 张子履约单（${created.map((c) => c.code).join('、')}）`, created };
@@ -775,12 +877,19 @@ export const useOrderFlowStore = create<OrderFlowState>((set, get) => {
         .filter((it) => it.quantity > 0);
       if (remainItems.length === 0) return { ok: false, msg: '不能拆出全部商品（需保留剩余部分生成履约单）' };
       const rootCode = order.parentCode ?? order.code;
+      const isMother = !order.parentCode;
       const childStatus = isAcceptedSelf ? 'processed' as const : 'pending' as const;
       const childPath = isAcceptedSelf ? 'self' as const : order.path;
+      const createdFos: ExternalOrder[] = [];
+      /* 被拆履约单原号不回收：子履约单被拆时退役原号；母单已形成履约身份时母单号 LY11 一并退役 */
+      const baseCodes = existingFulfillmentCodesOf(rootCode, get().orders, id);
+      if (!isMother) baseCodes.push(order.code);
+      if (!isMother) retireFulfillmentCode(rootCode, order.code);
+      if (isMother && order.path) retireFulfillmentCode(rootCode, fulfillmentNoOf(order.code));
       const mkFo = (items: ExternalOrderItem[], note: string): ExternalOrder => {
-        const seq = get().orders.filter((o) => o.parentCode === rootCode).length + 1;
-        const code = genFulfillmentCode(rootCode, get().orders);
-        return {
+        const seq = get().orders.filter((o) => o.parentCode === rootCode).length + createdFos.length + 1;
+        const code = nextGlobalFulfillmentCode(rootCode, [...baseCodes, ...createdFos.map((f) => f.code)]);
+        const fo: ExternalOrder = {
           ...order,
           id: `eo_${nowTs()}_${seq}_${Math.floor(Math.random() * 1000)}`,
           code,
@@ -796,6 +905,8 @@ export const useOrderFlowStore = create<OrderFlowState>((set, get) => {
           invoiceStatus: undefined,
           history: [{ time: now(), action: '拆单生成履约单', detail: `从 ${order.code} 拆出${note} · ${items.map((i) => `${i.productName}×${i.quantity}`).join('、')}${isAcceptedSelf ? ' · 继承自营已接单' : ''}` }],
         };
+        createdFos.push(fo);
+        return fo;
       };
       // 拆出部分与剩余部分各生成一张子履约单（母销售单一直存在、状态不变）
       const splitFo = mkFo(valid.map((p) => ({ ...order.items.find((x) => x.productName === p.productName)!, quantity: p.quantity })), '');
@@ -804,9 +915,23 @@ export const useOrderFlowStore = create<OrderFlowState>((set, get) => {
         orders: [
           splitFo,
           remainFo,
-          ...s.orders.map((o) => (o.id === id
-            ? { ...o, dispatchState: 'dispatched' as const, history: [...o.history, { time: now(), action: '拆单', detail: `拆出子履约单 ${splitFo.code}，剩余部分生成子履约单 ${remainFo.code}，均挂本母销售单下` }] }
-            : o)),
+          ...s.orders
+            /* 被拆的本身是子履约单：原单退役移除（原号不回收），由新子履约单承接 */
+            .filter((o) => !(order.parentCode && o.id === id))
+            .map((o) => {
+              if (o.id !== id) return o;
+              if (isMother && order.path) {
+                /* 已接单母单被拆：母单退居聚合壳，保留历史号不再作为履约单元展示 */
+                return {
+                  ...o,
+                  dispatchState: 'dispatched' as const,
+                  path: undefined, partnerId: undefined, partnerName: undefined, partnerStatus: undefined,
+                  fulfillment: undefined, selfPo: undefined, selfShipments: undefined, compare: undefined,
+                  history: [...o.history, { time: now(), action: '拆单', detail: `拆出子履约单 ${splitFo.code}，剩余部分生成子履约单 ${remainFo.code}，均挂本母销售单下（原履约单号 ${fulfillmentNoOf(order.code)} 不回收）` }],
+                };
+              }
+              return { ...o, dispatchState: 'dispatched' as const, history: [...o.history, { time: now(), action: '拆单', detail: `拆出子履约单 ${splitFo.code}，剩余部分生成子履约单 ${remainFo.code}，均挂本母销售单下（原履约单号 ${order.code} 不回收）` }] };
+            }),
         ],
       }));
       return { ok: true, msg: `已拆出子履约单 ${splitFo.code}，剩余部分生成 ${remainFo.code}` };
@@ -831,17 +956,23 @@ export const useOrderFlowStore = create<OrderFlowState>((set, get) => {
       const modeLabel = mode === 'brand' ? '品牌' : '商品';
       if (groups.length < 2) return { ok: false, msg: `按${modeLabel}仅一个分组（${groups[0].key}），无需拆单` };
       // 每个分组各生成一张子履约单（同品牌聚在一单 / 每商品一单），母销售单一直存在
+      const rootCode = order.parentCode ?? order.code;
+      const isMother = !order.parentCode;
       const childStatus = isAcceptedSelf ? 'processed' as const : 'pending' as const;
       const childPath = isAcceptedSelf ? 'self' as const : order.path;
       const fos: ExternalOrder[] = [];
+      const baseCodes = existingFulfillmentCodesOf(rootCode, get().orders, id);
+      if (!isMother) baseCodes.push(order.code);
+      if (!isMother) retireFulfillmentCode(rootCode, order.code);
+      if (isMother && order.path) retireFulfillmentCode(rootCode, fulfillmentNoOf(order.code));
       for (const g of groups) {
-        const seq = get().orders.filter((o) => o.parentCode === (order.parentCode ?? order.code)).length + fos.length + 1;
-        const code = genFulfillmentCode(order.parentCode ?? order.code, [...get().orders, ...fos]);
+        const seq = get().orders.filter((o) => o.parentCode === rootCode).length + fos.length + 1;
+        const code = nextGlobalFulfillmentCode(rootCode, [...baseCodes, ...fos.map((f) => f.code)]);
         fos.push({
           ...order,
           id: `eo_${nowTs()}_${seq}_${Math.floor(Math.random() * 1000)}`,
           code,
-          parentCode: order.parentCode ?? order.code,
+          parentCode: rootCode,
           items: g.items.map((p) => ({ ...order.items.find((x) => x.productName === p.productName)!, quantity: p.quantity })),
           totalAmount: g.items.reduce((s, p) => s + (order.items.find((x) => x.productName === p.productName)!.price * p.quantity), 0),
           processStatus: childStatus,
@@ -857,9 +988,21 @@ export const useOrderFlowStore = create<OrderFlowState>((set, get) => {
       set((s) => ({
         orders: [
           ...fos,
-          ...s.orders.map((o) => (o.id === id
-            ? { ...o, dispatchState: 'dispatched' as const, history: [...o.history, { time: now(), action: `快速拆单（按${modeLabel}）`, detail: `${groups.length} 个分组各生成子履约单 ${fos.map((f) => f.code).join('、')}，均挂本母销售单下` }] }
-            : o)),
+          ...s.orders
+            .filter((o) => !(order.parentCode && o.id === id))
+            .map((o) => {
+              if (o.id !== id) return o;
+              if (isMother && order.path) {
+                return {
+                  ...o,
+                  dispatchState: 'dispatched' as const,
+                  path: undefined, partnerId: undefined, partnerName: undefined, partnerStatus: undefined,
+                  fulfillment: undefined, selfPo: undefined, selfShipments: undefined, compare: undefined,
+                  history: [...o.history, { time: now(), action: `快速拆单（按${modeLabel}）`, detail: `${groups.length} 个分组各生成子履约单 ${fos.map((f) => f.code).join('、')}，均挂本母销售单下（原履约单号 ${fulfillmentNoOf(order.code)} 不回收）` }],
+                };
+              }
+              return { ...o, dispatchState: 'dispatched' as const, history: [...o.history, { time: now(), action: `快速拆单（按${modeLabel}）`, detail: `${groups.length} 个分组各生成子履约单 ${fos.map((f) => f.code).join('、')}，均挂本母销售单下` }] };
+            }),
         ],
       }));
       return { ok: true, msg: `已按${modeLabel}拆为 ${fos.length} 张子履约单（${fos.map((f) => f.code).join('、')}）` };
@@ -949,16 +1092,55 @@ export const useOrderFlowStore = create<OrderFlowState>((set, get) => {
         compare: undefined, reportMatches: undefined, settleOnTime: undefined, invoiceStatus: undefined,
       });
 
-      /* 1) 整体转移：没有任何发货单且退回全部未发 → 原履约单编号不变，回到分发-待处理 */
+      const baseCodes = existingFulfillmentCodesOf(rootCode, get().orders);
+
+      /* 1) 整体转移：没有任何发货记录且退回全部未发 */
       if (shippedTotal === 0 && takeTotal >= remainTotal) {
+        if (opts?.source === 'partner') {
+          /* 全部退回：原号保留已退回历史、不回收不复用；退回单按全局新 m（n=1）重新进入待分发 */
+          const newCode = nextGlobalFulfillmentCode(rootCode, baseCodes);
+          const oldFulCode = fulfillmentNoOf(order.code, order.parentCode);
+          po.removeByChild(order.code);
+          retireFulfillmentCode(rootCode, oldFulCode);
+          if (order.parentCode) {
+            patchOrder(id, { ...cleared(), code: newCode, processStatus: 'pending', sourceTag: src.tag },
+              { action: src.label, detail: `从${from}整体退回（原履约单号 ${oldFulCode} 保留已退回历史不复用）→ 按编号不回收分配新履约单号 ${newCode}，回到分发-待处理` });
+            return { ok: true, msg: `已整体退回，原履约单 ${oldFulCode} 归档不复用；新履约单 ${newCode} 进入分发-待处理` };
+          }
+          /* 未拆分母单：母单归档为已退回历史，新建子履约单承接待分发 */
+          const child: ExternalOrder = {
+            ...order,
+            ...cleared(),
+            id: `eo_${nowTs()}_back_${Math.floor(Math.random() * 1000)}`,
+            code: newCode,
+            parentCode: rootCode,
+            processStatus: 'pending',
+            sourceTag: src.tag,
+            dispatchState: 'dispatched',
+            history: [
+              { time: now(), action: src.label, detail: `从${from}整体退回：原履约单号 ${oldFulCode} 保留已退回历史不复用，按编号不回收分配新履约单号 ${newCode}，进入分发-待处理` },
+            ],
+          };
+          set((s) => ({
+            orders: [
+              child,
+              ...s.orders.map((o) => (o.id === id
+                ? { ...o, ...cleared(), history: [...o.history, { time: now(), action: src.label, detail: `从${from}整体退回，原履约单号 ${oldFulCode} 归档不复用；新履约单 ${newCode} 由后台待分发` }] }
+                : o)),
+            ],
+          }));
+          return { ok: true, msg: `已整体退回，原履约单 ${oldFulCode} 归档不复用；新履约单 ${newCode} 进入分发-待处理` };
+        }
         patchOrder(id, { ...cleared(), processStatus: 'pending', sourceTag: src.tag },
           { action: src.label, detail: `从${from}整体${verb} → 回到履约单分发（履约单编号 ${order.code} 不变）；未发货采购单已同步作废` });
         po.removeByChild(order.code);
         return { ok: true, msg: `已整体${verb}，履约单 ${order.code} 进入分发-待处理（来源：${src.label}）` };
       }
 
-      /* 2) 部分转出：转走部分生成新履约单，留下部分沿用原编号 */
-      const newCode = genFulfillmentCode(rootCode, get().orders);
+      /* 2) 部分转出：转走部分生成新履约单，留下部分沿用原编号（含原 m/n） */
+      const newCode = opts?.source === 'partner'
+        ? nextPartialReturnCode(fulfillmentNoOf(order.code, order.parentCode), baseCodes)
+        : nextGlobalFulfillmentCode(rootCode, baseCodes);
       const takeItems: ExternalOrderItem[] = take.map((p) => ({
         ...order.items.find((x) => x.productName === p.productName)!,
         quantity: p.quantity,
@@ -1016,30 +1198,37 @@ export const useOrderFlowStore = create<OrderFlowState>((set, get) => {
       if (order.processStatus === 'cancelled') return { ok: false, msg: '订单已取消，不可回写发货' };
       const lines = outbound.items.filter((x) => x.qty > 0);
       if (lines.length === 0) return { ok: false, msg: '出库单无商品明细' };
-      /* 优先复用仓储侧已生成的销售发货单号，保证同一履约单内只有一条发货记录、序号连续 */
-      const packageNo = outbound.packageNo ?? genShipmentNos(fulfillmentNoOf(order.code, order.parentCode), 1)[0];
-      const pkg = {
-        id: `ss_${nowTs()}_out`,
-        packageNo,
-        warehouseId: outbound.warehouseId,
-        warehouseName: outbound.warehouseName,
-        logisticsCompany: outbound.logisticsCompany,
-        trackingNo: outbound.trackingNo,
-        items: lines.map((x) => ({ productId: x.productId, productName: x.productName, qty: x.qty })),
-        status: 'shipped' as const,
-        shippedAt: nowMin(),
-      };
-      const nextShipments = [...(order.selfShipments ?? []), pkg];
-      /* 主状态：全部数量发出才进入运输中；未发完保持已接单，由进度副标签显示「部分发货」 */
+      const pkgs = makeSelfPackages(order, [{
+        lines, warehouseId: outbound.warehouseId, warehouseName: outbound.warehouseName,
+        logisticsCompany: outbound.logisticsCompany, trackingNo: outbound.trackingNo,
+      }]);
+      const pkg = pkgs[0];
+      const partial = buildPartialShipment(order, get().orders, lines, pkgs, '仓库出库发货');
+      if (partial) {
+        const newFulCode = partial.newOrder.code;
+        set((s) => ({
+          orders: [
+            partial.newOrder,
+            ...s.orders.map((o) => (o.id === id
+              ? {
+                ...o, ...partial.patch,
+                history: [...o.history, { time: now(), action: '仓库出库发货（部分发货）', detail: `${outbound.code} · ${newFulCode} · 发出 ${lines.map((x) => `${x.productName}×${x.qty}`).join('、')} → 按方案 A 生成新履约单 ${newFulCode}（发出部分），原履约单 ${o.code} 保留未发剩余` }],
+              }
+              : o)),
+          ],
+        }));
+        return { ok: true, msg: `已部分发货：发出部分生成履约单 ${newFulCode}，剩余保留原履约单；内部包裹 ${pkg.packageNo}` };
+      }
+      const nextShipments = [...(order.selfShipments ?? []), ...pkgs];
       const progress = shipProgressOf({ items: order.items, selfShipments: nextShipments }, usePurchaseStore.getState().listByChildOrder(id));
       patchOrder(id, {
         selfShipments: nextShipments,
         fulfillment: fulfil(order, shipStagePatch(order, progress.fullyShipped)),
       }, {
-        action: progress.fullyShipped ? '仓库出库发货（已全部发出）' : '仓库出库发货（部分发货）',
-        detail: `${outbound.code} · ${outbound.warehouseName} ${outbound.logisticsCompany} ${outbound.trackingNo} · ${lines.map((x) => `${x.productName}×${x.qty}`).join('、')} → 已发 ${progress.shipped}/${progress.ordered} 件${progress.fullyShipped ? '，履约进入运输中' : '，履约保持已接单'}`,
+        action: progress.fullyShipped ? '仓库出库发货（已全部发出）' : '仓库出库发货',
+        detail: `${outbound.code} · ${outbound.warehouseName} ${outbound.logisticsCompany} ${outbound.trackingNo} · ${lines.map((x) => `${x.productName}×${x.qty}`).join('、')} → 全部发出，履约进入运输中（内部包裹 ${pkg.packageNo}）`,
       });
-      return { ok: true, msg: progress.fullyShipped ? `已生成自营包裹 ${packageNo}，订单已全部发出` : `已生成自营包裹 ${packageNo}（已发 ${progress.shipped}/${progress.ordered} 件，尚未发完）` };
+      return { ok: true, msg: `已全部发出，履约单 ${fulfillmentNoOf(order.code, order.parentCode)} 生成唯一发货记录（内部包裹 ${pkg.packageNo}）` };
     },
 
 
@@ -1051,12 +1240,50 @@ export const useOrderFlowStore = create<OrderFlowState>((set, get) => {
         get().advancePartner(id, 'shipping');
         return { ok: true, msg: '已登记发货' };
       }
-      const progress = shipProgressOf(order, usePurchaseStore.getState().listByChildOrder(id));
+      const po = usePurchaseStore.getState();
+      const pos = po.listByChildOrder(id);
+      const progress = shipProgressOf(order, pos);
+      if (!progress.fullyShipped) {
+        /* 方案 A：本次采购直发只发出部分 → 找到本次发货的采购包裹并按新履约单承接发出部分 */
+        let hitDocId = '';
+        let hitShipId = '';
+        let hitLines: { productId: string; productName: string; qty: number }[] = [];
+        for (const d of pos) {
+          if (d.childOrderCode !== order.code && d.childOrderId !== order.id) continue;
+          const list = (d.shipments ?? []).filter((s) => s.status !== 'void' && s.status !== 'pending_consign');
+          const last = list[list.length - 1];
+          if (last) {
+            hitDocId = d.id;
+            hitShipId = last.id;
+            hitLines = last.items.map((x) => ({ productId: x.productId, productName: x.productName, qty: x.qty }));
+          }
+        }
+        if (hitShipId) {
+          const partial = buildPartialShipment(order, get().orders, hitLines, [], '合作商采购直发');
+          if (partial) {
+            const oldCode = fulfillmentNoOf(order.code, order.parentCode);
+            po.splitShipmentForNewChild(hitDocId, hitShipId, {
+              childOrderId: partial.newOrder.id,
+              childOrderCode: partial.newOrder.code,
+              motherCode: order.parentCode ?? order.code,
+            });
+            set((s) => ({
+              orders: [
+                partial.newOrder,
+                ...s.orders.map((o) => (o.id === id
+                  ? { ...o, ...partial.patch, history: [...o.history, { time: now(), action: '合作商发货（部分发货）', detail: `发出 ${hitLines.map((x) => `${x.productName}×${x.qty}`).join('、')} → 按方案 A 生成新履约单 ${partial.newOrder.code}，原履约单 ${oldCode} 保留未发剩余` }] }
+                  : o)),
+              ],
+            }));
+            return { ok: true, msg: `已部分发货：发出部分生成履约单 ${partial.newOrder.code}，剩余保留原履约单 ${oldCode}` };
+          }
+        }
+      }
       patchOrder(id, {
         fulfillment: fulfil(order, shipStagePatch(order, progress.fullyShipped)),
       }, {
         action: progress.fullyShipped ? '全部发货' : '部分发货',
-        detail: `已发 ${progress.shipped}/${progress.ordered} 件 · 共 ${progress.packages.length} 个发货单${progress.fullyShipped ? ' → 履约运输中' : ' → 履约保持已接单，待发完剩余数量'}`,
+        detail: `已发 ${progress.shipped}/${progress.ordered} 件 · 共 ${progress.packages.length} 个包裹${progress.fullyShipped ? ' → 履约运输中' : ' → 履约保持已接单，待发完剩余数量'}`,
       });
       return { ok: true, msg: progress.fullyShipped ? '已全部发出，履约进入运输中' : `已部分发货（${progress.shipped}/${progress.ordered} 件）` };
     },
@@ -1067,39 +1294,40 @@ export const useOrderFlowStore = create<OrderFlowState>((set, get) => {
       if (order.processStatus === 'cancelled') return { ok: false, msg: '订单已取消，不可发货' };
       const lines = input.items.filter((x) => x.qty > 0);
       if (lines.length === 0) return { ok: false, msg: '请填写本次发货数量' };
-      /* 已发数量校验：同一商品累计不得超出订单数量 */
-      const pos = usePurchaseStore.getState().listByChildOrder(id);
-      const shippedOf = (productName: string) => packagesOf(order, pos)
-        .reduce((s, p) => s + p.items.filter((x) => x.productName === productName).reduce((a, x) => a + x.qty, 0), 0);
+      /* 原履约单 items 即尚未发出的剩余数量（方案 A 下每次部分发货都会拆出已发部分） */
       for (const l of lines) {
         const it = order.items.find((x) => x.productName === l.productName);
         if (!it) return { ok: false, msg: `商品 ${l.productName} 不在订单内` };
-        if (shippedOf(l.productName) + l.qty > it.quantity) {
-          return { ok: false, msg: `${l.productName} 本次发货数量超出剩余可发（${it.quantity - shippedOf(l.productName)}）` };
+        if (l.qty > it.quantity) {
+          return { ok: false, msg: `${l.productName} 本次发货数量超出剩余可发（${it.quantity}）` };
         }
       }
-      const packageNo = genShipmentNos(fulfillmentNoOf(order.code, order.parentCode), 1)[0];
-      const nextShipments = [...(order.selfShipments ?? []), {
-        id: `ss_${nowTs()}_pt`,
-        packageNo,
-        source: 'partner' as const,
-        warehouseId: 'partner',
-        warehouseName: order.partnerName ?? '合作商自行配送',
-        logisticsCompany: input.logisticsCompany,
-        trackingNo: input.trackingNo,
-        items: lines.map((x) => ({ productId: x.productId, productName: x.productName, qty: x.qty })),
-        status: 'shipped' as const,
-        shippedAt: nowMin(),
-      }];
-      const progress = shipProgressOf({ items: order.items, selfShipments: nextShipments }, pos);
+      const pkgs = makeSelfPackages(order, [{
+        lines, warehouseId: 'partner', warehouseName: order.partnerName ?? '合作商自行配送',
+        logisticsCompany: input.logisticsCompany, trackingNo: input.trackingNo, partner: true,
+      }]);
+      const partial = buildPartialShipment(order, get().orders, lines, pkgs, '合作商发货');
+      if (partial) {
+        const oldCode = fulfillmentNoOf(order.code, order.parentCode);
+        set((s) => ({
+          orders: [
+            partial.newOrder,
+            ...s.orders.map((o) => (o.id === id
+              ? { ...o, ...partial.patch, history: [...o.history, { time: now(), action: '合作商发货（部分发货）', detail: `发出 ${lines.map((x) => `${x.productName}×${x.qty}`).join('、')} → 按方案 A 生成新履约单 ${partial.newOrder.code}，原履约单 ${oldCode} 保留未发剩余` }] }
+              : o)),
+          ],
+        }));
+        return { ok: true, msg: `已部分发货：发出部分生成履约单 ${partial.newOrder.code}，剩余保留原履约单 ${oldCode}` };
+      }
+      const nextShipments = [...(order.selfShipments ?? []), ...pkgs];
       patchOrder(id, {
         selfShipments: nextShipments,
-        fulfillment: fulfil(order, shipStagePatch(order, progress.fullyShipped)),
+        fulfillment: fulfil(order, shipStagePatch(order, true)),
       }, {
-        action: progress.fullyShipped ? '合作商发货（已全部发出）' : '合作商发货（部分发货）',
-        detail: `发货单 ${packageNo} · ${input.logisticsCompany} ${input.trackingNo} · ${lines.map((x) => `${x.productName}×${x.qty}`).join('、')} → 已发 ${progress.shipped}/${progress.ordered} 件${progress.fullyShipped ? '，履约进入运输中' : '，履约保持已接单'}`,
+        action: '合作商发货（已全部发出）',
+        detail: `${input.logisticsCompany} ${input.trackingNo} · ${lines.map((x) => `${x.productName}×${x.qty}`).join('、')} → 全部发出，履约进入运输中（内部包裹 ${pkgs[0].packageNo}）`,
       });
-      return { ok: true, msg: progress.fullyShipped ? `已生成发货单 ${packageNo}，订单已全部发出` : `已生成发货单 ${packageNo}（已发 ${progress.shipped}/${progress.ordered} 件，尚未发完）` };
+      return { ok: true, msg: `已全部发出，履约进入运输中（内部包裹 ${pkgs[0].packageNo}）` };
     },
 
     deliverSelfShipment: (id, shipmentId) => {
@@ -1111,16 +1339,16 @@ export const useOrderFlowStore = create<OrderFlowState>((set, get) => {
       if (shipmentId) {
         const target = shipments.find((x) => x.id === shipmentId);
         if (target) {
-          note = `发货单 ${target.packageNo}（${target.trackingNo}）物流妥投`;
+          note = `包裹 ${target.packageNo}（${target.trackingNo}）物流妥投`;
           shipments = shipments.map((x) => (x.id === shipmentId && x.status === 'shipped' ? { ...x, status: 'delivered' as const, deliveredAt: nowMin() } : x));
         } else {
-          /* 供货方直发包裹：按发货单妥投 */
+          /* 供货方直发包裹：按包裹妥投 */
           const r = usePurchaseStore.getState().deliverPackageOfOrder(id, shipmentId);
           if (!r.ok) return r;
-          note = `发货单 ${r.msg} 物流妥投`;
+          note = `包裹 ${r.msg} 物流妥投`;
         }
       } else if (shipments.length > 0) {
-        note = `${shipments.filter((x) => x.status === 'shipped').length} 个发货单物流妥投`;
+        note = `${shipments.filter((x) => x.status === 'shipped').length} 个包裹物流妥投`;
         shipments = shipments.map((x) => (x.status === 'shipped' ? { ...x, status: 'delivered' as const, deliveredAt: nowMin() } : x));
       }
       /* 整单推进时，供货方直发的在途包裹一并妥投 */
@@ -1133,14 +1361,14 @@ export const useOrderFlowStore = create<OrderFlowState>((set, get) => {
           poNote = ` · 供货方直发包裹同步妥投 ${inTransit} 个`;
         }
       }
-      /* 全部数量发出且全部发货单妥投 → 履约已妥投；未发完只推进发货单 */
+      /* 全部数量发出且全部包裹妥投 → 履约已妥投；未发完只推进包裹 */
       const progress = shipProgressOf({ items: order.items, selfShipments: shipments }, usePurchaseStore.getState().listByChildOrder(id));
       const done = progress.fullyShipped && progress.packages.length > 0 && progress.delivered === progress.packages.length;
       patchOrder(id, {
         selfShipments: shipments.length > 0 ? shipments : order.selfShipments,
         fulfillment: done ? fulfil(order, { stage: 'transit', deliverTime: nowMin() }) : order.fulfillment,
-      }, { action: done ? '全部发货单妥投' : '发货单妥投', detail: (note || '物流跟踪') + poNote + (done ? ' → 履约已妥投，待确认收货' : ` → 已妥投 ${progress.delivered}/${progress.packages.length} 个发货单`) });
-      return { ok: true, msg: done ? '全部发货单已妥投，履约状态进入「已妥投」待确认收货' : `已妥投 ${progress.delivered}/${progress.packages.length} 个发货单` };
+      }, { action: done ? '全部包裹妥投' : '包裹妥投', detail: (note || '物流跟踪') + poNote + (done ? ' → 履约已妥投，待确认收货' : ` → 已妥投 ${progress.delivered}/${progress.packages.length} 个包裹`) });
+      return { ok: true, msg: done ? '全部包裹已妥投，履约状态进入「已妥投」待确认收货' : `已妥投 ${progress.delivered}/${progress.packages.length} 个包裹` };
     },
 
     confirmShipment: (id, shipmentId) => {
@@ -1150,25 +1378,25 @@ export const useOrderFlowStore = create<OrderFlowState>((set, get) => {
       const own = (order.selfShipments ?? []).find((x) => x.id === shipmentId);
       let code = '';
       if (own) {
-        if (own.status === 'shipped') return { ok: false, msg: '该发货单尚未妥投，不能确认收货' };
+        if (own.status === 'shipped') return { ok: false, msg: '该包裹尚未妥投，不能确认收货' };
         code = own.packageNo;
         patchOrder(id, {
           selfShipments: (order.selfShipments ?? []).map((x) => (x.id === shipmentId ? { ...x, status: 'confirmed' as const, confirmedAt: nowMin() } : x)),
-        }, { action: '发货单确认收货', detail: `${own.packageNo}（${own.trackingNo}）` });
+        }, { action: '包裹确认收货', detail: `${own.packageNo}（${own.trackingNo}）` });
       } else {
         const r = usePurchaseStore.getState().confirmPackageOfOrder(id, shipmentId);
         if (!r.ok) return r;
         code = r.msg;
-        patchOrder(id, {}, { action: '发货单确认收货', detail: `${r.msg}（供货方直发）` });
+        patchOrder(id, {}, { action: '包裹确认收货', detail: `${r.msg}（供货方直发）` });
       }
-      /* 全部发货单确收 → 履约已确收 */
+      /* 全部包裹确收 → 履约单已确收 */
       const cur = get().orders.find((o) => o.id === id)!;
       const progress = shipProgressOf(cur, usePurchaseStore.getState().listByChildOrder(id));
       if (progress.packages.length > 0 && progress.confirmed === progress.packages.length) {
-        patchOrder(id, { fulfillment: fulfil(cur, { stage: 'confirmed', confirmTime: nowMin() }) }, { action: '客户确认收货', detail: '全部发货单已确收 → 履约已确收（结算请前往履约单结算）' });
-        return { ok: true, msg: '全部发货单已确收，履约状态进入已确收' };
+        patchOrder(id, { fulfillment: fulfil(cur, { stage: 'confirmed', confirmTime: nowMin() }) }, { action: '客户确认收货', detail: '全部包裹已确收 → 履约单已确收（结算请前往履约单结算）' });
+        return { ok: true, msg: '全部包裹已确收，履约状态进入已确收' };
       }
-      return { ok: true, msg: `发货单 ${code} 已确认收货（${progress.confirmed}/${progress.packages.length}）` };
+      return { ok: true, msg: `包裹 ${code} 已确认收货（${progress.confirmed}/${progress.packages.length}）` };
     },
 
     confirmReceipt: (id) => {
@@ -1179,13 +1407,13 @@ export const useOrderFlowStore = create<OrderFlowState>((set, get) => {
       const pkgs = packagesOf(order, pos);
       const stage = order.fulfillment?.stage;
       const allDelivered = pkgs.length > 0 ? pkgs.every((x) => x.status !== 'shipped') : stage === 'transit';
-      if (!allDelivered && stage !== 'transit') return { ok: false, msg: '订单不在妥投状态（全部发货单妥投后可确收）' };
+      if (!allDelivered && stage !== 'transit') return { ok: false, msg: '订单不在妥投状态（全部包裹妥投后可确收）' };
       patchOrder(id, {
         selfShipments: order.selfShipments?.length
           ? order.selfShipments.map((x) => (x.status === 'delivered' ? { ...x, status: 'confirmed' as const, confirmedAt: nowMin() } : x))
           : order.selfShipments,
         fulfillment: fulfil(order, { stage: 'confirmed', confirmTime: nowMin() }),
-      }, { action: '客户确认收货', detail: '管理后台对妥投订单人工/联机确认收货 → 履约已确收（结算请前往财务结算，按发货单可部分结算）' });
+      }, { action: '客户确认收货', detail: '管理后台对妥投履约单人工/联机确认收货 → 履约单已确收（结算请前往履约单结算，按履约单核销、保留多次收款）' });
       pos.forEach((d) => usePurchaseStore.getState().confirmAllByChild(d.childOrderCode));
       return { ok: true, msg: '已确认收货，履约状态进入已确收' };
     },
@@ -1211,7 +1439,7 @@ export const useOrderFlowStore = create<OrderFlowState>((set, get) => {
       const onTime = opts?.onTime ?? true;
       const pos = usePurchaseStore.getState().listByChildOrder(id);
       const targetNos = opts?.packageNos;
-      // 发货单结算标记：仅已妥投/已确收包裹可结算
+      // 包裹分摊结算标记：仅已妥投/已确收包裹可核销
       const selfShipments = order.selfShipments?.length
         ? order.selfShipments.map((x) => (
           (!targetNos || targetNos.includes(x.packageNo)) && (x.status === 'delivered' || x.status === 'confirmed')
@@ -1221,8 +1449,8 @@ export const useOrderFlowStore = create<OrderFlowState>((set, get) => {
       const pkgs = [...(selfShipments ?? []), ...pos.flatMap((d) => d.packages.filter((x) => x.status !== 'void'))];
       /* P6 结算分母 = 已妥投/已确收包裹（未发货包裹不进分母，补发不影响已结算状态） */
       const eligible = pkgs.filter((x) => x.status === 'delivered' || x.status === 'confirmed');
-      /* 无发货单的订单走订单级结算；指定发货单但无可结算对象时报错 */
-      if (eligible.length === 0 && targetNos) return { ok: false, msg: '暂无已妥投/已确收的发货单可结算' };
+      /* 无包裹的履约单走履约单级核销；指定分摊项但无可核销对象时报错 */
+      if (eligible.length === 0 && targetNos) return { ok: false, msg: '暂无已妥投/已确收的包裹可核销' };
       /* P1 拆分：本动作只登记「客户回款」（应收侧），不再联动置采购单已结算——
          采购单（应付侧）由合作商对账单付款核销完成时结算（购销背对背，见 docs/销售单结算流程设计建议.md 5.2） */
       /* 结算标记落库后重读最新包裹状态判定订单级 settled（避免使用结算前快照） */
@@ -1236,11 +1464,11 @@ export const useOrderFlowStore = create<OrderFlowState>((set, get) => {
         ...(orderSettled ? { settled: true as const } : {}),
       }, {
         action: '登记收款',
-        detail: `客户回款${targetNos ? `按发货单核销 ${targetNos.length} 张` : eligible.length > 0 ? '（全部已妥投发货单）' : '（订单级，无发货单）'} · 采购单结算由合作商对账单付款核销驱动`,
+        detail: `客户回款${targetNos ? `按分摊包裹核销 ${targetNos.length} 张` : eligible.length > 0 ? '（履约单全部已妥投包裹）' : '（履约单级，无包裹）'} · 采购单结算由合作商对账单付款核销驱动`,
       });
-      if (eligible.length === 0) return { ok: true, msg: '已登记收款（订单级，无发货单）' };
+      if (eligible.length === 0) return { ok: true, msg: '已登记收款（履约单级，无包裹）' };
       const settledCount = eligible.filter((x) => x.settled).length;
-      return { ok: true, msg: orderSettled ? '已登记收款（全部已妥投发货单）' : `部分收款（${settledCount}/${eligible.length} 张已妥投发货单）` };
+      return { ok: true, msg: orderSettled ? '已登记收款（履约单全部已妥投包裹）' : `部分收款（${settledCount}/${eligible.length} 张已妥投分摊包裹）` };
     },
 
     cancelOrder: (id, reason) => {
@@ -1300,7 +1528,7 @@ export const useOrderFlowStore = create<OrderFlowState>((set, get) => {
       if (!order) return { ok: false, msg: '订单不存在' };
       if (order.processStatus !== 'pending') return { ok: false, msg: '仅待分发的履约单可发起比单' };
       if (hasShipmentOf(order, usePurchaseStore.getState().docs)) {
-        return { ok: false, msg: '该履约单已产生发货单，不可再发起比单' };
+        return { ok: false, msg: '该履约单已产生发货记录，不可再发起比单' };
       }
       const rateSetting = dachaRateSettingOf(order);
       if (rateSetting === null) {
@@ -1525,62 +1753,106 @@ export const useOrderFlowStore = create<OrderFlowState>((set, get) => {
         };
       }
 
-      // 定标前校验中选服务商的淡茶扣点（未配置不允许定标）
-      /* 中选合作商按所获商品总售价从高到低排序（同金额按商品顺序） */
-      const groups = [...byPartner.values()].sort((a, b) => b.amount - a.amount);
+      /* 中标金额口径：所获产品的销售总价（非报价总价），按供应商汇总；以分（0.01 元）为比较单位、厘位四舍五入
+         平局 tie-break：金额相同 → 报价时间早 → 供应商 ID 小 */
+      const quoteTimeOf = (supplierId: string) => {
+        const q = validQuotes.find((x) => x.supplierId === supplierId);
+        return q?.quoteTime ?? '';
+      };
+      const rawGroups = [...byPartner.values()].map((g) => ({
+        ...g,
+        cents: Math.round(g.items.reduce((s, it) => s + it.price * it.quantity, 0) * 100),
+      }));
+      const groups = rawGroups.sort((a, b) =>
+        b.cents - a.cents
+        || quoteTimeOf(a.supplierId).localeCompare(quoteTimeOf(b.supplierId))
+        || a.supplierId.localeCompare(b.supplierId));
       for (const grp of groups) {
         if (dachaRateSettingOf(order, grp.supplierId) === null) {
           return { ok: false, msg: `该客户未配置服务商「${grp.supplierName}」的淡茶扣点，请先到「客户 → 扣点设置」配置后再定标` };
         }
       }
 
-      // 按中单合作商分拆子订单；未报名商品合并子订单退回分发-待处理（比单未成）
+      /* 原号来源：整单直接发起比单先生成 LY11（母单虚拟号），已有履约单则继承原履约单号；由所获销售额最大主体继承 */
       const rootCode = order.parentCode ?? order.code;
-      const fulfillmentInitiated = !!order.parentCode;
-      let seq = get().orders.filter((o) => o.parentCode === rootCode).length;
+      const initiatedCode = fulfillmentNoOf(order.code, order.parentCode);
+      const usedCodes = existingFulfillmentCodesOf(rootCode, get().orders);
+      if (!usedCodes.includes(initiatedCode)) usedCodes.push(initiatedCode);
       const children: ExternalOrder[] = [];
+      const awardedOrders: ExternalOrder[] = [];
+      let origUpdated: ExternalOrder | null = null;
+      const awardExtra = (grp: { supplierId: string; supplierName: string }) => ({
+        processStatus: 'processed' as const,
+        path: order.path ?? 'distribute',
+        distributeMode: order.distributeMode ?? 'compare',
+        partnerId: grp.supplierId, partnerName: grp.supplierName,
+        transferSource: 'compare' as const, transferTime: now(),
+        coopMode: 'service' as const,
+        dachaRateSnapshot: dachaRateSettingOf(order, grp.supplierId) ?? undefined,
+        fulfillment: fulfil(order, { stage: 'accepted' as const, acceptTime: nowMin() }),
+        compare: undefined,
+        settled: undefined, settlementStarted: undefined, invoiceStatus: undefined, settleOnTime: undefined,
+      });
       groups.forEach((grp, gi) => {
-        seq += 1;
-        /* 履约单发起的比单：所获商品总售价最高的一单继承原履约单号，其余依次生成新号 */
-        const inherit = fulfillmentInitiated && gi === 0;
-        children.push(makeSplitChild(order, rootCode, seq, grp.items, {
-          ...(inherit ? { code: order.code } : {}),
-          processStatus: 'distribute_pending', path: 'distribute', distributeMode: 'compare',
-          partnerId: grp.supplierId, partnerName: grp.supplierName,
-          transferSource: 'compare', transferTime: now(),
-          coopMode: 'service',
-          dachaRateSnapshot: dachaRateSettingOf(order, grp.supplierId) ?? undefined,
-          fulfillment: { stage: 'pending_accept', arriveTime: nowMin() },
-          compare: { ...cmp, scored: true, scores, itemAwards, winnerId: groups[0]?.supplierId },
-        }, '比单定标（按商品综合评分）',
-          `${grp.items.map((i) => i.productName).join('、')} → ${grp.supplierName}（商品总分第 1 · 总分 ${scores[grp.supplierId]?.total ?? '—'}）· 等待合作商接单${inherit ? ' · 沿用原履约单号' : ''}`));
+        const inherit = gi === 0;
+        let code: string;
+        if (inherit) {
+          code = initiatedCode;
+        } else {
+          code = nextGlobalFulfillmentCode(rootCode, usedCodes);
+          usedCodes.push(code);
+        }
+        const action = '比单定标（按商品综合评分）';
+        const detail = `${grp.items.map((i) => i.productName).join('、')} → ${grp.supplierName}（商品总分第 1 · 总分 ${scores[grp.supplierId]?.total ?? '—'} · 销售额 ¥${(grp.cents / 100).toLocaleString()}）· 直接派为已接单${inherit ? ' · 由最大中标主体继承原履约单号' : ' · 取全局下一个未用 m（n=1）'}`;
+        if (order.parentCode && inherit) {
+          origUpdated = {
+            ...order, ...awardExtra(grp), items: grp.items,
+            totalAmount: grp.items.reduce((s, i) => s + i.price * i.quantity, 0),
+            history: [...order.history, { time: now(), action, detail }],
+          };
+          awardedOrders.push(origUpdated);
+        } else {
+          const child = makeSplitChild(order, rootCode, code, grp.items, awardExtra(grp), action, detail);
+          children.push(child);
+          awardedOrders.push(child);
+        }
       });
       const awarded = new Set(Object.keys(itemAwards));
       const remain = order.items.filter((i) => !awarded.has(i.productName));
       if (remain.length > 0) {
-        seq += 1;
-        /* 履约单发起且无任何商品中选：整单退回，保留原履约单号 */
-        const inheritRemain = fulfillmentInitiated && groups.length === 0;
-        children.push(makeSplitChild(order, rootCode, seq, remain, {
-          ...(inheritRemain ? { code: order.code } : {}),
+        const remainCode = nextGlobalFulfillmentCode(rootCode, usedCodes);
+        usedCodes.push(remainCode);
+        children.push(makeSplitChild(order, rootCode, remainCode, remain, {
           processStatus: 'pending', sourceTag: 'compare_failed',
-        }, '比单未成退回', `无报名商品（${remain.map((i) => i.productName).join('、')}）形成子订单，重新进入分发-待处理`));
+        }, '比单无中标／流标剩余', `无中标、流标商品（${remain.map((i) => i.productName).join('、')}）汇总生成新的待分发履约单 ${remainCode}（全局新 m、n=1，原预留号不回收），进入管理后台分发-待处理`));
       }
       if (order.parentCode) {
-        set((s) => ({ orders: [...children, ...s.orders.filter((o) => o.id !== id)] }));
+        if (!origUpdated) retireFulfillmentCode(rootCode, initiatedCode);
+        set((s) => ({
+          orders: [
+            ...children,
+            ...(origUpdated
+              ? s.orders.map((o) => (o.id === id ? origUpdated! : o))
+              : s.orders.filter((o) => o.id !== id)),
+          ],
+        }));
       } else {
         set((s) => ({
           orders: [
             ...children,
             ...s.orders.map((o) => (o.id === id
-              ? { ...o, processStatus: 'pending' as const, history: [...o.history, { time: now(), action: '整单分拆定案完成', detail: `已生成 ${children.length} 张子履约单，均挂本母销售单下` }] }
+              ? {
+                ...o, processStatus: 'processed' as const, dispatchState: 'dispatched' as const,
+                partnerId: undefined, partnerName: undefined, path: undefined, distributeMode: undefined,
+                fulfillment: undefined, compare: undefined, transferSource: undefined, transferTime: undefined,
+                history: [...o.history, { time: now(), action: '整单分拆定案完成', detail: `比单定标生成 ${children.length} 张子履约单，均挂本母销售单下（原预留号 ${initiatedCode} 归最大中标主体）` }],
+              }
               : o)),
           ],
         }));
       }
-      /* P5：比单评分定标生成的履约单补建应付采购单（直送，按中单价行摊），
-         与「直接选定」走 transfer() 自动建单保持一致，确保每张中单履约单都有应付依据 */
-      for (const child of children) {
+      /* 比单评分定标生成的履约单补建应付采购单（直送，按中单价行摊），确保每张中单履约单都有应付依据 */
+      for (const child of awardedOrders) {
         if (!child.partnerId || !child.partnerName) continue;
         const winQuote = validQuotes.find((q) => q.supplierId === child.partnerId);
         const childTotal = Math.max(1, child.items.reduce((s, i) => s + i.price * i.quantity, 0));
@@ -1592,7 +1864,6 @@ export const useOrderFlowStore = create<OrderFlowState>((set, get) => {
             ? {
                 priceMode: 'compare' as const,
                 priceOf: (it: { productId: string; price: number; quantity: number }) => {
-                  // 采购价 / 结算价 = 比单报价（按商品报名单价，不乘扣点；历史无单价快照的报价回退金额分摊）
                   const unit = winQuote.unitPrices?.[it.productId];
                   return unit !== undefined
                     ? Math.round(unit)
@@ -1606,8 +1877,8 @@ export const useOrderFlowStore = create<OrderFlowState>((set, get) => {
       return {
         ok: true,
         msg: winnerNames.length
-          ? `定标完成：${groups.map((g) => `${g.supplierName} 中选 ${g.items.map((i) => i.productName).join('、')}（总分 ${scores[g.supplierId]?.total ?? '—'}）`).join('；')}`
-          : '定标完成：无商品有报名，未中选部分退回分发-待处理',
+          ? `定标完成：${groups.map((g) => `${g.supplierName} 中选 ${g.items.map((i) => i.productName).join('、')}（已直接派为已接单）`).join('；')}${remain.length ? `；无中标剩余 ${remain.length} 项进入待分发` : ''}`
+          : '定标完成：无商品有报名，未中选部分生成新的待分发履约单',
       };
     },
 
@@ -1778,7 +2049,9 @@ export function getPartnerFlowOrders(supplierId: string): PartnerOrder[] {
     receiverAddress: o.receiverAddress,
     remark: o.remark,
     sourceReport: o.transferSource === 'report' ? o.reportMatches?.[0]?.reportCode : undefined,
-    transferKind: o.transferSource ? TRANSFER_KIND_MAP[o.transferSource] : undefined,
+    transferKind: o.transferSource
+      ? TRANSFER_KIND_MAP[o.transferSource]
+      : (o.distributeMode === 'compare' ? 'compare' : undefined),
     ...over,
   });
   /* 已拆单且自身不再承担履约的母销售单只作聚合，不作为履约单出现在合作商订单列表 */

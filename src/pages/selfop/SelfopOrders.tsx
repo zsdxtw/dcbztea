@@ -1,4 +1,4 @@
-import { useMemo, useState, type ReactNode } from 'react';
+import { useMemo, useState } from 'react';
 import ContentHeader from '../../components/layout/ContentHeader';
 import Table from '../../components/common/Table';
 import Button from '../../components/common/Button';
@@ -18,7 +18,7 @@ import { progressLabelOf } from '../../utils/shipmentProgress';
 import { productDisplayName } from '../../utils/productSpec';
 import { stageOfOrder } from '../../utils/fulfillment';
 import {
-  buildFulfillGroup, flattenFulfillGroups, groupStatusOf, groupMatchesKeyword,
+  buildFulfillGroup, flattenFulfillGroups, groupMatchesKeyword,
   ROW_STATUS_META, type FulfillGroup, type FulfillRow, type FulfillRowStatus,
 } from '../../utils/fulfillmentRows';
 import { useSelfOrders } from './selfopShared';
@@ -34,7 +34,7 @@ const pill = (bg: string, color: string, text: string) => (
 type StageTab = '' | FulfillRowStatus | 'closed';
 const tabOfStatus = (s: FulfillRowStatus): StageTab => (s === 'cancelled' || s === 'returned' ? 'closed' : s);
 
-/** 阶段 TAB（按「履约单 × 发货单」行状态筛选；已接单含未发完的剩余行）；默认选中待接单 */
+/** 阶段 TAB（按履约单行状态筛选：一履约单一行）；默认选中待接单 */
 const STAGE_TABS: { key: StageTab; label: string }[] = [
   { key: '', label: '全部' },
   { key: 'pending_accept', label: '待接单' },
@@ -59,18 +59,16 @@ export default function SelfopOrders() {
   const [tab, setTab] = useState<StageTab>('pending_accept');
   const [keyword, setKeyword] = useState('');
   const [filterPath, setFilterPath] = useState('');
-  /** 按履约单分组聚合展示（默认平铺） */
-  const [grouped, setGrouped] = useState(false);
   const [page, setPage] = useState(1);
   const [pageSize, setPageSize] = useState(10);
   const [selectedId, setSelectedId] = useState<string | null>(null);
   const [outboundId, setOutboundId] = useState<string | null>(null);
   const [demandId, setDemandId] = useState<string | null>(null);
   const [notice, setNotice] = useState('');
-  /** 行内展开的发货记录（按唯一索引「履约单号|发货单号」） */
+  /** 行内展开的包裹明细（仅内部包裹标识） */
   const [expanded, setExpanded] = useState<string | null>(null);
 
-  /** 自营订单 → 分组（履约单号 + 发货单号 拆行；剩余未发部分保留一条待发货行） */
+  /** 自营订单 → 分组（一履约单一行；多包裹合并展示） */
   const groups = useMemo(() => orders
     .filter((o) => !filterPath || (o.salesPath ?? 'direct') === filterPath)
     .map((o) => buildFulfillGroup(o, posOf(o), returns)), [orders, purchaseDocs, filterPath, returns]);
@@ -87,28 +85,19 @@ export default function SelfopOrders() {
   const countOf = (k: StageTab) => (k === '' ? rows.length : rows.filter((r) => tabOfStatus(r.status) === k).length);
   const dialogOrder = [...orders].find((o) => o.id === (outboundId ?? demandId)) ?? null;
 
-  /** 分组标题行（按履约单分组时，每张履约单首行之前插入） */
-  const groupHeaders = useMemo(() => {
-    if (!grouped) return undefined;
-    const out: Record<number, ReactNode> = {};
-    const seen = new Set<string>();
-    paged.forEach((r, i) => {
-      if (seen.has(r.groupKey)) return;
-      seen.add(r.groupKey);
-      const g = matchedGroups.find((x) => x.key === r.groupKey)!;
-      out[i] = (
-        <div style={{ display: 'flex', alignItems: 'center', gap: 10, padding: '8px 16px', fontSize: 'var(--text-sm)' }}>
-          <span className="mono" style={{ fontWeight: 'var(--font-semibold)', color: 'var(--color-module-current-base)' }}>{g.fulfillmentCode}</span>
-          <span style={{ color: 'var(--color-neutral-500)' }}>{g.order.customerName}</span>
-          <span style={{ color: 'var(--color-neutral-400)' }}>已发 {g.shippedQty}/{g.orderedQty} 件 · {g.packages.length} 个发货单</span>
-          <span style={{ marginLeft: 'auto' }}>
-            {(() => { const m = ROW_STATUS_META[groupStatusOf(g)]; return pill(m.bg, m.color, m.label); })()}
-          </span>
-        </div>
-      );
-    });
-    return out;
-  }, [grouped, paged, matchedGroups]);
+  /** 整单推进包裹（履约单 : 包裹 = 1:N，行操作针对整张履约单） */
+  const deliverAllPackages = (o: ExternalOrder, g: FulfillGroup, pid?: string) => {
+    const targets = pid ? [pid] : g.packages.filter((p) => p.status === 'shipped').map((p) => p.id);
+    let msg = '';
+    targets.forEach((id) => { msg = useOrderFlowStore.getState().deliverSelfShipment(o.id, id).msg; });
+    if (msg) setNotice(msg);
+  };
+  const confirmAllPackages = (o: ExternalOrder, g: FulfillGroup, pid?: string) => {
+    const targets = pid ? [pid] : g.packages.filter((p) => p.status === 'delivered').map((p) => p.id);
+    let msg = '';
+    targets.forEach((id) => { msg = useOrderFlowStore.getState().confirmShipment(o.id, id).msg; });
+    if (msg) setNotice(msg);
+  };
 
   /** 单行对应履约单的采购单（发货进度口径与自营账一致） */
   const groupOf = (r: FulfillRow): FulfillGroup => matchedGroups.find((g) => g.key === r.groupKey)!;
@@ -121,8 +110,8 @@ export default function SelfopOrders() {
           自营订单由履约单分发选择「自营」后进入本页，先<strong>待接单</strong>（与合作商工作台同口径）→ <strong>接单</strong>后进入已接单（待发货）。
           已接单订单有两个操作：<strong>出库发货</strong>（选仓选商品 → 生成销售出库单，由「仓储 → 销售出库」拣货出库并填物流，完成后自动回写已发货数量）、
           <strong>以销定采</strong>（选商品数量 + 是否允许直发 → 生成采购申请，由采购确定供货方与直发 / 入库数量）。
-          一个订单可多次部分发货：<strong>每次发货生成一条独立记录</strong>（同一履约单号 + 对应销售发货单号，归入运输中 / 已妥投 / 已确收），
-          未发完的剩余部分保留在「已接单」记录（发货单号为空），列表按「履约单号 + 发货单号」唯一。
+          列表按<strong>履约单号</strong>唯一（一履约单一行），一张履约单最多 1 条发货记录、可含多个内部包裹（不生成对外发货单号）。
+          部分发货时发出部分按方案 A 取同 m 下下一个未用 n 生成新履约单，未发剩余保留原履约单号。
           <strong>已取消</strong>＝下单人在订单还未开始发货时取消；<strong>已退货</strong>＝下单人在订单已经开始运输时发起退货（管理后台在「销售退货」发起）。
         </div>
 
@@ -143,7 +132,7 @@ export default function SelfopOrders() {
         <div style={{ display: 'flex', alignItems: 'center', gap: 'var(--space-2)', marginBottom: 'var(--space-3)', flexWrap: 'wrap' }}>
           <input
             className="filter-input"
-            placeholder="搜索履约单号 / 发货单号 / 客户 / 收货人...（输入履约单号查看该单全部记录）"
+            placeholder="搜索履约单号 / 销售单号 / 客户 / 收货人 / 包裹号 / 快递单号..."
             value={keyword}
             onChange={(e) => { setKeyword(e.target.value); setPage(1); }}
             style={{ width: 380 }}
@@ -153,18 +142,14 @@ export default function SelfopOrders() {
             <option value="direct">直接销售</option>
             <option value="via_platform">经平台销售</option>
           </select>
-          <Button size="sm" variant={grouped ? 'primary' : 'ghost'} onClick={() => setGrouped((v) => !v)} title="同一履约单下的多条记录聚合展示">
-            {grouped ? '按履约单分组：开' : '按履约单分组：关'}
-          </Button>
           <span style={{ marginLeft: 'auto', fontSize: 'var(--text-xs)', color: 'var(--color-neutral-400)' }}>
-            共 {matchedGroups.length} 张履约单 · {filtered.length} 条记录 · 金额 {money(matchedGroups.reduce((s, g) => s + g.order.totalAmount, 0))}
+            共 {matchedGroups.length} 张履约单 · 当前筛选 {filtered.length} 张 · 金额 {money(matchedGroups.reduce((s, g) => s + g.order.totalAmount, 0))}
           </span>
         </div>
 
         <Card style={{ padding: 0 }}>
           <Table
-            headers={['序号', '销售履约单号', '销售发货单号', '销售路径', '配送方式', '客户', '商品', '金额', '已发货', '状态', '收货地区', '物流', '录入时间', '操作']}
-            groupHeaders={groupHeaders}
+            headers={['序号', '销售履约单号', '销售路径', '配送方式', '客户', '商品', '金额', '已发货', '状态', '收货地区', '包裹物流', '录入时间', '操作']}
             rows={paged.map((r, idx) => {
               const o = r.order;
               const g = groupOf(r);
@@ -196,14 +181,10 @@ export default function SelfopOrders() {
               return [
                 <span key="no" className="mono cell-muted">{(page - 1) * pageSize + idx + 1}</span>,
                 <span key="c" className="cell-mono-emph" style={{ whiteSpace: 'nowrap' }}>
-                  {r.groupIndex > 0 && <span style={{ color: 'var(--color-neutral-400)', marginRight: 4 }}>↳</span>}
                   {r.fulfillmentCode}
                   {o.parentCode && <span style={{ display: 'block', fontWeight: 400, fontSize: 'var(--text-xs)', color: 'var(--color-neutral-400)' }}>母单 {o.parentCode}</span>}
-                </span>,
-                <span key="sn" className="mono" style={{ fontSize: 'var(--text-sm)', whiteSpace: 'nowrap', color: r.shipmentNo ? 'var(--color-module-current-base)' : 'var(--color-neutral-400)' }}>
-                  {r.shipmentNo || '—'}
                   <span style={{ display: 'block', fontWeight: 400, fontSize: 'var(--text-xs)', color: 'var(--color-neutral-400)' }}>
-                    {!isStay ? `本单 ${r.qty} 件` : r.status === 'pending_accept' ? '待接单（未发货）' : r.status === 'accepted' ? `待发剩余 ${r.qty} 件` : ''}
+                    {r.status === 'pending_accept' ? '待接单（未发货）' : r.status === 'accepted' ? `待发剩余 ${r.remainingQty} 件` : `共 ${r.orderedQty} 件`}
                   </span>
                 </span>,
                 <span key="sp">{isVia
@@ -230,20 +211,18 @@ export default function SelfopOrders() {
                 </span>,
                 <span key="rg" style={{ fontSize: 'var(--text-sm)', whiteSpace: 'nowrap' }}>{o.customerRegion || '—'}</span>,
                 <span key="lg" style={{ fontSize: 'var(--text-sm)', whiteSpace: 'nowrap' }}>
-                  {r.shipment ? (
-                    <>
-                      {r.shipment.source} · {r.shipment.logisticsCompany}
-                      <span className="mono" style={{ display: 'block', fontSize: 'var(--text-xs)', color: 'var(--color-neutral-400)' }}>{r.shipment.trackingNo}</span>
-                    </>
-                  ) : g.packages.length > 0 ? (
+                  {g.packages.length > 0 ? (
                     <button
                       type="button"
-                      className="mono"
                       onClick={() => setExpanded((cur) => (cur === r.key ? null : r.key))}
-                      style={{ border: 'none', background: 'transparent', padding: 0, cursor: 'pointer', color: 'var(--color-module-current-base)', font: 'inherit', textDecoration: 'underline', textDecorationStyle: 'dotted' }}
-                      title="展开 / 收起发货单"
+                      style={{ border: 'none', background: 'transparent', padding: 0, cursor: 'pointer', textAlign: 'left', color: 'inherit', font: 'inherit' }}
+                      title="展开 / 收起包裹明细（内部包裹标识）"
                     >
-                      {g.packages.length} 个发货单 · {g.packages.filter((x) => x.status !== 'shipped').length} 妥投 {expanded === r.key ? '▴' : '▾'}
+                      <span style={{ display: 'block' }}>{g.packages[0].source} · {g.packages[0].logisticsCompany}</span>
+                      <span className="mono" style={{ display: 'block', fontSize: 'var(--text-xs)', color: 'var(--color-module-current-base)' }}>
+                        {g.packages[0].trackingNo}
+                        {g.packages.length > 1 ? ` 等 ${g.packages.length} 个包裹` : ''} {expanded === r.key ? '▴' : '▾'}
+                      </span>
                     </button>
                   ) : '—'}
                 </span>,
@@ -252,11 +231,11 @@ export default function SelfopOrders() {
                   {canAccept && <Button size="sm" onClick={() => { setNotice(''); const res = useOrderFlowStore.getState().acceptSelfOrder(o.id); setNotice(res.msg); }}>接单</Button>}
                   {canArrange && <Button size="sm" variant="ghost" onClick={() => { setNotice(''); setDemandId(o.id); }}>以销定采</Button>}
                   {canArrange && <Button size="sm" onClick={() => { setNotice(''); setOutboundId(o.id); }}>出库发货</Button>}
-                  {r.shipment && r.status === 'shipped' && (
-                    <Button size="sm" variant="ghost" onClick={() => { const res = useOrderFlowStore.getState().deliverSelfShipment(o.id, r.shipment!.id); setNotice(res.msg); }}>妥投</Button>
+                  {g.packages.some((p) => p.status === 'shipped') && (
+                    <Button size="sm" variant="ghost" onClick={() => deliverAllPackages(o, g)}>妥投</Button>
                   )}
-                  {r.shipment && r.status === 'delivered' && (
-                    <Button size="sm" variant="ghost" onClick={() => { const res = useOrderFlowStore.getState().confirmShipment(o.id, r.shipment!.id); setNotice(res.msg); }}>确认收货</Button>
+                  {g.packages.some((p) => p.status === 'delivered') && (
+                    <Button size="sm" variant="ghost" onClick={() => confirmAllPackages(o, g)}>确认收货</Button>
                   )}
                   <Button size="sm" variant="ghost" onClick={() => setSelectedId(o.id)}>查看</Button>
                 </div>,
@@ -266,8 +245,8 @@ export default function SelfopOrders() {
               <div style={{ padding: 'var(--space-3) var(--space-4)' }}>
                 <ShipmentRecordsTable
                   packages={groupOf(r).packages}
-                  onDeliver={(pid) => { const res = useOrderFlowStore.getState().deliverSelfShipment(r.order.id, pid); setNotice(res.msg); }}
-                  onConfirm={(pid) => { const res = useOrderFlowStore.getState().confirmShipment(r.order.id, pid); setNotice(res.msg); }}
+                  onDeliver={(pid) => deliverAllPackages(r.order, groupOf(r), pid)}
+                  onConfirm={(pid) => confirmAllPackages(r.order, groupOf(r), pid)}
                 />
               </div>
             ) : null))}

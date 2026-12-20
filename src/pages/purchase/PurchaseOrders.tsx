@@ -432,7 +432,7 @@ export default function PurchaseOrders() {
                         <td style={{ fontSize: 'var(--text-sm)' }}>{s.destination === 'customer' ? `客户 · ${detail.childOrderCode}` : s.warehouseName ?? '—'}</td>
                         <td style={{ fontSize: 'var(--text-sm)' }}>{s.items.map((x) => `${productDisplayName(x.productName, x.productId)}×${x.qty}`).join('、')}</td>
                         <td style={{ fontSize: 'var(--text-xs)' }}>{s.logisticsCompany ? `${s.logisticsCompany} ${s.trackingNo}` : '—'}</td>
-                        <td style={{ fontSize: 'var(--text-sm)' }}>{PURCHASE_SHIPMENT_STATUS_LABELS[s.status]}{s.inboundCode ? ` · ${s.inboundCode}` : ''}{s.salesShipmentCode ? ` · ${s.salesShipmentCode}` : ''}</td>
+                        <td style={{ fontSize: 'var(--text-sm)' }}>{PURCHASE_SHIPMENT_STATUS_LABELS[s.status]}{s.inboundCode ? ` · ${s.inboundCode}` : ''}{s.salesFulfillmentCode ? ` · 履约单 ${s.salesFulfillmentCode}` : ''}</td>
                         <td className="mono">{s.payableConfirmed ? money(s.payableAmount) : '—'}</td>
                       </tr>
                     ))}

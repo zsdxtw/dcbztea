@@ -178,7 +178,7 @@ export default function ExternalOrders() {
     if (keyword && !kwMatch(o, keyword.trim())) return false;
     if (filterStatus !== '') {
       if (mergedStatus(o.processStatus) !== filterStatus) return false;
-      /* 「分发已完成（已接单）」只含尚未产生任何发货单的履约单：进入发货阶段后自动移出 */
+      /* 「分发已完成（已接单）」只含尚未产生任何发货记录的履约单：进入发货阶段后自动移出 */
       if (filterStatus === 'processed' && hasShipmentOf(o, purchaseDocs)) return false;
       return true;
     }
@@ -236,7 +236,7 @@ export default function ExternalOrders() {
         <div style={{ marginBottom: 'var(--space-4)', fontSize: 'var(--text-sm)', color: 'var(--color-neutral-500)', padding: 'var(--space-3) var(--space-4)', background: 'var(--color-module-current-lightest)', borderRadius: 'var(--radius-md)', lineHeight: 1.7 }}>
           履约单分发决定<strong>销售订单由谁来供货发货</strong>（自营：库存发货 + 品牌商 / 供应商采购入库或直发；转派：仅服务商履约），均<strong>逐个展示子单</strong>（母单聚合总览请前往「销售单管理 → 销售订单」）。两个来源渠道：<strong>手工录入</strong>与<strong>直连推送</strong>，订单进入系统不做自动报备匹配，均由管理员人工处理。
           报备匹配由<strong>人工处理</strong>：点击「分发」后在弹窗中选择「转派-报备」，人工勾选命中的报备记录（订单 / 商品 / 地区），确认后整单直接转出报备服务商；其余分发方向为自营（淡茶半盏）/ 转派-指定 / 转派-比单，<strong>转派三个方向均仅服务商承接</strong>，比单可限定服务商地区。
-          履约状态进入已接单及后续后分发状态自动变为<strong>分发已完成（已接单）</strong>（仅含尚未产生任何发货单的履约单，一旦发货即自动移出）；全部包裹妥投后由管理后台「确认收货」→ 履约已确收；分发选「自营」后订单先进入<strong>自营待接单</strong>，由自营在「销售 → 自营履约 → 自营订单」接单后出库发货 / 以销定采；转派待接单的履约单可「取回」回到待分发重新选择路径。
+          履约状态进入已接单及后续后分发状态自动变为<strong>分发已完成（已接单）</strong>（仅含尚未产生任何发货记录的履约单，一旦发货即自动移出）；全部包裹妥投后由管理后台「确认收货」→ 履约已确收；分发选「自营」后订单先进入<strong>自营待接单</strong>，由自营在「销售 → 自营履约 → 自营订单」接单后出库发货 / 以销定采；转派待接单的履约单可「取回」回到待分发重新选择路径。
           尚未送去分发的销售单在「销售单管理 → 销售单处理」中，送去分发生成履约单后才会出现在本页。
         </div>
 
@@ -336,7 +336,7 @@ export default function ExternalOrders() {
               <i className="up-h" aria-hidden="true" />
               <i className="dn-v eop-arr-u" aria-hidden="true" />
               <i className="dn-h" aria-hidden="true" />
-              <button className={`tab-card-simple${filterStatus === 'processed' ? ' active' : ''}`} onClick={() => setFilterStatus('processed')} title="已接单且尚未产生任何发货单的履约单；一旦进入发货阶段（产生发货单）自动移出本集合">
+              <button className={`tab-card-simple${filterStatus === 'processed' ? ' active' : ''}`} onClick={() => setFilterStatus('processed')} title="已接单且尚未产生任何发货记录的履约单；一旦进入发货阶段（产生包裹）自动移出本集合">
                 分发已完成（已接单）
                 <span className="tab-card-simple-count">{countOf('processed')}</span>
               </button>
@@ -526,7 +526,9 @@ export default function ExternalOrders() {
               key={`${rootCode}-${current.code}`}
               family={fam}
               poDocs={purchaseDocs}
-              initialTab={current.code}
+              salesOrderCode={rootCode}
+              fulfillmentCode={current.code}
+              defaultTab="fulfillment"
             />
           );
         })()}

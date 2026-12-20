@@ -1,7 +1,7 @@
 /**
- * 合作商工作台 · 订单管理 · 供货订单
+ * 合作商工作台 · 订单处理 · 供货订单
  * 给品牌商和供应商开放：备货采购 / 以销定采的采购单在这里接单、登记发货、确认寄存入库、给寄售库存代发货。
- * 页面结构与「销售订单」保持一致；转派履约仍在「订单管理 → 销售订单」。
+ * 页面结构与「销售订单」保持一致；转派履约仍在「订单处理 → 销售订单」。
  */
 import { useEffect, useMemo, useState, type ReactNode } from 'react';
 import { PageHead, Pill, type PillTone } from './PartnerUI';
@@ -97,7 +97,7 @@ export default function PartnerSupplyOrders() {
   const pagedShown = shown.slice((page - 1) * pageSize, page * pageSize);
 
   if (!partner) {
-    return <div className="pk-page"><PageHead eyebrow="合作商终端 · 订单管理" title="供货订单" desc="当前登录账号未关联合作商档案。" /></div>;
+    return <div className="pk-page"><PageHead eyebrow="合作商终端 · 订单处理" title="供货订单" desc="当前登录账号未关联合作商档案。" /></div>;
   }
 
   const openShip = (d: PurchaseDoc) => {
@@ -135,9 +135,9 @@ export default function PartnerSupplyOrders() {
   return (
     <div className="pk-page">
       <PageHead
-        eyebrow="合作商终端 · 订单管理"
+        eyebrow="合作商终端 · 订单处理"
         title="供货订单"
-        desc="品牌商 / 供应商的备货采购与以销定采采购单：接单、登记发货、确认寄存入库、寄售代发。转派履约的销售订单请到「订单管理 → 销售订单」处理。"
+        desc="品牌商 / 供应商的备货采购与以销定采采购单：接单、登记发货、确认寄存入库、寄售代发。转派履约的销售订单请到「订单处理 → 销售订单」处理。"
       />
 
       {/* 状态 Tab 卡片（与销售订单一致的样式） */}

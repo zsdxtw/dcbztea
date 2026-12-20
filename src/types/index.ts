@@ -1808,6 +1808,9 @@ export interface SelfShipmentItem {
  */
 export interface SelfShipment {
   id: string;
+  /** 内部发货记录 ID：同一履约单一次发货只生成 1 条发货记录，多包裹共享同一 shipmentId */
+  shipmentId?: string;
+  /** 内部包裹标识（仅内部关联用，不对外展示为业务单号） */
   packageNo: string;
   /** 发货方：warehouse=自营仓出库 / partner=合作商自行配送（缺省按仓库出库） */
   source?: 'warehouse' | 'partner';
@@ -1821,7 +1824,7 @@ export interface SelfShipment {
   shippedAt: string;
   deliveredAt?: string;
   confirmedAt?: string;
-  /** 结算标记（按发货单结算） */
+  /** 结算标记（按履约单结算，同一履约单下全部包裹一并核销） */
   settled?: boolean;
 }
 
@@ -2351,7 +2354,7 @@ export interface MarketingClaim {
 /** PO 来源：转派自动 / 自营自动 / 手工 */
 export type PurchaseDocSource = 'distribute' | 'self' | 'manual';
 
-/** 采购类型：备货采购 / 以销定采 / 转派履约（《采购与仓储重塑设计方案》第三节） */
+/** 采购类型：备货采购 / 以销定采 / 转派履约（《采购及仓储模块需求设计说明书》2.4） */
 export type PurchaseDocType = 'stock' | 'sales' | 'transfer';
 
 export const PURCHASE_DOC_TYPE_LABELS: Record<PurchaseDocType, string> = {
@@ -2597,8 +2600,8 @@ export interface PurchaseShipment {
   /** 差异数量 / 说明 */
   diffQty?: number;
   diffNote?: string;
-  /** 直发同时生成的销售发货单号 */
-  salesShipmentCode?: string;
+  /** 关联的销售履约单号（对外业务键统一为履约单号，不再生成销售发货单号） */
+  salesFulfillmentCode?: string;
   /** 入库单号 */
   inboundCode?: string;
   createTime: string;

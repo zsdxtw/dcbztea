@@ -16,7 +16,10 @@ import SalesReturnCreateDialog from '../../components/business/SalesReturnCreate
 import { useReturnStore } from '../../stores/returnStore';
 import { usePurchaseStore } from '../../stores/purchaseStore';
 import { useSettlementStore } from '../../stores/settlementStore';
-import { soRootOf } from '../../utils/orderCodes';
+import { useOrderFlowStore } from '../../stores/orderFlowStore';
+import { soRootOf, fulfillmentNoOf } from '../../utils/orderCodes';
+import { buildFamilies } from '../../utils/salesOrderFamily';
+import { SalesOrderDetailTabs } from './SalesOrderDetail';
 import type { PartnerReturn, PartnerReturnStatus } from '../../types';
 
 const money = (n: number) => `¥${n.toLocaleString()}`;
@@ -51,6 +54,10 @@ export default function SalesReturn() {
   const [handlerFilter, setHandlerFilter] = useState<HandlerFilter>('');
   const [keyword, setKeyword] = useState('');
   const [view, setView] = useState<string | null>(null);
+  /** 共享销售单/履约单详情（默认定位当前退货关联履约单标签） */
+  const [sharedView, setSharedView] = useState<{ root: string; child?: string } | null>(null);
+  const flowOrders = useOrderFlowStore((s) => s.orders);
+  const families = useMemo(() => buildFamilies(flowOrders), [flowOrders]);
   const [createOpen, setCreateOpen] = useState(false);
   const [proxyModal, setProxyModal] = useState<ProxyModalState | null>(null);
   const [proxyCompany, setProxyCompany] = useState('顺丰速运');
@@ -297,9 +304,21 @@ export default function SalesReturn() {
           return (
             <>
               <DrawerSection title="退货信息">
+                <div style={{ display: 'flex', justifyContent: 'flex-end', marginBottom: 'var(--space-2)' }}>
+                  <Button
+                    size="sm"
+                    variant="ghost"
+                    onClick={() => {
+                      const fam = families.find((f) => f.all.some((o) => o.code === current.sourceOrderCode || o.id === current.sourceOrderId));
+                      if (!fam) { flash('未找到关联履约单'); return; }
+                      const target = fam.all.find((o) => o.code === current.sourceOrderCode || o.id === current.sourceOrderId);
+                      setSharedView({ root: fam.rootCode, child: target?.code ?? fam.mother.code });
+                    }}
+                  >查看履约单</Button>
+                </div>
                 <InfoGrid cols={4}>
                   <InfoItem label="退货单号" emph mono>{current.code}</InfoItem>
-                  <InfoItem label="关联履约单" mono>{current.sourceOrderCode}</InfoItem>
+                  <InfoItem label="关联履约单" mono>{fulfillmentNoOf(current.sourceOrderCode)}</InfoItem>
                   <InfoItem label="客户" emph>{current.customerName}</InfoItem>
                   <InfoItem label="推送处理方">{current.handlerType === 'self' ? '自营履约（淡茶半盏自营）' : current.supplierName}</InfoItem>
                   <InfoItem label="客户联系人">{current.customerContact ? `${current.customerContact.name} ${current.customerContact.phone}` : '—'}</InfoItem>
@@ -369,6 +388,31 @@ export default function SalesReturn() {
                 </div>
               </DrawerSection>
             </>
+          );
+        })()}
+      </DetailDrawer>
+
+      {/* 共享销售单/履约单详情抽屉：由退货单「查看履约单」显式进入，默认定位当前履约单标签 */}
+      <DetailDrawer
+        open={!!sharedView}
+        onClose={() => setSharedView(null)}
+        badge="XS"
+        title={sharedView?.root ?? ''}
+        subtitle={sharedView?.child ? `履约单 ${sharedView.child}` : undefined}
+        mode="view"
+      >
+        {sharedView && (() => {
+          const fam = families.find((f) => f.rootCode === sharedView.root);
+          if (!fam) return <div style={{ padding: 'var(--space-4)', fontSize: 'var(--text-sm)', color: 'var(--color-neutral-400)' }}>未找到销售单。</div>;
+          return (
+            <SalesOrderDetailTabs
+              key={`${fam.rootCode}-${sharedView.child ?? 'sales'}`}
+              family={fam}
+              poDocs={poDocs}
+              salesOrderCode={fam.rootCode}
+              fulfillmentCode={sharedView.child}
+              defaultTab={sharedView.child ? 'fulfillment' : 'sales'}
+            />
           );
         })()}
       </DetailDrawer>

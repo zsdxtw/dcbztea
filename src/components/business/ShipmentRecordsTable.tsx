@@ -1,6 +1,6 @@
 /**
- * 发货记录表（履约单下的全部发货单：仓库出库 + 供货方直发）
- * 管理后台 / 自营订单 / 合作商工作台共用；发货单号统一展示销售发货单号。
+ * 包裹明细表（履约单 : 发货记录 = 1 : 0..1；履约单 : 包裹 = 1 : N）
+ * 管理后台 / 自营订单 / 合作商工作台共用；对外业务键统一为履约单号，此处仅展示内部包裹标识与来源。
  */
 import Button from '../common/Button';
 import { PACKAGE_STATUS_LABELS, type PackageRow } from '../../utils/shipmentProgress';
@@ -8,20 +8,20 @@ import { productDisplayName } from '../../utils/productSpec';
 
 export default function ShipmentRecordsTable({ packages, onDeliver, onConfirm }: {
   packages: PackageRow[];
-  /** 按发货单妥投（模拟物流推进） */
+  /** 按包裹妥投（模拟物流推进） */
   onDeliver?: (packageId: string) => void;
-  /** 按发货单确认收货（仅已妥投的发货单可确收） */
+  /** 按包裹确认收货（仅已妥投的包裹可确收） */
   onConfirm?: (packageId: string) => void;
 }) {
   if (packages.length === 0) {
-    return <div style={{ padding: 'var(--space-3)', fontSize: 'var(--text-sm)', color: 'var(--color-neutral-400)', textAlign: 'center' }}>暂无发货单（发货后按发货单逐条展示）</div>;
+    return <div style={{ padding: 'var(--space-3)', fontSize: 'var(--text-sm)', color: 'var(--color-neutral-400)', textAlign: 'center' }}>暂无包裹（一次发货可含多个内部包裹，不生成对外发货单号）</div>;
   }
   const hasAction = !!onDeliver || !!onConfirm;
   return (
     <table className="detail-inline-table" style={{ margin: 0 }}>
       <thead>
         <tr>
-          <th>发货单号</th><th>来源</th><th>商品</th><th>物流公司 / 单号</th><th>发货时间</th><th style={{ width: 90 }}>状态</th>
+          <th>包裹标识（内部）</th><th>来源</th><th>商品</th><th>物流公司 / 单号</th><th>发货时间</th><th style={{ width: 90 }}>状态</th>
           {hasAction && <th style={{ width: 150 }} />}
         </tr>
       </thead>
@@ -32,7 +32,7 @@ export default function ShipmentRecordsTable({ packages, onDeliver, onConfirm }:
             <tr key={p.id}>
               <td className="mono" style={{ fontWeight: 500, whiteSpace: 'nowrap' }}>
                 {p.no}
-                {p.poCode && <span style={{ display: 'block', fontWeight: 400, fontSize: 'var(--text-xs)', color: 'var(--color-neutral-400)' }}>采购发货单 {p.poCode}</span>}
+                {p.shipmentId && p.no !== p.shipmentId && <span style={{ display: 'block', fontWeight: 400, fontSize: 'var(--text-xs)', color: 'var(--color-neutral-400)' }}>发货记录 {p.shipmentId}</span>}
               </td>
               <td style={{ fontSize: 'var(--text-sm)', whiteSpace: 'nowrap' }}>
                 {p.source}

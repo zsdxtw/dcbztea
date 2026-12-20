@@ -20,6 +20,7 @@ import SelfDemandDialog from './SelfDemandDialog';
 import { ProductItemsTable } from '../../pages/sales/SalesOrderDetail';
 import ShipmentRecordsTable from '../business/ShipmentRecordsTable';
 import { buildFulfillGroup } from '../../utils/fulfillmentRows';
+import { fulfillmentNoOf } from '../../utils/orderCodes';
 
 const money = (n: number) => `¥${Math.round(n).toLocaleString()}`;
 const pill = (bg: string, color: string, text: string) => (
@@ -68,7 +69,7 @@ export default function SelfOrderDetailDrawer({ orderId, onClose }: { orderId: s
   const stage = selfStageOf(current, currentPos, { shipped: ledger.shipped, ordered: ledger.ordered });
   const meta = STAGE_META[stage];
   const canArrange = stage === 'accepted' && ledger.allocatable > 0;
-  /* 发货记录与列表同口径（含「已发货但无明细」的历史 / 演示订单的合成发货单） */
+  /* 包裹明细与列表同口径（一履约单最多 1 条发货记录、可含多个内部包裹） */
   const group = buildFulfillGroup(current, purchaseDocs);
   const packages = group.packages;
   const shippedText = { shipped: group.shippedQty, ordered: group.orderedQty };
@@ -150,14 +151,14 @@ export default function SelfOrderDetailDrawer({ orderId, onClose }: { orderId: s
         />
       </DrawerSection>
 
-      <DrawerSection title={`发货记录（${packages.length} 个发货单 · 已发 ${shippedText.shipped}/${shippedText.ordered} 件）`}>
+      <DrawerSection title={`包裹明细（${packages.length} 个包裹 · 已发 ${shippedText.shipped}/${shippedText.ordered} 件）`}>
         <ShipmentRecordsTable
           packages={packages}
           onDeliver={(pid) => store.getState().deliverSelfShipment(current.id, pid)}
           onConfirm={(pid) => store.getState().confirmShipment(current.id, pid)}
         />
         <div style={{ fontSize: 'var(--text-xs)', color: 'var(--color-neutral-400)', marginTop: 'var(--space-2)', lineHeight: 1.7 }}>
-          可分多次发货，全部数量发出后订单进入「运输中」；确认收货按发货单进行，全部发货单确收后订单进入「已确收」。
+          部分发货时发出部分生成新履约单（同 m 下下一个未用 n），未发剩余保留原履约单号；一次发货多包裹仅占 1 个 n 并共享内部 shipmentId，不再生成对外发货单号。全部包裹确收后订单进入「已确收」。
         </div>
       </DrawerSection>
 
@@ -183,7 +184,7 @@ export default function SelfOrderDetailDrawer({ orderId, onClose }: { orderId: s
           )}
           {currentPos.length > 0 && (
             <table className="detail-inline-table">
-              <thead><tr><th>采购单号</th><th>类型</th><th>供货方</th><th>商品 / 数量</th><th>确认</th><th>执行</th><th>发货单</th></tr></thead>
+              <thead><tr><th>采购单号</th><th>类型</th><th>供货方</th><th>商品 / 数量</th><th>确认</th><th>执行</th><th>包裹数</th></tr></thead>
               <tbody>
                 {currentPos.map((d) => (
                   <tr key={d.id}>
@@ -207,7 +208,7 @@ export default function SelfOrderDetailDrawer({ orderId, onClose }: { orderId: s
 
       <DrawerSection title="订单与收货信息">
         <InfoGrid>
-          <InfoItem label="销售履约单号" mono emph>{current.code}</InfoItem>
+          <InfoItem label="销售履约单号" mono emph>{fulfillmentNoOf(current.code, current.parentCode)}</InfoItem>
           {current.parentCode && <InfoItem label="关联母销售单" mono>{current.parentCode}</InfoItem>}
           <InfoItem label="客户">{current.customerName}（{current.customerType}）</InfoItem>
           <InfoItem label="订单金额" mono emph>{money(current.totalAmount)}</InfoItem>
@@ -228,7 +229,7 @@ export default function SelfOrderDetailDrawer({ orderId, onClose }: { orderId: s
       <DrawerSection title="履约时间线">
         <div style={{ display: 'flex', alignItems: 'center', gap: 8, marginBottom: 12 }}>
           {(() => { const st = stageOfOrder(current); const sc = FULFILLMENT_STAGE_COLORS[st]; return pill(sc.bg, sc.color, FULFILLMENT_STAGE_LABELS[st]); })()}
-          <span style={{ fontSize: 12, color: 'var(--color-neutral-400)' }}>待接单 → 已接单 → 运输中 → 已妥投 → 已确收（按发货单确收）</span>
+          <span style={{ fontSize: 12, color: 'var(--color-neutral-400)' }}>待接单 → 已接单 → 运输中 → 已妥投 → 已确收（按包裹确收）</span>
         </div>
         <div style={{ display: 'grid', gridTemplateColumns: 'repeat(5, minmax(0, 1fr))', gap: 12 }}>
           {fulfillmentTimes(current).map((t) => (

@@ -22,7 +22,7 @@ import { CUSTOMER_COL_WIDTH, PARTNER_COL_WIDTH } from './SalesOrders';
 import { EXTERNAL_PLATFORM_LABELS, EXTERNAL_CHANNEL_LABELS, SOURCE_TAG_LABELS, platformLabelOf } from '../../data/externalOrders';
 import { fulfillmentNoOf } from '../../utils/orderCodes';
 import { regionTextOf } from '../../data/regions';
-import { buildFamilies, familyStatesOf, fulfillStateOf, orderProgressOf, receiveStateOf, invoiceStateOf, FAMILY_STATE_COLORS } from '../../utils/salesOrderFamily';
+import { buildFamilies, familyStatesOf, fulfillStateOf, orderProgressOf, receiveStateOf, invoiceStateOf, FAMILY_STATE_COLORS, fulfillmentUnitsOf } from '../../utils/salesOrderFamily';
 
 const money = (n: number) => `¥${n.toLocaleString()}`;
 
@@ -35,7 +35,7 @@ const statePill = (text: string) => {
   return pill(c.bg, c.color, text);
 };
 
-/** 销售履约单号：未拆分的销售单本身即履约单（用母销售单编号，与发货单同基号）；拆分后取子履约单编号（与履约单履约列表同口径） */
+/** 销售履约单号：未拆分的销售单本身即履约单（母单虚拟 LY11）；拆分后取子履约单编号（与履约单履约列表同口径） */
 const fulfillmentCodeOf = (o: { code: string; parentCode?: string }): string => fulfillmentNoOf(o.code, o.parentCode);
 /** 销售单号：子履约单指向母销售单；未拆分时为自身 */
 const salesOrderCodeOf = (o: { code: string; parentCode?: string }): string => o.parentCode ?? o.code;
@@ -70,20 +70,18 @@ export default function SalesSettlement() {
     return `${brands.size}种/${qty}份`;
   };
 
-  /** 履约单元：子履约单 + 未被拆分的母销售单（已分发、未取消），仅展示已纳入销售结算单的（自分发/履约列表抽离进入本页） */
+  /** 履约单元：统一取 fulfillmentUnitsOf（子履约单 + 在履约中的母单虚拟 LY11），仅展示已纳入销售结算单的 */
   const units = useMemo(() => {
-    const childCodes = new Set(orders.filter((o) => o.parentCode).map((o) => o.code));
-    const rootHasChild = new Set(orders.filter((o) => childCodes.has(o.code) || o.parentCode).map((o) => o.parentCode ?? o.code));
-    return orders
-      .filter((o) => !['unprocessed', 'pending', 'comparing', 'cancelled'].includes(o.processStatus))
-      .filter((o) => !o.parentCode && !rootHasChild.has(o.code) || o.parentCode)
-      .filter((o) => !!statementOfOrder(statements, o.id))
-      .map((o) => {
+    return families
+      .flatMap((f) => fulfillmentUnitsOf(f).map((u) => ({ o: u.underlying, rootCode: f.rootCode })))
+      .filter(({ o }) => !['unprocessed', 'pending', 'comparing', 'cancelled'].includes(o.processStatus))
+      .filter(({ o }) => !!statementOfOrder(statements, o.id))
+      .map(({ o, rootCode }) => {
         const pos = poDocs.filter((d) => d.childOrderId === o.id);
         const stmt = statementOfOrder(statements, o.id);
         return {
           order: o,
-          rootCode: o.parentCode ?? o.code,
+          rootCode,
           stmt,
           stage: statementStage(stmt),
           received: receiveStateOf(o, pos),
@@ -93,12 +91,12 @@ export default function SalesSettlement() {
         };
       })
       .sort((a, b) => b.order.entryTime.localeCompare(a.order.entryTime));
-  }, [orders, statements, poDocs]);
+  }, [families, statements, poDocs]);
 
   const filtered = useMemo(() => {
     const kw = keyword.trim();
     if (!kw) return units;
-    return units.filter((u) => u.order.code.includes(kw) || u.order.customerName.includes(kw) || (u.stmt?.code ?? '').includes(kw));
+    return units.filter((u) => fulfillmentCodeOf(u.order).includes(kw) || u.order.customerName.includes(kw) || (u.stmt?.code ?? '').includes(kw));
   }, [units, keyword]);
 
   useEffect(() => {
@@ -215,7 +213,16 @@ export default function SalesSettlement() {
         {(() => {
           const fam = families.find((f) => f.rootCode === view?.root);
           if (!fam) return null;
-          return <SalesOrderDetailTabs family={fam} poDocs={purchaseDocs} initialTab={view?.child ?? 'info'} />;
+          return (
+            <SalesOrderDetailTabs
+              key={`${fam.rootCode}-${view?.child ?? 'ful'}`}
+              family={fam}
+              poDocs={purchaseDocs}
+              salesOrderCode={fam.rootCode}
+              fulfillmentCode={view?.child}
+              defaultTab="fulfillment"
+            />
+          );
         })()}
       </DetailDrawer>
     </>

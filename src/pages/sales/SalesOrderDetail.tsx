@@ -1,4 +1,4 @@
-import { useMemo, useState, type ReactNode } from 'react';
+import { useEffect, useMemo, useState, type ReactNode } from 'react';
 import { productDisplayName, specOfProduct } from '../../utils/productSpec';
 import { useNavigate, useParams, useSearchParams } from 'react-router-dom';
 import ContentHeader from '../../components/layout/ContentHeader';
@@ -17,6 +17,7 @@ import {
   type OrderFamily,
 } from '../../utils/salesOrderFamily';
 import { fulfillmentTimes } from '../../utils/fulfillment';
+import { fulfillmentNoOf } from '../../utils/orderCodes';
 import { DELIVERY_MODE_LABELS, type ExternalOrder, type PurchaseDoc } from '../../types';
 
 const money = (n: number) => `¥${n.toLocaleString()}`;
@@ -325,7 +326,7 @@ export function FulfillmentProgressBlock({ order, poDocs }: { order: ExternalOrd
           const partnerChain = order.processStatus === 'processed' && order.path === 'distribute' && !!order.partnerName;
           const canDemoShip = partnerChain && order.partnerStatus === 'accepted';
           const hint = stage === 'transit'
-            ? '物流已妥投：可在下方发货情况中按发货单「确认收货」，全部发货单确收后履约单进入已确收，随后在「履约单结算」页发起对账'
+            ? '物流已妥投：可在下方包裹明细中按包裹「确认收货」，全部包裹确收后履约单进入已确收，随后在「履约单结算」页发起对账'
             : stage === 'shipping'
               ? '物流状态以联机查询物流公司的结果为准，查询到妥投后进入已妥投'
               : canDemoShip
@@ -347,10 +348,10 @@ export function FulfillmentProgressBlock({ order, poDocs }: { order: ExternalOrd
         const selfPkgs = (order.selfShipments ?? []).map((x) => ({ id: x.id, no: x.packageNo, company: x.logisticsCompany, tracking: x.trackingNo, status: x.status as string, settled: x.settled, shippedAt: x.shippedAt, deliveredAt: x.deliveredAt, confirmedAt: x.confirmedAt, items: x.items.map((i) => `${productDisplayName(i.productName, i.productId)}×${i.qty}`).join('、'), itemsList: x.items, warehouseName: x.warehouseName, poCode: undefined, supplierName: undefined }));
         const all = [...poPkgs, ...selfPkgs];
         return all.length === 0 ? (
-          <div style={{ fontSize: 'var(--text-sm)', color: 'var(--color-neutral-400)', padding: 'var(--space-2) 0' }}>暂无发货包裹（发货后此处按包裹 1、包裹 2… 展示物流信息）</div>
+          <div style={{ fontSize: 'var(--text-sm)', color: 'var(--color-neutral-400)', padding: 'var(--space-2) 0' }}>暂无包裹（一次发货可含多个内部包裹，共享内部 shipmentId，不生成对外发货单号）</div>
         ) : (
           <table className="detail-inline-table">
-            <thead><tr><th style={{ width: 70 }}>包裹</th><th style={{ width: 170 }}>发货单号</th><th>物流公司 / 单号</th><th>商品</th><th style={{ width: 150 }}>状态</th></tr></thead>
+            <thead><tr><th style={{ width: 70 }}>包裹</th><th style={{ width: 190 }}>包裹标识（内部）</th><th>物流公司 / 单号</th><th>商品</th><th style={{ width: 170 }}>状态</th></tr></thead>
             <tbody>
               {all.map((x, i) => (
                 <tr key={x.no + i}>
@@ -368,7 +369,7 @@ export function FulfillmentProgressBlock({ order, poDocs }: { order: ExternalOrd
                   <td style={{ fontSize: 'var(--text-sm)' }}>{x.items}</td>
                   <td>
                     {pill(x.status === 'confirmed' ? '已确收' : x.status === 'delivered' ? '妥投' : '运输中')}
-                    {/* 确收按发货单：已妥投的发货单可单独确认收货，全部确收后履约单进入已确收 */}
+                    {/* 确收按包裹：已妥投的包裹可单独确认收货，全部包裹确收后履约单进入已确收 */}
                     {x.status === 'delivered' && (
                       <Button size="sm" variant="ghost" style={{ marginLeft: 6 }} onClick={() => useOrderFlowStore.getState().confirmShipment(order.id, x.id)}>确认收货</Button>
                     )}
@@ -417,7 +418,7 @@ function FulfillmentUnitDetail({ family, poDocs, code }: { family: OrderFamily; 
     <>
       {/* 履约单信息：字段直接展示（不设分区标题与横线） */}
       <InfoGrid cols={4}>
-        <InfoItem label="履约单编号" mono emph>{current.code}</InfoItem>
+        <InfoItem label="履约单编号" mono emph>{fulfillmentNoOf(current.code, current.parentCode)}</InfoItem>
         <InfoItem label="订单进度">{pill(orderProgressOf(current, currentPos))}</InfoItem>
         <InfoItem label={current.parentCode ? '关联销售单' : '单据性质'}>{current.parentCode ?? (children.length > 0 ? '母销售单（已拆分）' : '母销售单（未拆分，即履约单）')}</InfoItem>
         <InfoItem label="生成时间" mono>{fmtDateTime(current.history?.[0]?.time ?? current.entryTime)}</InfoItem>
@@ -509,23 +510,91 @@ function FulfillmentUnitDetail({ family, poDocs, code }: { family: OrderFamily; 
   );
 }
 
-/** 销售单详情 Tab 视图：销售单信息 / 履约单01 / 履约单02… 分开以 Tab 展示（列表「查看」抽屉与本详情页共用） */
-export function SalesOrderDetailTabs({ family, poDocs, initialTab = 'info' }: {
+/** 共享详情入口上下文：统一由「查看」按钮显式传入，不在本地记忆上次标签 */
+export interface SalesOrderDetailEntry {
+  salesOrderCode: string;
+  fulfillmentCode?: string;
+  defaultTab?: 'sales' | 'fulfillment';
+}
+
+/** 销售单详情 Tab 视图：销售单信息 / 各履约单 Tab（列表「查看」抽屉、详情页与各入口共用） */
+export function SalesOrderDetailTabs({ family, poDocs, salesOrderCode, fulfillmentCode, defaultTab, onDegrade }: {
   family: OrderFamily;
   poDocs: PurchaseDoc[];
-  /** 初始展示的 Tab：'info' = 销售单信息；其余为履约单对应底层订单编号（子单「查看」进入默认定位该履约单） */
-  initialTab?: string;
+  salesOrderCode?: string;
+  fulfillmentCode?: string;
+  /** sales = 默认销售单信息标签；fulfillment = 默认当前履约单标签（不传时按 fulfillmentCode 推断） */
+  defaultTab?: 'sales' | 'fulfillment';
+  onDegrade?: (msg: string) => void;
 }) {
+  const [, setSearchParams] = useSearchParams();
   const units = useMemo(() => fulfillmentUnitsOf(family), [family]);
+  const soCode = salesOrderCode ?? family.rootCode;
+  const [expanded, setExpanded] = useState(false);
+
+  const resolveUnit = (code?: string) => {
+    if (!code) return undefined;
+    return units.find((u) => u.code === code || u.underlying.code === code || u.underlying.id === code);
+  };
+  const unitValid = (u: ReturnType<typeof resolveUnit>) =>
+    !!u && u.underlying.processStatus !== 'cancelled' && u.underlying.fulfillment?.stage !== 'cancelled';
+
+  /** 根据本次入口上下文解析默认标签；失效/作废/已合并/非法入参降级为销售单标签并提示 */
+  const resolveEntry = () => {
+    const wantsFulfillment = defaultTab === 'fulfillment' || (!defaultTab && !!fulfillmentCode);
+    if (!wantsFulfillment) return { active: 'info', notice: '' };
+    const target = resolveUnit(fulfillmentCode);
+    if (!unitValid(target)) {
+      return { active: 'info', notice: '目标履约单不存在、已作废或已合并，已回退到销售单信息标签。' };
+    }
+    return { active: target!.underlying.code, notice: '' };
+  };
+
+  const initial = resolveEntry();
+  const [active, setActive] = useState<string>(initial.active);
+  const [degradeNotice, setDegradeNotice] = useState(initial.notice);
+
+  /** 不记忆上次标签：每次入口上下文变化都按本次入参重新定位 */
+  useEffect(() => {
+    const next = resolveEntry();
+    setActive(next.active);
+    setDegradeNotice(next.notice);
+    if (next.notice) onDegrade?.(next.notice);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [family.rootCode, fulfillmentCode, defaultTab]);
+
+  /** URL 状态同步（?so=&ful=&tab=），支持直达、刷新与分享 */
+  useEffect(() => {
+    const unit = resolveUnit(active);
+    setSearchParams((prev) => {
+      const next = new URLSearchParams(prev);
+      if (next.get('so') === soCode && next.get('ful') === (unit?.code ?? null) && next.get('tab') === (unit ? unit.code : 'sales')) return prev;
+      next.set('so', soCode);
+      if (unit) {
+        next.set('ful', unit.code);
+        next.set('tab', unit.code);
+      } else {
+        next.delete('ful');
+        next.set('tab', 'sales');
+      }
+      return next;
+    }, { replace: true });
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [active, soCode, units]);
+
   const isUnitCode = (code: string) => units.some((u) => u.underlying.code === code);
-  const [active, setActive] = useState<string>(initialTab === 'info' || isUnitCode(initialTab) ? initialTab : 'info');
+  const activeUnit = resolveUnit(active);
+  /** >9 个履约单标签：默认折叠前 8 个 + 当前标签，支持展开全部与横向滚动 */
+  const visibleUnits = units.length > 9 && !expanded
+    ? units.filter((u, i) => i < 8 || (!!activeUnit && u.underlying.code === activeUnit.underlying.code))
+    : units;
 
   const tabBtn = (code: string, label: string) => (
     <button
       key={code}
       onClick={() => setActive(code)}
       style={{
-        padding: '6px 14px', borderRadius: 'var(--radius-md)', cursor: 'pointer',
+        padding: '6px 14px', borderRadius: 'var(--radius-md)', cursor: 'pointer', whiteSpace: 'nowrap', flexShrink: 0,
         border: `1px solid ${active === code ? 'var(--color-module-current-base)' : 'var(--color-neutral-200)'}`,
         background: active === code ? 'var(--color-module-current-lightest)' : 'var(--color-neutral-0)',
         color: active === code ? 'var(--color-module-current-base)' : 'var(--color-neutral-600)',
@@ -539,10 +608,25 @@ export function SalesOrderDetailTabs({ family, poDocs, initialTab = 'info' }: {
   const showInfo = active === 'info' || !isUnitCode(active);
   return (
     <>
-      {/* 顶部 Tab：销售单信息 + 各履约单 */}
-      <div style={{ display: 'flex', gap: 'var(--space-2)', marginBottom: 'var(--space-4)', flexWrap: 'wrap' }}>
-        {tabBtn('info', '销售单信息')}
-        {units.map((u) => tabBtn(u.underlying.code, `履约单${String(u.seq).padStart(2, '0')} · ${u.code}`))}
+      {degradeNotice && (
+        <div style={{ marginBottom: 'var(--space-3)', padding: '8px 14px', borderRadius: 10, background: '#FFF8E9', color: '#9A7A1C', fontSize: 'var(--text-sm)' }}>
+          {degradeNotice}
+        </div>
+      )}
+      {/* 顶部 Tab：销售单信息 + 各履约单（>9 个时折叠/滚动） */}
+      <div style={{ display: 'flex', gap: 'var(--space-2)', marginBottom: 'var(--space-4)', alignItems: 'center' }}>
+        <div style={{ display: 'flex', gap: 'var(--space-2)', overflowX: 'auto', flex: 1, paddingBottom: 2 }}>
+          {tabBtn('info', '销售单信息')}
+          {visibleUnits.map((u) => tabBtn(u.underlying.code, `履约单${String(u.seq).padStart(2, '0')} · ${u.code}`))}
+          {units.length > 9 && (
+            <button
+              onClick={() => setExpanded((v) => !v)}
+              style={{ padding: '6px 12px', borderRadius: 'var(--radius-md)', border: '1px dashed var(--color-neutral-300)', background: 'var(--color-neutral-0)', color: 'var(--color-neutral-600)', fontSize: 'var(--text-sm)', cursor: 'pointer', whiteSpace: 'nowrap', flexShrink: 0 }}
+            >
+              {expanded ? '收起' : `展开全部（${units.length}）`}
+            </button>
+          )}
+        </div>
       </div>
       {showInfo
         ? <MotherOrderInfoSection family={family} />
@@ -564,7 +648,29 @@ export default function SalesOrderDetail() {
   const orders = useOrderFlowStore((s) => s.orders);
   const poDocs = usePurchaseStore((s) => s.docs);
 
-  const family = useMemo(() => buildFamilies(orders).find((f) => f.rootCode === rootCode) ?? null, [orders, rootCode]);
+  const families = useMemo(() => buildFamilies(orders), [orders]);
+  const soParam = searchParams.get('so') ?? '';
+  /** 兼容旧链接：路由参数可能是母单号，也可能是履约单号 */
+  const familiesMatch = families.filter((f) =>
+    f.rootCode === (soParam || rootCode)
+    || f.rootCode === rootCode
+    || f.all.some((o) => o.code === rootCode || o.parentCode === rootCode),
+  );
+  const family = familiesMatch[0] ?? null;
+  const legacyOrder = useMemo(() => orders.find((o) => o.code === rootCode) ?? null, [orders, rootCode]);
+  const fulParam = searchParams.get('ful') ?? searchParams.get('child') ?? '';
+  const tabParam = searchParams.get('tab') ?? '';
+  /** 旧链接（无 so/ful/tab）与履约单直达：默认当前履约单标签；销售单直达：默认销售单标签 */
+  const fulfillmentCode = fulParam || (legacyOrder ? fulfillmentNoOf(legacyOrder.code, legacyOrder.parentCode) : '');
+  const defaultTab: 'sales' | 'fulfillment' = tabParam === 'sales'
+    ? 'sales'
+    : fulfillParamDefault(fulfillmentCode, tabParam, !!fulParam);
+
+  function fulfillParamDefault(ful: string, tab: string, hasFulParam: boolean): 'sales' | 'fulfillment' {
+    if (tab && tab !== 'sales') return 'fulfillment';
+    if (hasFulParam) return 'fulfillment';
+    return ful ? 'fulfillment' : 'sales';
+  }
 
   if (!family) {
     return (
@@ -572,7 +678,7 @@ export default function SalesOrderDetail() {
         <ContentHeader title="销售单详情" breadcrumbs={['销售', '销售单管理', '销售单列表', '销售单详情']} />
         <div className="content-body">
           <Card style={{ padding: 'var(--space-6)', textAlign: 'center', fontSize: 'var(--text-sm)', color: 'var(--color-neutral-400)' }}>
-            未找到销售单 {rootCode}，可能已被删除或拆分变更。
+            未找到销售单 {soParam || rootCode}，可能已被删除或拆分变更。
             <div style={{ marginTop: 'var(--space-3)' }}>
               <Button variant="ghost" onClick={() => navigate('/sales/sales-orders')}>返回销售订单</Button>
             </div>
@@ -590,10 +696,16 @@ export default function SalesOrderDetail() {
         actions={<Button variant="ghost" onClick={() => navigate('/sales/sales-orders')}>返回列表</Button>}
       />
       <div className="content-body">
-        {/* 销售单信息 / 履约单01 / 履约单02… 分开以 Tab 展示（?child= 定位默认履约单 Tab） */}
+        {/* 共享详情：显式入参 { salesOrderCode, fulfillmentCode, defaultTab }，URL ?so=&ful=&tab= */}
         <Card>
           <div className="detail-page-body">
-            <SalesOrderDetailTabs family={family} poDocs={poDocs} initialTab={searchParams.get('child') ?? 'info'} />
+            <SalesOrderDetailTabs
+              family={family}
+              poDocs={poDocs}
+              salesOrderCode={family.rootCode}
+              fulfillmentCode={fulfillmentCode || undefined}
+              defaultTab={defaultTab}
+            />
           </div>
         </Card>
       </div>

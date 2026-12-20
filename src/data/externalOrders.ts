@@ -7,12 +7,12 @@ import type { ExternalOrder, ExternalOrderItem, ExternalPlatform, FulfillmentSta
 import { customerItems, CUSTOMER_TYPE_LABELS } from './customers';
 import { teaProducts } from './teaProducts';
 import { platformItems } from './platforms';
-import { registerShipmentNo, soDigitsOf } from '../utils/orderCodes';
+import { makeFulfillmentCode } from '../utils/orderCodes';
 
 const minutesLater = (m: number) => Date.now() + m * 60 * 1000;
 
-/** 销售履约单编号：`XSLY-` + 销售单 10 位数字 + 2 位序号（01 起） */
-const lyCode = (soCode: string, seq: number): string => `XSLY-${soDigitsOf(soCode)}${String(seq).padStart(2, '0')}`;
+/** 销售履约单编号：`<母销售单编号>-LY<m><n>`；拆单按全局顺延，n=1 */
+const lyCode = (soCode: string, mValue: number): string => makeFulfillmentCode(soCode, mValue, 1);
 
 /** 示例数据一律以客户主数据为唯一依据：取客户档案 */
 const customerOf = (name: string) => {
@@ -99,13 +99,13 @@ const baseSeeds: ExternalOrder[] = [
     processStatus: 'pending',
     history: [
       { time: '2026-12-14', action: '直连推送订单', detail: '抖音商城 API 自动同步' },
-      { time: '2026-12-14', action: '拆单', detail: '拆出子履约单 XSLY-261214000501、XSLY-261214000502，均挂本母销售单下' },
+      { time: '2026-12-14', action: '拆单', detail: '拆出子履约单 XS-2612140005-LY11、XS-2612140005-LY12，均挂本母销售单下' },
     ],
   },
 
   /* ── XS-2612140005 子履约单 LY01（碧螺春 · 已指定转派服务商云茶，待接单） ── */
   {
-    id: 'eo8_ly1', code: 'XSLY-261214000501', parentCode: 'XS-2612140005',
+    id: 'eo8_ly1', code: 'XS-2612140005-LY11', parentCode: 'XS-2612140005',
     platform: 'douyin', externalOrderNo: 'DY-99012218',
     ...customerSnapshot('茶里王国'),
     items: [productLine('2', 25)],
@@ -124,7 +124,7 @@ const baseSeeds: ExternalOrder[] = [
 
   /* ── XS-2612140005 子履约单 LY02（寿眉 · 待分发） ── */
   {
-    id: 'eo8_ly2', code: 'XSLY-261214000502', parentCode: 'XS-2612140005',
+    id: 'eo8_ly2', code: 'XS-2612140005-LY12', parentCode: 'XS-2612140005',
     platform: 'douyin', externalOrderNo: 'DY-99012218',
     ...customerSnapshot('茶里王国'),
     items: [productLine('15', 30)],
@@ -269,7 +269,7 @@ const baseSeeds: ExternalOrder[] = [
     partnerStatus: 'shipping',
     fulfillment: { stage: 'shipping', arriveTime: '2026-12-13 09:30', acceptTime: '2026-12-13 10:05', shipTime: '2026-12-13 16:40' },
     selfShipments: [{
-      id: 'ss_eo3_pt', packageNo: 'XSLY-261212000101-FH01',
+      id: 'ss_eo3_pt', shipmentId: 'SHP-EO3-01', packageNo: 'PKG-2612120001-01',
       source: 'partner',
       warehouseId: 'partner', warehouseName: '杭州云茶供应链管理有限公司发货仓',
       logisticsCompany: '顺丰速运', trackingNo: 'SF139088231109',
@@ -280,7 +280,7 @@ const baseSeeds: ExternalOrder[] = [
       { time: '2026-12-12', action: '直连推送订单', detail: '抖音平台 API 同步' },
       { time: '2026-12-12', action: '报备命中自动转出', detail: '命中地区报备 BB20261013004（国网采购中心 · 江苏南京）→ 云茶供应链 · 等待合作商接单' },
       { time: '2026-12-13', action: '合作商接单', detail: '云茶供应链已接单备货 → 已处理' },
-      { time: '2026-12-13', action: '合作商发货', detail: '发货单 XSLY-261212000101-FH01 · 顺丰速运 SF139088231109 · 雨花茶·特级×30 → 履约运输中' },
+      { time: '2026-12-13', action: '合作商发货', detail: '包裹 PKG-2612120001-01 · 顺丰速运 SF139088231109 · 雨花茶·特级×30 → 履约运输中' },
     ],
   },
 
@@ -316,7 +316,7 @@ const baseSeeds: ExternalOrder[] = [
     invoiceStatus: 'invoiced',
     path: 'self',
     selfShipments: [{
-      id: 'ss_eo4_1', packageNo: 'XSLY-261210000101-FH01',
+      id: 'ss_eo4_1', shipmentId: 'SHP-EO4-01', packageNo: 'PKG-2612100001-01',
       warehouseId: 'wh-ind-04', warehouseName: '福鼎分仓',
       logisticsCompany: '京东物流', trackingNo: 'JD0031874520',
       items: [{ productId: '13', productName: '白毫银针·特级', qty: 10 }],
@@ -970,39 +970,78 @@ function buildDemoOrders(): ExternalOrder[] {
       hist.push({ time: D(s), action: '以销定采', detail: `入库制采购单（${sup.name}）` });
       hist.push({ time: D(s), action: '到货入库', detail: '采购到货验收入库 · 待出库发货' });
     } else if (stage === 2) {
-      // 分仓直发：两仓两包裹（各自快递单号），第二包少发 1 件 → 演示「部分发货」（已发 N-1/M，剩余仍为已接单）
-      extra.processStatus = 'processed';
-      extra.fulfillment = { stage: 'shipping', arriveTime: `${D(s)} 09:12`, acceptTime: `${D(s)} 10:26`, shipTime: `${D(s)} 14:08` };
+      /* 分仓直发部分发货（方案 A）：母销售单 + LY11 未发剩余（原号）+ LY12 本次发出部分（同 m 下一 n）；
+         一次发货两包裹挂同一履约单的同一条发货记录（内部 shipmentId），包裹号仅内部标识 */
       const half = Math.floor(items[0].quantity / 2) || 1;
       const remainFirst = Math.max(1, items[0].quantity - half - 1);
-      extra.selfShipments = [
-        {
-          id: `ss_${s}_1`, packageNo: `${lyCode(code, 1)}-FH01`,
-          warehouseId: 'wh-ind-01', warehouseName: '杭州总仓',
-          logisticsCompany: '顺丰速运', trackingNo: `SF${7000000000 + s * 13579}`,
-          items: [{ productId: items[0].productId, productName: items[0].productName, qty: half }],
-          status: 'shipped', shippedAt: `${D(s)} 10:12`,
-        },
-        {
-          id: `ss_${s}_2`, packageNo: `${lyCode(code, 1)}-FH02`,
-          warehouseId: 'wh-ind-03', warehouseName: '苏州分仓',
-          logisticsCompany: '德邦物流', trackingNo: `DB${7000000000 + s * 24681}`,
-          items: [
-            { productId: items[0].productId, productName: items[0].productName, qty: remainFirst },
-            ...items.slice(1).map((it) => ({ productId: it.productId, productName: it.productName, qty: it.quantity })),
+      const shippedItems = items.map((it, idx) => (idx === 0 ? { ...it, quantity: it.quantity - 1 } : it));
+      const remainItems = [{ ...items[0], quantity: 1 }];
+      const shipTime = `${D(s)} 14:08`;
+      const mother = buildOne(s, {
+        items, processStatus: 'processed',
+        history: [{ time: D(s), action: '选择自营路径', detail: '进入自营工作台 · 等待接单' }],
+        extra: { code } as Partial<ExternalOrder>,
+      });
+      const cRemain = buildOne(s, {
+        items: remainItems, processStatus: 'processed', history: [],
+        extra: {
+          id: `demo_${s}_remain`, code: lyCode(code, 1), parentCode: code,
+          path: 'self', selfPo: extra.selfPo,
+          fulfillment: { stage: 'accepted', arriveTime: `${D(s)} 09:12`, acceptTime: `${D(s)} 10:26` },
+          history: [
+            { time: D(s), action: '拆单生成子订单', detail: '部分发货：未发剩余保留原履约单号（LY11）' },
+            { time: D(s), action: '接单（自营）', detail: '履约已接单' },
+            { time: D(s), action: '部分发货', detail: '本次发出部分拆出 XS-…LY12，本单保留 1 件未发剩余' },
           ],
-          status: 'delivered', shippedAt: `${D(s)} 10:40`, deliveredAt: `${D(s)} 18:20`,
-        },
-      ];
-      hist.push({ time: D(s), action: '采购&发货（分仓直发）', detail: `杭州总仓 顺丰 SF${7000000000 + s * 13579} + 苏州分仓 德邦 DB${7000000000 + s * 24681} → 部分发货（尚有 1 件未发）` });
-      hist.push({ time: D(s), action: '物流妥投', detail: `DB${7000000000 + s * 24681} 已投递（部分包裹在途）` });
+        } as Partial<ExternalOrder>,
+      });
+      const cShipped = buildOne(s, {
+        items: shippedItems, processStatus: 'processed', history: [],
+        extra: {
+          id: `demo_${s}_shipped`, code: lyCode(code, 2), parentCode: code,
+          path: 'self',
+          fulfillment: { stage: 'shipping', arriveTime: `${D(s)} 09:12`, acceptTime: `${D(s)} 10:26`, shipTime },
+          selfShipments: [
+            {
+              id: `ss_${s}_1`, shipmentId: `SHP-D${s}-01`, packageNo: `PKG-D${s}-01`,
+              warehouseId: 'wh-ind-01', warehouseName: '杭州总仓',
+              logisticsCompany: '顺丰速运', trackingNo: `SF${7000000000 + s * 13579}`,
+              items: [{ productId: items[0].productId, productName: items[0].productName, qty: half }],
+              status: 'shipped', shippedAt: `${D(s)} 10:12`,
+            },
+            {
+              id: `ss_${s}_2`, shipmentId: `SHP-D${s}-01`, packageNo: `PKG-D${s}-02`,
+              warehouseId: 'wh-ind-03', warehouseName: '苏州分仓',
+              logisticsCompany: '德邦物流', trackingNo: `DB${7000000000 + s * 24681}`,
+              items: [
+                { productId: items[0].productId, productName: items[0].productName, qty: remainFirst },
+                ...items.slice(1).map((it) => ({ productId: it.productId, productName: it.productName, qty: it.quantity })),
+              ],
+              status: 'delivered', shippedAt: `${D(s)} 10:40`, deliveredAt: `${D(s)} 18:20`,
+            },
+          ],
+          history: [
+            { time: D(s), action: '拆单生成子订单', detail: '部分发货：本次发出部分生成新履约单（LY12）' },
+            { time: D(s), action: '采购&发货（分仓直发）', detail: `杭州总仓 顺丰 SF${7000000000 + s * 13579} + 苏州分仓 德邦 DB${7000000000 + s * 24681} → 一次发货两包裹` },
+            { time: D(s), action: '物流妥投', detail: `DB${7000000000 + s * 24681} 已投递（部分包裹在途）` },
+          ],
+        } as Partial<ExternalOrder>,
+      });
+      for (const c of [mother, cRemain, cShipped]) {
+        c.platform = mother.platform; c.externalOrderNo = mother.externalOrderNo; c.salesPath = mother.salesPath;
+        c.customerName = mother.customerName; c.customerType = mother.customerType; c.customerRegion = mother.customerRegion;
+        c.receiver = mother.receiver; c.receiverPhone = mother.receiverPhone; c.receiverAddress = mother.receiverAddress;
+        c.entryTime = mother.entryTime;
+      }
+      orders.push(mother, cRemain, cShipped);
+      continue;
     } else {
       // 以销定采（直发客户）：供应商直发包裹已妥投，履约妥投待确认收货
       extra.processStatus = 'processed';
       extra.fulfillment = { stage: 'transit', arriveTime: `${D(s)} 09:12`, acceptTime: `${D(s)} 10:26`, shipTime: `${D(s)} 14:08`, deliverTime: `${D(s)} 18:40` };
       extra.selfPo = { supplierId: sup.id, supplierName: sup.name, mode: 'direct', purchaseDate: D(s) };
       extra.selfShipments = [{
-        id: `ss_${s}_3`, packageNo: `${lyCode(code, 1)}-FH01`,
+        id: `ss_${s}_3`, shipmentId: `SHP-D${s}-03`, packageNo: `PKG-D${s}-03`,
         warehouseId: 'wh-ind-01', warehouseName: '杭州总仓',
         logisticsCompany: '中通快递', trackingNo: `ZT${7000000000 + s * 35791}`,
         items: items.map((it) => ({ productId: it.productId, productName: it.productName, qty: it.quantity })),
@@ -1011,7 +1050,7 @@ function buildDemoOrders(): ExternalOrder[] {
       hist.push({ time: D(s), action: '以销定采（直发客户）', detail: `直发采购单（${sup.name}）· 供应商直发客户` });
       hist.push({ time: D(s), action: '物流妥投', detail: '供应商直发包裹已全部投递 → 妥投' });
     }
-    /* code 一并回传：包裹号（`${code}-FH0x`）以该编号为前缀，避免 buildOne 二次分配编号导致前缀错位 */
+    /* code 一并回传：同一履约单的包裹共享内部 shipmentId，不生成对外发货单号 */
     orders.push(buildOne(s, { items, processStatus: 'processed', history: hist, extra: { ...extra, code } as Partial<ExternalOrder> }));
   }
   const psList = ['accepted', 'accepted', 'shipping', 'shipping', 'transit', 'transit'] as const;
@@ -1144,11 +1183,6 @@ for (const o of externalOrderSeeds) {
   o.selfShipments = undefined;
   o.selfPo = undefined;
   o.reportMatches = undefined;
-}
-
-/* 种子里的既有发货单号登记到全局序号表：后续真实发货（自营出库 / 采购直发 / 合作商发货）在同一履约单内续号不重复 */
-for (const o of externalOrderSeeds) {
-  (o.selfShipments ?? []).forEach((p) => registerShipmentNo(p.packageNo));
 }
 
 /* ── 客户档案关联（2026-11-28 起：销售单按客户编号关联客户） ──

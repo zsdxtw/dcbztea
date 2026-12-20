@@ -301,6 +301,21 @@
 .partner-shell .btn-primary.btn-secondary-fill { background: var(--color-module-inventory-base); box-shadow: none; }
 .partner-shell .btn-primary.btn-secondary-fill:hover { background: var(--color-module-inventory-dark); box-shadow: none; }
 .partner-shell .btn-ghost:hover { background: #F0F2F0; }
+/* 订单列表行内操作：纯文字链接样式（主操作辅助色，次操作主题色，均不加粗，悬停加下划线） */
+.partner-shell .pk-row-actions { gap: 14px; }
+.partner-shell .pk-row-actions .btn,
+.partner-shell .pk-row-actions .btn.btn-secondary-fill {
+  height: auto; padding: 0; border: 0; border-radius: 0;
+  background: transparent; box-shadow: none;
+  color: var(--pk-accent); font-size: 13px; font-weight: 500; line-height: 1.4; white-space: nowrap;
+  transition: color 0.15s ease;
+}
+.partner-shell .pk-row-actions .btn:hover {
+  background: transparent; box-shadow: none; filter: none;
+  color: var(--pk-accent-dark); text-decoration: underline; text-underline-offset: 3px;
+}
+.partner-shell .pk-row-actions .btn.btn-secondary-fill { color: var(--color-module-inventory-base); font-weight: 600; }
+.partner-shell .pk-row-actions .btn.btn-secondary-fill:hover { color: var(--color-module-inventory-dark); }
 
 /* ── 抽屉 / 弹窗覆盖 ────────────────────────────────────── */
 .partner-shell .drawer-overlay,

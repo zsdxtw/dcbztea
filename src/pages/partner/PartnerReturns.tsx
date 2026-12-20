@@ -4,7 +4,7 @@
  * 受理 / 拒绝 → 联系客户寄回并登记寄回物流 → 确认收货质检 → 完成处理（退款确认 / 换货补发物流）。
  * variant='partner'（默认）：按当前登录合作商过滤 handlerType==='partner' 的退货单；
  * variant='self'：自营工作台，展示 handlerType==='self' 的全部退货单。
- * embedded=true 时作为弹窗嵌入订单管理页（省去页头）。
+ * embedded=true 时作为弹窗嵌入订单处理页（省去页头）。
  */
 import { useState, useMemo, useEffect } from 'react';
 import { specOfProduct, productDisplayName } from '../../utils/productSpec';

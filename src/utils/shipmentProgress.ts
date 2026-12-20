@@ -1,11 +1,15 @@
 /**
- * 履约单发货进度与发货单（包裹）行 —— 管理后台 / 自营订单 / 合作商工作台共用口径
+ * 履约单发货进度与包裹行 —— 管理后台 / 自营订单 / 合作商工作台共用口径
+ *
+ * 关系：履约单 : 发货记录 = 1 : 0..1；履约单 : 包裹 = 1 : N。
+ * 同一次发货可含多个包裹，包裹共享同一内部 shipmentId；不再生成 `-FH` 发货单号，
+ * 对外业务键统一使用履约单号，包裹号仅作内部标识。
  *
  * 主状态链不变：待接单 → 已接单 → 运输中 → 已妥投 → 已确收。
  * 「部分」一律用进度副标签表达，不新增主状态：
  * - 未发完：主状态停在已接单，副标签「部分发货 · 已发 x/M 件」
- * - 发完后：部分包裹妥投 = 副标签「部分妥投 a/n」；部分发货单确收 = 副标签「部分确收 a/n」
- * - 确收按发货单进行，全部发货单确收后履约单才进入已确收
+ * - 发完后：部分包裹妥投 = 副标签「部分妥投 a/n」；部分包裹确收 = 副标签「部分确收 a/n」
+ * - 全部包裹确收后履约单才进入已确收
  */
 import type { ExternalOrder, FulfillmentStage, PurchaseDoc } from '../types';
 
@@ -13,13 +17,15 @@ export type PackageStatus = 'shipped' | 'delivered' | 'confirmed';
 
 export interface PackageRow {
   id: string;
-  /** 发货单号：统一展示销售发货单号 */
+  /** 内部包裹标识（不再作为对外发货单号展示） */
   no: string;
+  /** 内部发货记录 ID：同一履约单一次发货的多包裹共享 */
+  shipmentId?: string;
   /** 来源：仓库出库 / 供货方直发 / 合作商发货 */
   source: '仓库出库' | '供货方直发' | '合作商发货';
   /** 来源明细：发货仓库名或供货方名称 */
   sourceName: string;
-  /** 供货方直发对应的采购发货单号 */
+  /** 供货方直发对应的采购发货记录（内部 ID） */
   poCode?: string;
   items: { productId: string; productName: string; qty: number }[];
   logisticsCompany: string;
@@ -38,17 +44,18 @@ export interface ShipProgress {
   /** 是否已全部发出 */
   fullyShipped: boolean;
   packages: PackageRow[];
-  /** 已妥投及已确收的发货单数 */
+  /** 已妥投及已确收的包裹数 */
   delivered: number;
-  /** 已确收的发货单数 */
+  /** 已确收的包裹数 */
   confirmed: number;
 }
 
-/** 履约单下的全部发货单（自营包裹 + 供货方直发包裹；作废的除外） */
+/** 履约单下的全部包裹（自营包裹 + 供货方直发包裹；作废的除外） */
 export function packagesOf(order: Pick<ExternalOrder, 'selfShipments'>, poDocs: PurchaseDoc[]): PackageRow[] {
   const own: PackageRow[] = (order.selfShipments ?? []).map((x) => ({
     id: x.id,
     no: x.packageNo,
+    shipmentId: x.shipmentId ?? x.id,
     source: x.source === 'partner' ? '合作商发货' as const : '仓库出库' as const,
     sourceName: x.warehouseName,
     items: x.items.map((i) => ({ productId: i.productId, productName: i.productName, qty: i.qty })),
@@ -62,8 +69,8 @@ export function packagesOf(order: Pick<ExternalOrder, 'selfShipments'>, poDocs: 
     .filter((x) => x.status !== 'void' && x.destination === 'customer')
     .map((x) => ({
       id: x.id,
-      /* 「销售发货单号」列只展示销售发货单号：历史数据缺 salesShipmentCode 时显示占位，不拿采购发货单号冒充 */
-      no: x.salesShipmentCode ?? '—',
+      no: `${x.code}-P1`,
+      shipmentId: x.id,
       source: '供货方直发' as const,
       sourceName: d.supplierName,
       poCode: x.code,

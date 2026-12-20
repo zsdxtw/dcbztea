@@ -1,5 +1,5 @@
 /**
- * 库存台账 Store（《采购与仓储重塑设计方案》第四、五章）
+ * 库存台账 Store（《采购及仓储模块需求设计说明书》2.8–2.10、四）
  *
  * 唯一台账：按「商品 × 仓库 × 批次」记实物、预留、不可用、在途、可用五个数；
  * 每一次变动都由单据过账写入流水，库存余额不允许页面直接改。
@@ -14,7 +14,7 @@ import type {
 import { independentWarehouses, getStoreWarehouses } from '../data/warehouses';
 import { supplierItems } from '../data/suppliers';
 import { teaProducts } from '../data/teaProducts';
-import { nextShipmentCode, fulfillmentNoOf } from '../utils/orderCodes';
+import { fulfillmentNoOf } from '../utils/orderCodes';
 
 const nowMin = () => new Date().toISOString().slice(0, 16).replace('T', ' ');
 const today = () => new Date().toISOString().slice(0, 10);
@@ -135,7 +135,7 @@ function seedReservations(batches: StockBatch[]): ReservationRecord[] {
   const qty = 15;
   rows[0].reserved += qty;
   return [{
-    id: 'rsv_seed_1', orderId: 'eo9', orderCode: 'XS-2612140001', customerName: '浦发银行',
+    id: 'rsv_seed_1', orderId: 'eo9', orderCode: 'XS-2612140001-LY11', customerName: '浦发银行',
     warehouseId: wh, warehouseName: '杭州总仓', productId: '13', productName: productOf('13')?.name ?? '白毫银针·特级',
     qty, status: 'active', createTime: '2026-12-14 10:20',
   }];
@@ -200,7 +200,7 @@ function seedInventoryDocs(warehouses: Warehouse[], batches: StockBatch[]): Seed
   const outbounds: OutboundDoc[] = [
     {
       id: 'out_seed_1', code: 'XS-2612100001CK01', type: 'sales', sourceCode: 'XS-2612100001',
-      orderId: 'eo4', orderCode: 'XS-2612100001', customerName: '浦发银行',
+      orderId: 'eo4', orderCode: 'XS-2612100001-LY11', customerName: '浦发银行',
       warehouseId: 'wh-ind-01', warehouseName: whName('wh-ind-01'), consign: false,
       items: [{ productId: '13', productName: nameOf('13'), qty: 10, batchNo: batchNo('wh-ind-01', '13'), cost: costOf('13') }],
       logisticsCompany: '顺丰速运', trackingNo: 'SF7301258801', status: 'done',
@@ -208,7 +208,7 @@ function seedInventoryDocs(warehouses: Warehouse[], batches: StockBatch[]): Seed
     },
     {
       id: 'out_seed_2', code: 'XS-2612120001CK01', type: 'sales', sourceCode: 'XS-2612120001',
-      orderId: 'eo3', orderCode: 'XS-2612120001', customerName: '国网采购中心',
+      orderId: 'eo3', orderCode: 'XS-2612120001-LY11', customerName: '国网采购中心',
       warehouseId: 'wh-pt-11-pw1', warehouseName: whName('wh-pt-11-pw1'), consign: true,
       items: [{ productId: '36', productName: nameOf('36'), qty: 30, batchNo: batchNo('wh-pt-11-pw1', '36'), cost: costOf('36') }],
       logisticsCompany: '顺丰速运', trackingNo: 'SF7301269912', status: 'done',
@@ -216,14 +216,14 @@ function seedInventoryDocs(warehouses: Warehouse[], batches: StockBatch[]): Seed
     },
     {
       id: 'out_seed_3', code: 'XS-2612140001CK01', type: 'sales', sourceCode: 'XS-2612140001',
-      orderId: 'eo9', orderCode: 'XS-2612140001', customerName: '浦发银行',
+      orderId: 'eo9', orderCode: 'XS-2612140001-LY11', customerName: '浦发银行',
       warehouseId: 'wh-ind-01', warehouseName: whName('wh-ind-01'), consign: false,
       items: [{ productId: '13', productName: nameOf('13'), qty: 15 }],
       status: 'pending', createTime: '2026-12-14 10:20', operator: '王仓管',
     },
     {
       id: 'out_seed_4', code: 'XS-2612060001CK01', type: 'sales', sourceCode: 'XS-2612060001',
-      orderId: 'eo7', orderCode: 'XS-2612060001', customerName: '华茗堂茶庄',
+      orderId: 'eo7', orderCode: 'XS-2612060001-LY11', customerName: '华茗堂茶庄',
       warehouseId: 'wh-ind-01', warehouseName: whName('wh-ind-01'), consign: false,
       items: [{ productId: '1', productName: nameOf('1'), qty: 2 }],
       status: 'void', createTime: '2026-12-08 14:00', operator: '王仓管',
@@ -321,25 +321,25 @@ function seedInventoryDocs(warehouses: Warehouse[], batches: StockBatch[]): Seed
 
   const salesShipments: SalesShipmentRecord[] = [
     {
-      id: 'ss_seed_1', code: 'XSLY-261210000101-FH01', orderCode: 'XS-2612100001', outboundCode: 'XS-2612100001CK01',
+      id: 'ss_seed_1', code: 'PKG-2612100001-01', orderCode: 'XS-2612100001-LY11', outboundCode: 'XS-2612100001-LY11CK01',
       logisticsCompany: '顺丰速运', trackingNo: 'SF7301258801',
       items: [{ productId: '13', productName: nameOf('13'), qty: 10 }],
       time: '2026-12-11 09:40', status: 'delivered',
     },
     {
-      id: 'ss_seed_2', code: 'XSLY-261212000101-FH01', orderCode: 'XS-2612120001', outboundCode: 'XS-2612120001CK01',
+      id: 'ss_seed_2', code: 'PKG-2612120001-01', orderCode: 'XS-2612120001-LY11', outboundCode: 'XS-2612120001-LY11CK01',
       logisticsCompany: '顺丰速运', trackingNo: 'SF7301269912',
       items: [{ productId: '36', productName: nameOf('36'), qty: 30 }],
       time: '2026-12-12 11:00', status: 'shipped',
     },
     {
-      id: 'ss_seed_3', code: 'XSLY-261214000401-FH01', orderCode: 'XS-2612140004',
+      id: 'ss_seed_3', code: 'PKG-2612140004-01', orderCode: 'XS-2612140004-LY11',
       logisticsCompany: '德邦物流', trackingNo: 'DB6720158802',
       items: [{ productId: '7', productName: nameOf('7'), qty: 12 }],
       time: '2026-12-15 09:50', status: 'shipped',
     },
     {
-      id: 'ss_seed_4', code: 'XSLY-261206000101-FH01', orderCode: 'XS-2612060001', outboundCode: 'XS-2612060001CK01',
+      id: 'ss_seed_4', code: 'PKG-2612060001-01', orderCode: 'XS-2612060001-LY11', outboundCode: 'XS-2612060001-LY11CK01',
       logisticsCompany: '顺丰速运', trackingNo: 'SF7301240001',
       items: [{ productId: '1', productName: nameOf('1'), qty: 2 }],
       time: '2026-12-08 14:30', status: 'void',
@@ -458,6 +458,8 @@ interface InventoryState {
 
   /* ── 销售发货单 ── */
   addSalesShipment: (input: Omit<SalesShipmentRecord, 'id' | 'time' | 'status'>) => SalesShipmentRecord;
+  /** 部分发货拆出新履约单后，将内部销售包裹记录关联到新履约单号 */
+  updateSalesShipmentOrderCode: (code: string, orderCode: string) => void;
   deliverSalesShipment: (code: string) => void;
 }
 
@@ -803,13 +805,14 @@ export const useInventoryStore = create<InventoryState>((set, get) => {
         } : x)),
       }));
       recalcOutboundReservation(doc.orderId ?? '', id);
+      const fulCode = doc.orderCode ? fulfillmentNoOf(doc.orderCode) : '';
       get().addSalesShipment({
-        code: nextShipmentCode(fulfillmentNoOf(doc.orderCode ?? doc.code), get().salesShipments.map((x) => x.code)),
-        orderCode: doc.orderCode ?? '', outboundCode: doc.code,
+        code: `PKG-${doc.code}`,
+        orderCode: fulCode, outboundCode: doc.code,
         logisticsCompany: logisticsCompany.trim(), trackingNo: trackingNo.trim(),
         items: doc.items.map((it) => ({ productId: it.productId, productName: it.productName, qty: it.qty })),
       });
-      return { ok: true, msg: `出库完成（${doc.code}），已生成销售发货单` };
+      return { ok: true, msg: `出库完成（${doc.code}），履约单 ${fulCode} 已记录内部包裹` };
     },
     voidOutbound: (id) => {
       const doc = get().outbounds.find((x) => x.id === id);
@@ -972,6 +975,9 @@ export const useInventoryStore = create<InventoryState>((set, get) => {
       return rec;
     },
     deliverSalesShipment: (code) => set((s) => ({ salesShipments: s.salesShipments.map((x) => (x.code === code ? { ...x, status: 'delivered' as const } : x)) })),
+    updateSalesShipmentOrderCode: (code, orderCode) => set((s) => ({
+      salesShipments: s.salesShipments.map((x) => (x.code === code ? { ...x, orderCode, purchaseShipmentCode: code } : x)),
+    })),
   };
 });
 

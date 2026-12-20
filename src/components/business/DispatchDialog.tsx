@@ -777,7 +777,7 @@ export default function DispatchDialog({ order, mode, onClose, onDone, onGoSplit
                     {scopeDistOpts.map((d) => <option key={d} value={d}>{d}</option>)}
                   </select>
                   <span style={{ marginLeft: 'auto', fontSize: 'var(--text-sm)', color: 'var(--color-neutral-600)' }}>
-                    该区域有 <strong className="mono" style={{ color: '#01795D' }}>{regionSupplierCount}</strong> 家服务商
+                    该区域有 <strong className="mono" style={{ color: '#C62828' }}>{regionSupplierCount}</strong> 家服务商
                   </span>
                 </div>
                 <div style={{ display: 'flex', gap: 'var(--space-5)', alignItems: 'flex-end', flexWrap: 'wrap', marginBottom: 'var(--space-3)' }}>
@@ -830,23 +830,13 @@ export default function DispatchDialog({ order, mode, onClose, onDone, onGoSplit
                         <input className="filter-input mono" type="number" min={1} max={99} value={floorValue} onChange={(e) => setFloorValue(e.target.value)} style={{ width: 140 }} />
                       </div>
                       <div style={{ paddingBottom: 7, fontSize: 'var(--text-sm)', color: 'var(--color-neutral-600)' }}>
-                        最高报价折扣：<strong className="mono" style={{ color: '#01795D' }}>{compareMaxDiscount}%</strong>
+                        最高报价折扣：<strong className="mono" style={{ color: '#C62828' }}>{compareMaxDiscount}%</strong>
                       </div>
                     </>
                   ) : (
-                    <>
-                      <div style={{ paddingBottom: 7, fontSize: 'var(--text-sm)', color: 'var(--color-neutral-500)' }}>
-                        最低报价：在下方列表中逐商品输入单价
-                      </div>
-                      <div style={{ paddingBottom: 7, fontSize: 'var(--text-sm)', color: 'var(--color-neutral-600)' }}>
-                        最高报价：
-                        {unitItems.length === 1 ? (
-                          <strong className="mono" style={{ color: '#01795D' }}>{money(maxQuoteOf(unitItems[0]))}</strong>
-                        ) : (
-                          <span>按商品见下表</span>
-                        )}
-                      </div>
-                    </>
+                    <div style={{ paddingBottom: 7, fontSize: 'var(--text-sm)', color: 'var(--color-neutral-500)' }}>
+                      最低报价：在下方列表中逐商品输入单价
+                    </div>
                   )}
                 </div>
                 <div style={{ fontSize: 'var(--text-sm)', color: 'var(--color-neutral-500)', marginBottom: 'var(--space-2)' }}>

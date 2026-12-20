@@ -11,6 +11,7 @@ import Button from '../../components/common/Button';
 import { useInventoryStore, productNameOf } from '../../stores/inventoryStore';
 import { useOrderFlowStore } from '../../stores/orderFlowStore';
 import { productDisplayName } from '../../utils/productSpec';
+import { fulfillmentNoOf } from '../../utils/orderCodes';
 import type { OutboundDoc } from '../../types';
 
 const money = (n: number) => `¥${Math.round(n).toLocaleString()}`;
@@ -47,7 +48,7 @@ export default function InventorySalesOutbound() {
     const order = picking.orderId ? orders.find((o) => o.id === picking.orderId) : undefined;
     if (order) {
       if (order.path === 'self') {
-        /* 复用仓储刚生成的销售发货单号（履约单内序号），避免同一履约单二次取号跳号 */
+        /* 复用仓储刚生成的内部包裹标识，避免同一履约单二次生成包裹 */
         const salesNo = useInventoryStore.getState().salesShipments.find((x) => x.outboundCode === picking.code)?.code;
         useOrderFlowStore.getState().selfOutboundCompleted(order.id, {
           code: picking.code,
@@ -71,7 +72,7 @@ export default function InventorySalesOutbound() {
       <div className="content-body">
         <div style={{ marginBottom: 'var(--space-4)', fontSize: 'var(--text-sm)', color: 'var(--color-neutral-500)', padding: 'var(--space-3) var(--space-4)', background: 'var(--color-module-current-lightest)', borderRadius: 'var(--radius-md)', lineHeight: 1.7 }}>
           出库是一个<strong>共用作业</strong>：自营运营在「销售 → 自营履约 → 自营订单 → 出库发货」选仓选商品提交，出库单进入本页由仓管执行。
-          自有仓按<strong>先进先出</strong>给批次建议；合作仓的寄售库存由合作商发货，或在这里代登记。确认出库同时生成<strong>销售发货单</strong>（<span className="mono">…FH…</span>），并回写自营订单的<strong>已发货数量</strong>。
+          自有仓按<strong>先进先出</strong>给批次建议；合作仓的寄售库存由合作商发货，或在这里代登记。确认出库同时生成内部<strong>包裹标识</strong>（<span className="mono">PKG-…</span>，不生成对外发货单号），并回写自营订单的<strong>已发货数量</strong>。
         </div>
         <div style={{ display: 'flex', gap: 'var(--space-2)', marginBottom: 'var(--space-3)', flexWrap: 'wrap' }}>
           {([['pending', '待出库'], ['done', '已出库'], ['all', '全部']] as const).map(([k, label]) => (
@@ -89,7 +90,7 @@ export default function InventorySalesOutbound() {
               const order = o.orderId ? orderOf.get(o.orderId) : undefined;
               return [
                 <span key="c" className="cell-mono-emph">{o.code}</span>,
-                <span key="o" className="mono" style={{ fontSize: 'var(--text-sm)' }}>{order?.code ?? o.orderCode ?? '—'}</span>,
+                <span key="o" className="mono" style={{ fontSize: 'var(--text-sm)' }}>{order ? fulfillmentNoOf(order.code, order.parentCode) : (o.orderCode ?? '—')}</span>,
                 <span key="cu" style={{ fontSize: 'var(--text-sm)' }}>{order?.customerName ?? o.customerName ?? '—'}</span>,
                 <span key="w" style={{ fontSize: 'var(--text-sm)' }}>{o.warehouseName}{o.consign ? <span style={{ color: '#0DAFC6' }}> · 寄售</span> : null}</span>,
                 <span key="i" style={{ fontSize: 'var(--text-sm)' }}>{o.items.map((it) => `${productDisplayName(it.productName, it.productId)}×${it.qty}`).join('、')}</span>,

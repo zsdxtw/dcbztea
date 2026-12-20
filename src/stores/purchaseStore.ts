@@ -1,5 +1,5 @@
 /**
- * 采购 Store（《采购与仓储重塑设计方案》第三、五、七章）
+ * 采购 Store（《采购及仓储模块需求设计说明书》二、三、四）
  *
  * 三类采购共用一张单据：备货采购（stock）/ 以销定采（sales）/ 转派履约（transfer）。
  * 采购单独立编号 CG-YYMMDD0001，所有操作按采购单 ID 定位。
@@ -19,7 +19,7 @@ import { useSupplierStore } from './supplierStore';
 import { orderPlatformRate } from './customerStore';
 import { useInventoryStore, genDailyCode, productNameOf, productSpecOf } from './inventoryStore';
 import type { SupplyPlanLine } from '../types';
-import { nextShipmentCode, soRootOf, fulfillmentNoOf } from '../utils/orderCodes';
+import { soRootOf, fulfillmentNoOf } from '../utils/orderCodes';
 import { commissionPriceOf, dachaRateOf, resolveSupplierQuote } from '../utils/purchasePricing';
 
 const now = () => new Date().toISOString().slice(0, 10);
@@ -163,7 +163,7 @@ function seedDocs(): PurchaseDoc[] {
   ): PurchaseShipment => {
     const wh = destination === 'customer' ? undefined : inv.warehouses.find((w) => w.id === defaultOwn);
     return {
-      id: `ps_seed_${pkgSeq}`, code: `${doc.code}-FH${pad2(codeSeq)}`, docId: doc.id, docCode: doc.code,
+      id: `ps_seed_${pkgSeq}`, code: `${doc.code}-S${pad2(codeSeq)}`, docId: doc.id, docCode: doc.code,
       destination,
       warehouseId: wh?.id, warehouseName: wh?.name,
       receiverName: destination === 'customer' ? '客户' : undefined,
@@ -277,14 +277,14 @@ function seedDocs(): PurchaseDoc[] {
       packages: [], paymentStage: 'after_receipt',
       shipments: [
         {
-          id: 'ps_seed_own_1', code: `${stockCode}-FH01`, docId: 'po_seed_stock_1', docCode: '',
+          id: 'ps_seed_own_1', code: `${stockCode}-S01`, docId: 'po_seed_stock_1', docCode: '',
           destination: 'own_warehouse', warehouseId: ownWh.id, warehouseName: ownWh.name,
           items: [{ productId: '2', productName: productNameOf('2'), spec: productSpecOf('2'), qty: 120, arrivalQty: 0, qualifiedQty: 0, signedQty: 0 }],
           logisticsCompany: '顺丰速运', trackingNo: 'SF7000012001', expectedArrival: now(),
           status: 'in_transit', payableConfirmed: false, payableAmount: 0, createTime: `${now()} 10:10`,
         },
         {
-          id: 'ps_seed_consign_1', code: `${stockCode}-FH02`, docId: 'po_seed_stock_1', docCode: '',
+          id: 'ps_seed_consign_1', code: `${stockCode}-S02`, docId: 'po_seed_stock_1', docCode: '',
           destination: 'consign', warehouseId: consignWh.id, warehouseName: consignWh.name,
           items: [{ productId: '15', productName: productNameOf('15'), spec: productSpecOf('15'), qty: 50, arrivalQty: 0, qualifiedQty: 0, signedQty: 0 }],
           logisticsCompany: '德邦物流', trackingNo: 'DB7000050001', expectedArrival: now(),
@@ -359,7 +359,7 @@ function seedDocs(): PurchaseDoc[] {
   if (settled) {
     const price = settled.items[0].price;
     settled.shipments = [{
-      id: 'ps_seed_settled_1', code: `${settled.code}-FH01`, docId: settled.id, docCode: settled.code,
+      id: 'ps_seed_settled_1', code: `${settled.code}-S01`, docId: settled.id, docCode: settled.code,
       destination: 'own_warehouse', warehouseId: ownWh?.id, warehouseName: ownWh?.name,
       items: [{
         productId: '18', productName: productNameOf('18'), spec: productSpecOf('18'), qty: 60,
@@ -599,6 +599,8 @@ interface PurchaseState {
   findByOrderId: (orderId: string) => PurchaseDoc | undefined;
   confirmByChild: (childCode: string) => void;
   registerShipment: (childCode: string, input: { logisticsCompany: string; trackingNo: string; items: { productId: string; qty: number }[]; operator?: string }) => { ok: boolean; msg: string };
+  /** 方案 A 部分发货：将本次已发货的包裹与商品从原采购单拆出，关联到新履约单；原单保留未发剩余 */
+  splitShipmentForNewChild: (docId: string, shipmentId: string, target: { childOrderId: string; childOrderCode: string; motherCode: string }) => void;
   voidPackage: (childCode: string, packageId: string) => { ok: boolean; msg: string };
   deliverPackage: (childCode: string, packageId: string) => void;
   deliverAllByChild: (childCode: string) => void;
@@ -991,7 +993,7 @@ export const usePurchaseStore = create<PurchaseState>()(persist((set, get) => {
       const seq = (doc.shipments?.length ?? 0) + 1;
       const shipment: PurchaseShipment = {
         id: `ps_${Date.now()}_${Math.floor(Math.random() * 1000)}`,
-        code: `${doc.code}-FH${pad2(seq)}`, docId: doc.id, docCode: doc.code,
+        code: `${doc.code}-S${pad2(seq)}`, docId: doc.id, docCode: doc.code,
         destination: input.destination,
         warehouseId: wh?.id, warehouseName: wh?.name,
         receiverName: input.destination === 'customer' ? '客户收货人' : undefined,
@@ -1013,13 +1015,15 @@ export const usePurchaseStore = create<PurchaseState>()(persist((set, get) => {
       if (input.destination !== 'customer') {
         for (const l of lines) useInventoryStore.getState().addInTransit(wh!.id, l.productId, productNameOf(l.productId), l.qty);
       } else if (doc.childOrderCode && doc.childOrderCode !== '—') {
-        const rec = useInventoryStore.getState().addSalesShipment({
-          code: nextShipmentCode(fulfillmentNoOf(doc.childOrderCode), useInventoryStore.getState().salesShipments.map((x) => x.code)),
-          orderCode: doc.childOrderCode, purchaseShipmentCode: shipment.code,
+        /* 底层发货单据（内部 ID，一个发货单据可贯穿采购与销售）对外统一按履约单号关联 */
+        const fulCode = fulfillmentNoOf(doc.childOrderCode);
+        useInventoryStore.getState().addSalesShipment({
+          code: shipment.code,
+          orderCode: fulCode, purchaseShipmentCode: shipment.code,
           logisticsCompany: shipment.logisticsCompany ?? '—', trackingNo: shipment.trackingNo ?? '—',
           items: shipment.items.map((x) => ({ productId: x.productId, productName: x.productName, qty: x.qty })),
         });
-        shipment.salesShipmentCode = rec.code;
+        shipment.salesFulfillmentCode = fulCode;
       }
       patchDoc(docId, (d) => ({
         ...d,
@@ -1292,7 +1296,7 @@ export const usePurchaseStore = create<PurchaseState>()(persist((set, get) => {
         shipments: (d.shipments ?? []).map((x) => (x.id === shipmentId ? { ...x, status: 'pending_accept' as const } : x)),
         history: [...(d.history ?? []), { time: nowMin(), action: '发货单妥投', detail: shipment.code }],
       }));
-      return { ok: true, msg: shipment.salesShipmentCode ?? shipment.code };
+      return { ok: true, msg: shipment.code };
     },
     confirmPackageOfOrder: (orderId, shipmentId) => {
       const doc = get().docs.find((d) => (d.orderId === orderId || d.childOrderId === orderId) && (d.shipments ?? []).some((x) => x.id === shipmentId));
@@ -1301,7 +1305,48 @@ export const usePurchaseStore = create<PurchaseState>()(persist((set, get) => {
       if (shipment.status === 'accepted') return { ok: false, msg: '该发货单已确收' };
       if (shipment.status !== 'pending_accept') return { ok: false, msg: '该发货单尚未妥投，不能确认收货' };
       get().confirmPayable(doc.id, shipment.id);
-      return { ok: true, msg: shipment.salesShipmentCode ?? shipment.code };
+      return { ok: true, msg: shipment.code };
+    },
+    splitShipmentForNewChild: (docId, shipmentId, target) => {
+      const doc = get().docs.find((d) => d.id === docId);
+      const shipment = doc?.shipments?.find((s) => s.id === shipmentId);
+      if (!doc || !shipment) return;
+      const shippedMap = new Map<string, number>();
+      shipment.items.forEach((si) => shippedMap.set(si.productId, (shippedMap.get(si.productId) ?? 0) + si.qty));
+      const remainItems = doc.items
+        .map((it) => {
+          const q = shippedMap.get(it.productId) ?? 0;
+          return { ...it, quantity: it.quantity - q, shippedQty: Math.max(0, (it.shippedQty ?? 0) - q) };
+        })
+        .filter((it) => it.quantity > 0);
+      const newItems = shipment.items.map((si) => {
+        const src = doc.items.find((it) => it.productId === si.productId);
+        return src
+          ? { ...src, quantity: si.qty, shippedQty: si.qty }
+          : { productId: si.productId, productName: si.productName, spec: '', quantity: si.qty, shippedQty: si.qty, price: 0, amount: 0 };
+      });
+      const newId = `po_${Date.now()}_${Math.floor(Math.random() * 10000)}`;
+      const newCode = `CG-${target.childOrderCode}`;
+      const newDoc = recalcDoc({
+        ...doc,
+        id: newId,
+        code: newCode,
+        items: newItems as PurchaseDocItem[],
+        childOrderId: target.childOrderId,
+        childOrderCode: target.childOrderCode,
+        shipments: [{ ...shipment, docId: newId, docCode: newCode, salesFulfillmentCode: target.childOrderCode }],
+        history: [...(doc.history ?? []), { time: nowMin(), action: '部分发货拆分采购单', detail: `由 ${doc.code} 拆出已发部分，关联新履约单 ${target.childOrderCode}` }],
+      });
+      const remainHistory = { time: nowMin(), action: '部分发货拆分采购单', detail: `已发部分转由 ${newCode} 承接（履约单 ${target.childOrderCode}），本单保留未发剩余` };
+      set((s) => ({
+        docs: [
+          newDoc,
+          ...s.docs.map((d) => (d.id === docId
+            ? recalcDoc({ ...d, items: remainItems, shipments: (d.shipments ?? []).filter((x) => x.id !== shipmentId), history: [...(d.history ?? []), remainHistory] })
+            : d)),
+        ],
+      }));
+      useInventoryStore.getState().updateSalesShipmentOrderCode(shipment.code, target.childOrderCode);
     },
     settleByChild: (childCode, packageNos) => {
       const doc = docOfChild(childCode);

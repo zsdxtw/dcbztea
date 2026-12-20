@@ -15,6 +15,7 @@
  * - 采销分离：两条线互不触发；采购结算单仅引用履约单号作对照与积分判定。
  */
 import { create } from 'zustand';
+import { fulfillmentNoOf } from '../utils/orderCodes';
 import { useCustomerStore, orderPlatformRate } from './customerStore';
 import type {
   CustomerWallet,
@@ -133,7 +134,7 @@ function seedSalesStatements(): SalesStatement[] {
   }
   const out: SalesStatement[] = [];
   let seq = 1;
-  const mkLine = (o: typeof confirmed[0]): StatementLine => ({ orderId: o.id, orderCode: o.code, amount: statementAmountOf(o) });
+  const mkLine = (o: typeof confirmed[0]): StatementLine => ({ orderId: o.id, orderCode: fulfillmentNoOf(o.code, o.parentCode), amount: statementAmountOf(o) });
   for (const [target, list] of groups) {
     if (out.length >= 2) break;
     const lines = list.slice(0, 2).map(mkLine);
@@ -342,7 +343,7 @@ export const useSettlementStore = create<SettlementState>((set, get) => {
       const used = get().salesStatements.flatMap((s) => s.lines.map((l) => l.orderId));
       const dup = picked.find((o) => used.includes(o.id));
       if (dup) return { ok: false, msg: `履约单 ${dup.code} 已在销售结算单中，不能重复纳入` };
-      const lines: StatementLine[] = picked.map((o) => ({ orderId: o.id, orderCode: o.code, amount: statementAmountOf(o) }));
+      const lines: StatementLine[] = picked.map((o) => ({ orderId: o.id, orderCode: fulfillmentNoOf(o.code, o.parentCode), amount: statementAmountOf(o) }));
       const amount = lines.reduce((s, l) => s + l.amount, 0);
       const code = nextCode('JSXS', get().salesStatements.map((s) => s.code));
       const stmt: SalesStatement = {
@@ -377,7 +378,7 @@ export const useSettlementStore = create<SettlementState>((set, get) => {
       const used = get().salesStatements.flatMap((s) => s.lines.map((l) => l.orderId));
       const dup = picked.find((o) => used.includes(o.id));
       if (dup) return { ok: false, msg: `履约单 ${dup.code} 已在销售结算单中，不能重复纳入` };
-      const lines: StatementLine[] = picked.map((o) => ({ orderId: o.id, orderCode: o.code, amount: statementAmountOf(o) }));
+      const lines: StatementLine[] = picked.map((o) => ({ orderId: o.id, orderCode: fulfillmentNoOf(o.code, o.parentCode), amount: statementAmountOf(o) }));
       const amount = lines.reduce((s, l) => s + l.amount, 0);
       const diff = customerAmount - amount;
       const code = nextCode('JSXS', get().salesStatements.map((s) => s.code));
