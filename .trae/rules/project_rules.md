@@ -384,7 +384,7 @@ pending 待处理（新录入/推送的订单，未决定履约路径）
 - 角色类型定义：`src/types/index.ts`（`SupplierType`、`PartnerCoopMode`、`CustomerType`、`ExternalOrder`）
 - 合作商数据：`src/data/suppliers.tsx`
 - 客户数据：`src/data/customers.tsx`
-- 平台数据：`src/data/platforms.ts`
+- 平台数据：`src/data/platforms.tsx`
 - 采购订单（分发投影）：`src/pages/purchase/PurchaseOrders.tsx`
 - 销售单分发：`src/pages/sales/ExternalOrders.tsx`
 - 新建销售单：`src/pages/sales/OrderEntry.tsx`
@@ -617,7 +617,7 @@ tmallPrice                 vipPrice
 3. **实价随单**：采购实价/销售实价一旦订单创建即固化，订单内可改，订单外不可改
 4. **价格联动展示**：采购下单时展示「市场价 / 采购价 / 实价」三列对比；销售下单时直接销售展示「市场价 / 销售报价 / 销售实价」，经平台销售额外展示销平台实价
 5. **quoteOf 统一口径**：`OrderEntry.tsx` / `SalesOrderInfoModal.tsx` 中的 `quoteOf()` 不区分 `isVia`，一律取 `effectiveCustomerQuote`。不要再使用旧的 `effectivePlatformQuote` 作为销售报价来源
-6. **下单即快照**：订单价格快照规则见上节——销售报价 / 销平台实价 / 扣点比例 / 采购价在下单时点固化，档案与规则的后续调整不回写已创建订单（销平台实价与扣点快照的落库实现见 `docs/销售单结算流程设计建议.md` 4.2-4）
+6. **下单即快照**：订单价格快照规则见上节——销售报价 / 销平台实价 / 扣点比例 / 采购价在下单时点固化，档案与规则的后续调整不回写已创建订单（销平台实价与扣点快照的落库实现见 `docs/销售模块需求设计说明书.md`）
 
 ### 相关文件
 
