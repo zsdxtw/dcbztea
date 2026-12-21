@@ -3,6 +3,7 @@ import { PageHead } from '../partner/PartnerUI';
 import ContentHeader from '../../components/layout/ContentHeader';
 import Table from '../../components/common/Table';
 import Button from '../../components/common/Button';
+import Pagination from '../../components/common/Pagination';
 import { useOrderFlowStore } from '../../stores/orderFlowStore';
 import { usePurchaseStore } from '../../stores/purchaseStore';
 import { useInventoryStore } from '../../stores/inventoryStore';
@@ -31,6 +32,10 @@ export default function SelfopPurchase({ embedded = false }: { embedded?: boolea
   const [destination, setDestination] = useState<'own_warehouse' | 'consign'>('own_warehouse');
   const [whId, setWhId] = useState('');
   const [notice, setNotice] = useState('');
+  const [currentPage, setCurrentPage] = useState(1);
+  const [pageSize, setPageSize] = useState(10);
+  const [poPage, setPoPage] = useState(1);
+  const [poPageSize, setPoPageSize] = useState(10);
 
   const selfOrders = useMemo(() => orders.filter(isSelfOrder), [orders]);
   const selfOrderIds = new Set(selfOrders.map((o) => o.id));
@@ -40,6 +45,14 @@ export default function SelfopPurchase({ embedded = false }: { embedded?: boolea
   const appList = useMemo(
     () => applications.filter((a) => a.kind === 'sales' && a.orderId && selfOrderIds.has(a.orderId)),
     [applications, selfOrderIds],
+  );
+  const pagedApps = useMemo(
+    () => appList.slice((currentPage - 1) * pageSize, currentPage * pageSize),
+    [appList, currentPage, pageSize],
+  );
+  const pagedPos = useMemo(
+    () => poList.slice((poPage - 1) * poPageSize, poPage * poPageSize),
+    [poList, poPage, poPageSize],
   );
 
   const submitApply = () => {
@@ -75,7 +88,7 @@ export default function SelfopPurchase({ embedded = false }: { embedded?: boolea
         </div>
         <Table
           headers={['采购申请', '关联销售订单', '允许直发', '商品 / 数量', '期望到货', '状态', '已转采购单', '操作']}
-          rows={appList.map((a) => {
+          rows={pagedApps.map((a) => {
             const o = a.orderId ? orderOf(a.orderId) : undefined;
             return [
               <span key="c" className="cell-mono-emph">{a.code}</span>,
@@ -94,6 +107,7 @@ export default function SelfopPurchase({ embedded = false }: { embedded?: boolea
           })}
         />
         {appList.length === 0 && <div style={{ padding: 24, textAlign: 'center', fontSize: 13, color: 'var(--color-neutral-400)' }}>暂无自营以销定采申请（在自营订单「以销定采」提交后生成）</div>}
+        <Pagination total={appList.length} page={currentPage} pageSize={pageSize} onPage={setCurrentPage} onPageSize={setPageSize} label="张申请" />
       </div>
 
       <div className="pk-panel" style={{ padding: 0 }}>
@@ -102,7 +116,7 @@ export default function SelfopPurchase({ embedded = false }: { embedded?: boolea
         </div>
         <Table
           headers={['采购单号', '关联销售订单', '供货方', '类型', '商品(已发/量)', '采购金额', '确认', '执行', '发货单', '操作']}
-          rows={poList.map((d) => {
+          rows={pagedPos.map((d) => {
             const o = orderOf(d.childOrderId);
             return [
               <span key="c" className="cell-mono-emph">{d.code}</span>,
@@ -124,6 +138,7 @@ export default function SelfopPurchase({ embedded = false }: { embedded?: boolea
           })}
         />
         {poList.length === 0 && <div style={{ padding: 24, textAlign: 'center', fontSize: 13, color: 'var(--color-neutral-400)' }}>暂无以销定采采购单（在「采购 → 采购管理 → 采购申请」生成采购单后显示）</div>}
+        <Pagination total={poList.length} page={poPage} pageSize={poPageSize} onPage={setPoPage} onPageSize={setPoPageSize} label="张采购单" />
       </div>
 
       {selectedId && <SelfOrderDetailDrawer orderId={selectedId} onClose={() => setSelectedId(null)} />}

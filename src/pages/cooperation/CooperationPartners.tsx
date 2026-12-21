@@ -171,9 +171,11 @@ export default function PurchaseSuppliers() {
   // 保存编辑（写入共享 store：列表、合作商终端等读取方全局同步）
   const handleSaveEdit = () => {
     if (editForm) {
+      const short = editForm.shortName?.trim() ?? '';
+      if (short.length < 2 || short.length > 5) { window.alert('合作商简称须为 2-5 个字'); return; }
       // 短信通知手机号：编辑时为拼接字符串，保存时拆分为数组（最多 2 个）
       const sms = editForm.smsNotifyPhones as unknown;
-      const normalized = { ...editForm, smsNotifyPhones: Array.isArray(sms) ? (sms as string[]).slice(0, 2) : String(sms ?? '').split(/[、,，\s]+/).filter(Boolean).slice(0, 2) };
+      const normalized = { ...editForm, shortName: short, smsNotifyPhones: Array.isArray(sms) ? (sms as string[]).slice(0, 2) : String(sms ?? '').split(/[、,，\s]+/).filter(Boolean).slice(0, 2) };
       updateSupplierInStore(normalized);
       setEditing(false);
       setEditForm(null);
@@ -310,6 +312,8 @@ export default function PurchaseSuppliers() {
   const handleAddSave = () => {
     if (addTypes.length === 0) { window.alert('请选择合作商类型'); return; }
     if (!addDraft.name.trim()) { window.alert('请填写合作商名称'); return; }
+    if (!addDraft.shortName?.trim()) { window.alert('请填写合作商简称'); return; }
+    if (addDraft.shortName.trim().length < 2 || addDraft.shortName.trim().length > 5) { window.alert('合作商简称须为 2-5 个字'); return; }
     if (!addDraft.unifiedCreditCode.trim()) { window.alert('请填写统一社会信用代码'); return; }
     if (addMainBrands.length === 0) { window.alert('请选择公司主营品牌'); return; }
     const today = new Date().toISOString().slice(0, 10);
@@ -424,13 +428,14 @@ export default function PurchaseSuppliers() {
         <Table
           headers={[
             ...(deleteMode ? [<input key="chk" type="checkbox" checked={selectedForDelete.size === filtered.length && filtered.length > 0} onChange={e => { if (e.target.checked) setSelectedForDelete(new Set(filtered.map(s => s.id))); else setSelectedForDelete(new Set()); }} />] : []),
-            '序号', '编号', '合作商名称', '类型', '渠道来源', '评价等级', '主营品类', '联系人', '联系电话', '仓库', '门店', '一件代发', '状态', '操作',
+            '序号', '编号', '合作商名称', '简称', '类型', '渠道来源', '评价等级', '主营品类', '联系人', '联系电话', '仓库', '门店', '一件代发', '状态', '操作',
           ]}
           rows={pagedRows.map((s, idx) => [
             ...(deleteMode ? [<input key="chk" type="checkbox" checked={selectedForDelete.has(s.id)} onChange={() => handleToggleSelect(s.id)} />] : []),
             <span key="idx" className="mono" style={{ color: 'var(--color-neutral-500)' }}>{(page - 1) * pageSize + idx + 1}</span>,
             <span key="code" className="cell-mono-emph">{s.code ?? '—'}</span>,
             <span key="name" className="cell-emph">{s.name}</span>,
+            <span key="short" style={{ fontSize: 'var(--text-sm)', color: 'var(--color-text-secondary)' }}>{s.shortName?.trim() || '—'}</span>,
             <span key="type" style={{ display: 'inline-flex', gap: 4, flexWrap: 'wrap' }}>
               {s.types.map(t => (
                 <span key={t} style={{ padding: '1px 8px', borderRadius: 'var(--radius-sm)', fontSize: 'var(--text-xs)', fontWeight: 'var(--font-medium)', background: `${SUPPLIER_TYPE_COLORS[t]}15`, color: SUPPLIER_TYPE_COLORS[t], border: `1px solid ${SUPPLIER_TYPE_COLORS[t]}30`, whiteSpace: 'nowrap' }}>{SUPPLIER_TYPE_LABELS[t]}</span>
@@ -520,6 +525,7 @@ export default function PurchaseSuppliers() {
               <div>
               <div style={{ display: 'grid', gridTemplateColumns: 'repeat(2, 1fr)', gap: 'var(--space-3)' }}>
                 {([
+                  ['合作商简称（2-5 个字）', 'shortName', 'text'],
                   ['统一社会信用代码', 'unifiedCreditCode', 'text'],
                   ['公司类型', 'companyType', 'text'],
                   ['法定代表人', 'legalRepresentative', 'text'],
@@ -1010,6 +1016,7 @@ export default function PurchaseSuppliers() {
               <div>
               <InfoGrid cols={3}>
                 <InfoItem label="合作商编号" mono emph>{selectedSupplier.code || '—'}</InfoItem>
+                <InfoItem label="合作商简称">{selectedSupplier.shortName?.trim() || '—'}</InfoItem>
                 <InfoItem label="合作商类型" span={3}>
                   <span style={{ display: 'inline-flex', gap: 6, flexWrap: 'wrap' }}>
                     {selectedSupplier.types.map(t => (
@@ -1311,6 +1318,10 @@ export default function PurchaseSuppliers() {
               <div className="drawer-form-field">
                 <label className="drawer-label">名称 *</label>
                 <input className="filter-input" placeholder="请输入合作商名称" style={{ width: '100%' }} value={addDraft.name} onChange={e => setAdd({ name: e.target.value })} />
+              </div>
+              <div className="drawer-form-field">
+                <label className="drawer-label">合作商简称 *</label>
+                <input className="filter-input" placeholder="2-5 个字，如：西湖茶叶" maxLength={5} style={{ width: '100%' }} value={addDraft.shortName ?? ''} onChange={e => setAdd({ shortName: e.target.value })} />
               </div>
               <div className="drawer-form-field">
                 <label className="drawer-label">统一社会信用代码 *</label>

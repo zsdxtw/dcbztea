@@ -8,6 +8,7 @@ import ContentHeader from '../../components/layout/ContentHeader';
 import Card from '../../components/common/Card';
 import Table from '../../components/common/Table';
 import Button from '../../components/common/Button';
+import Pagination from '../../components/common/Pagination';
 import { ZoomImage } from '../../components/common/ZoomImage';
 import { useOrderFlowStore } from '../../stores/orderFlowStore';
 import { usePurchaseStore } from '../../stores/purchaseStore';
@@ -302,22 +303,6 @@ export default function SalesOrders() {
   
   /* 列表网格列定义（母单行 + 表头共用，保证对齐） */
   const GRID = `34px 24px 168px 104px 96px ${CUSTOMER_COL_WIDTH}px 140px 104px 88px 112px 100px 100px 100px 96px 64px`;
-
-  const pageBtn = (n: number) => (
-    <button
-      key={n}
-      onClick={() => setPage(n)}
-      style={{
-        minWidth: 28, height: 28, padding: '0 6px', borderRadius: 'var(--radius-md)', cursor: 'pointer',
-        border: `1px solid ${page === n ? 'var(--color-module-current-base)' : 'var(--color-neutral-200)'}`,
-        background: page === n ? 'var(--color-module-current-base)' : 'var(--color-neutral-0)',
-        color: page === n ? 'var(--color-neutral-0)' : 'var(--color-neutral-600)',
-        fontSize: 'var(--text-sm)', fontWeight: 500, fontFamily: 'var(--font-family-mono)',
-      }}
-    >
-      {n}
-    </button>
-  );
 
   return (
     <>
@@ -704,24 +689,15 @@ export default function SalesOrders() {
           </Card>
           )}
 
-          {/* 分页 */}
-          {(viewMode === 'group' ? sortedFamilies.length : flatRows.length) > 0 && (
-            <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'flex-end', gap: 'var(--space-2)', marginTop: 'var(--space-3)', flexWrap: 'wrap' }}>
-              <span style={{ fontSize: 'var(--text-sm)', color: 'var(--color-neutral-500)', marginRight: 'auto' }}>
-                {viewMode === 'group'
-                  ? `共 ${sortedFamilies.length} 张母销售单 · 第 ${page} / ${totalPages} 页`
-                  : `共 ${flatRows.length} 张履约单（来自 ${sortedFamilies.length} 张销售单） · 第 ${page} / ${totalPages} 页`}
-              </span>
-              <Button size="sm" variant="ghost" disabled={page <= 1} onClick={() => setPage(page - 1)}>上一页</Button>
-              {Array.from({ length: totalPages }, (_, i) => i + 1).map((n) => pageBtn(n))}
-              <Button size="sm" variant="ghost" disabled={page >= totalPages} onClick={() => setPage(page + 1)}>下一页</Button>
-              <select className="filter-select" value={pageSize} onChange={(e) => setPageSize(Number(e.target.value))}>
-                <option value={10}>10 条/页</option>
-                <option value={20}>20 条/页</option>
-                <option value={50}>50 条/页</option>
-              </select>
-            </div>
-          )}
+          {/* 分页（统一使用公共 Pagination 组件） */}
+          <Pagination
+            total={viewMode === 'group' ? sortedFamilies.length : flatRows.length}
+            page={page}
+            pageSize={pageSize}
+            onPage={setPage}
+            onPageSize={setPageSize}
+            label={viewMode === 'group' ? '张母销售单' : `张履约单（来自 ${sortedFamilies.length} 张销售单）`}
+          />
         </>
       </div>
 

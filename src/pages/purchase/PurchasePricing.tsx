@@ -2,6 +2,7 @@ import { useEffect, useMemo, useState } from 'react';
 import ContentHeader from '../../components/layout/ContentHeader';
 import Card from '../../components/common/Card';
 import Button from '../../components/common/Button';
+import Pagination from '../../components/common/Pagination';
 import { teaProducts } from '../../data/teaProducts';
 import { productDisplayName, specWithBox } from '../../utils/productSpec';
 import { useSupplierStore } from '../../stores/supplierStore';
@@ -109,23 +110,6 @@ function PurchaseQuoteConfigurator({ partners, selectedId, onSelect }: {
   const pagedProducts = listProducts.slice((page - 1) * pageSize, page * pageSize);
   useEffect(() => { setPage(1); }, [keyword, supplyFilter, modeFilter, selectedBrand, pageSize, partner?.id]);
   useEffect(() => { if (page > totalPages) setPage(totalPages); }, [page, totalPages]);
-
-  /** 页码按钮（当前页模块主色） */
-  const pageBtn = (n: number) => (
-    <button
-      key={n}
-      onClick={() => setPage(n)}
-      style={{
-        minWidth: 28, height: 28, padding: '0 6px', borderRadius: 'var(--radius-md)', cursor: 'pointer',
-        border: `1px solid ${page === n ? 'var(--color-module-current-base)' : 'var(--color-neutral-200)'}`,
-        background: page === n ? 'var(--color-module-current-base)' : 'var(--color-neutral-0)',
-        color: page === n ? 'var(--color-neutral-0)' : 'var(--color-neutral-600)',
-        fontSize: 'var(--text-sm)', fontWeight: 500, fontFamily: 'var(--font-family-mono)',
-      }}
-    >
-      {n}
-    </button>
-  );
 
   if (!partner) return null;
 
@@ -377,26 +361,8 @@ function PurchaseQuoteConfigurator({ partners, selectedId, onSelect }: {
             </table>
           </div>
 
-          {/* 分页（总数超过每页条数时展示；每页 10/20/50 可调） */}
-          {listProducts.length > pageSize && (
-            <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'flex-end', gap: 'var(--space-2)', marginTop: 'var(--space-3)', flexWrap: 'wrap' }}>
-              <span style={{ fontSize: 'var(--text-sm)', color: 'var(--color-neutral-500)', marginRight: 'auto' }}>
-                共 {listProducts.length} 条 · 第 {page} / {totalPages} 页
-              </span>
-              <Button size="sm" variant="ghost" disabled={page <= 1} onClick={() => setPage(page - 1)}>上一页</Button>
-              {Array.from({ length: totalPages }, (_, i) => i + 1).map((n) => pageBtn(n))}
-              <Button size="sm" variant="ghost" disabled={page >= totalPages} onClick={() => setPage(page + 1)}>下一页</Button>
-              <select
-                className="filter-select"
-                value={pageSize}
-                onChange={(e) => setPageSize(Number(e.target.value))}
-              >
-                <option value={10}>10 条/页</option>
-                <option value={20}>20 条/页</option>
-                <option value={50}>50 条/页</option>
-              </select>
-            </div>
-          )}
+          {/* 分页（统一使用公共 Pagination 组件） */}
+          <Pagination total={listProducts.length} page={page} pageSize={pageSize} onPage={setPage} onPageSize={setPageSize} label="条" />
 
           <div style={{ fontSize: 'var(--text-xs)', color: 'var(--color-neutral-400)', marginTop: 10, lineHeight: 1.7 }}>
             供货报价方式优先级：单独报价 &gt; 单独折扣 &gt; 品牌统一折扣 &gt;（供货未报价时）市场价。供货状态由合作商在工作台「报价管理」中以开关维护，本页实时同步展示；

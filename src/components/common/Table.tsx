@@ -62,14 +62,16 @@ export default function Table({ headers, rows, colMinWidths, defaultColWidths, e
     document.body.style.userSelect = 'none';
     document.body.style.cursor = 'col-resize';
     const handleMouseMove = (moveEvent: MouseEvent) => {
-      if (!dragging.current) return;
-      const diff = moveEvent.clientX - dragging.current.startX;
-      const nextWidth = Math.max(MIN_COL_WIDTH, dragging.current.startWidth + diff);
-      if (nextWidth < dragging.current.startWidth) setColResized(true);
+      const current = dragging.current;
+      if (!current) return;
+      const diff = moveEvent.clientX - current.startX;
+      const nextWidth = Math.max(MIN_COL_WIDTH, current.startWidth + diff);
+      if (nextWidth < current.startWidth) setColResized(true);
+      /* 状态更新函数可能延后执行，列下标必须取闭包值，避免鼠标松开后 dragging 已置空 */
       setColWidths((prev) => {
         if (prev.length === 0) return prev;
         const next = [...prev];
-        next[dragging.current!.colIndex] = nextWidth;
+        next[colIndex] = nextWidth;
         return next;
       });
     };

@@ -48,7 +48,7 @@ export default function PartnerRegister() {
 
   // 基本信息（必填）
   const [name, setName] = useState('');
-  /** 合作商简称（3-4 字，用于生成管理员登录账号） */
+  /** 合作商简称（2-5 字，用于生成管理员登录账号、仓库所属展示） */
   const [shortName, setShortName] = useState('');
   /** 合作商类型（可多选：品牌商与供应商/服务商互斥） */
   const [types, setTypes] = useState<SupplierType[]>(['supplier']);
@@ -108,7 +108,7 @@ export default function PartnerRegister() {
     if (types.length === 0) return showError('请选择合作商类型（品牌商 / 供应商 / 服务商）');
     if (!name.trim()) return showError('请填写合作商名称');
     if (!shortName.trim()) return showError('请填写合作商简称');
-    if (shortName.trim().length < 3 || shortName.trim().length > 4) return showError('合作商简称须为 3-4 个字');
+    if (shortName.trim().length < 2 || shortName.trim().length > 5) return showError('合作商简称须为 2-5 个字');
     if (!unifiedCreditCode.trim()) return showError('请填写统一社会信用代码');
     if (!legalRepresentative.trim()) return showError('请填写法定代表人');
     if (!contactPerson.trim()) return showError('请填写联系人');
@@ -371,9 +371,9 @@ export default function PartnerRegister() {
             </div>
             <div>
               <label className="pk-reg-label">合作商简称<span className="pk-reg-star">*</span></label>
-              <input className="pk-reg-input" placeholder="3-4 个字，如：云茶优选" maxLength={4} value={shortName} onChange={e => { setShortName(e.target.value); setError(''); }} />
+              <input className="pk-reg-input" placeholder="2-5 个字，如：云茶优选" maxLength={5} value={shortName} onChange={e => { setShortName(e.target.value); setError(''); }} />
               <div style={{ fontSize: 12, color: '#99A29D', marginTop: 6 }}>
-                用于生成管理员账号{shortName.trim().length >= 3 && <span style={{ color: '#01795D', fontWeight: 600 }}>，示例：{genAdminAccount(shortName)}</span>}
+                用于生成管理员账号、仓库所属展示{shortName.trim().length >= 2 && <span style={{ color: '#01795D', fontWeight: 600 }}>，示例：{genAdminAccount(shortName)}</span>}
               </div>
             </div>
             <div>

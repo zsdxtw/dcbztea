@@ -3,6 +3,7 @@ import ContentHeader from '../../components/layout/ContentHeader';
 import Card from '../../components/common/Card';
 import Table from '../../components/common/Table';
 import Button from '../../components/common/Button';
+import Pagination from '../../components/common/Pagination';
 import {
   teaProfessionals,
   TEA_PROFESSIONAL_TYPE_LABELS,
@@ -51,6 +52,8 @@ export default function PersonnelTeaProfessional() {
   const [selectedPerson, setSelectedPerson] = useState<TeaProfessional | null>(null);
   const [drawerMode, setDrawerMode] = useState<'view' | 'add'>('view');
   const [form, setForm] = useState({ ...emptyForm });
+  const [currentPage, setCurrentPage] = useState(1);
+  const [pageSize, setPageSize] = useState(10);
 
   // 筛选
   const filtered = useMemo(() => {
@@ -62,6 +65,10 @@ export default function PersonnelTeaProfessional() {
     });
   }, [activeType, keyword]);
 
+  const paged = useMemo(
+    () => filtered.slice((currentPage - 1) * pageSize, currentPage * pageSize),
+    [filtered, currentPage, pageSize],
+  );
 
   // 删除相关
   const handleEnterDeleteMode = () => { setDeleteMode(true); setSelectedForDelete(new Set()); };
@@ -117,7 +124,7 @@ export default function PersonnelTeaProfessional() {
           className="filter-input"
           placeholder="搜索姓名、地区..."
           value={keyword}
-          onChange={e => setKeyword(e.target.value)}
+          onChange={e => { setKeyword(e.target.value); setCurrentPage(1); }}
           style={{ width: 220 }}
         />
         <Button onClick={handleAdd}>
@@ -153,7 +160,7 @@ export default function PersonnelTeaProfessional() {
             }} />] : []),
             '姓名', '类型', '性别', '地区', '年龄', '证书', '特长', '状态', '操作',
           ]}
-          rows={filtered.map(person => [
+          rows={paged.map(person => [
             ...(deleteMode ? [<input key="chk" type="checkbox" checked={selectedForDelete.has(person.id)} onChange={() => handleToggleSelect(person.id)} />] : []),
             <div key="name" style={{ display: 'flex', alignItems: 'center', gap: 'var(--space-2)' }}>
               <div style={{
@@ -201,6 +208,7 @@ export default function PersonnelTeaProfessional() {
             <Button key="view" size="sm" variant="ghost" onClick={() => handleView(person)}>查看</Button>,
           ])}
         />
+        <Pagination total={filtered.length} page={currentPage} pageSize={pageSize} onPage={setCurrentPage} onPageSize={setPageSize} label="位茶人" />
       </Card>
 
       {/* 删除确认弹窗 */}

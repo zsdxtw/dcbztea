@@ -87,7 +87,7 @@ export default function InventoryOverview() {
               <div key={w.id} style={{ padding: 'var(--space-3)', border: '1px solid var(--color-neutral-100)', borderRadius: 'var(--radius-md)' }}>
                 <div style={{ fontWeight: 'var(--font-medium)' }}>{w.name}{w.category === 'partner' && <span style={{ marginLeft: 6, fontSize: 'var(--text-xs)', color: '#0DAFC6' }}>寄存</span>}</div>
                 <div style={{ fontSize: 'var(--text-xs)', color: 'var(--color-neutral-400)', marginBottom: 6 }}>
-                  {w.category === 'partner' ? '合作仓' : w.category === 'store' ? '门店仓' : '自有仓'} · 可用 {s.available} · 预留 {s.reserved} · 在途 {s.inTransit}
+                  {w.category === 'partner' ? '合作仓' : '自有仓'} · 可用 {s.available} · 预留 {s.reserved} · 在途 {s.inTransit}
                 </div>
                 <div className="mono" style={{ fontSize: 'var(--text-sm)', color: 'var(--color-neutral-500)' }}>金额 {money(s.value)}</div>
               </div>

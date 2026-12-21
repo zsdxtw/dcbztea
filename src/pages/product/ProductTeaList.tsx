@@ -3,12 +3,11 @@ import ContentHeader from '../../components/layout/ContentHeader';
 import Card from '../../components/common/Card';
 import Tag from '../../components/common/Tag';
 import Button from '../../components/common/Button';
+import Pagination from '../../components/common/Pagination';
 import { teaVarieties as initialData, getTeaImageUrl } from '../../data/teaVarieties';
 import { getTeaCategoryLabel } from '../../data/teaCategories';
 import { TeaCategory } from '../../types';
 import type { TeaVariety } from '../../data/teaVarieties';
-
-const PAGE_SIZE = 16;
 
 /** 全国所有省份 */
 const ALL_PROVINCES = [
@@ -30,6 +29,7 @@ export default function ProductTeaList() {
   const [selectedOrigin, setSelectedOrigin] = useState<string | null>(null);
   const [searchKeyword, setSearchKeyword] = useState('');
   const [currentPage, setCurrentPage] = useState(1);
+  const [pageSize, setPageSize] = useState(20);
 
   // 抽屉状态
   const [showDrawer, setShowDrawer] = useState(false);
@@ -60,11 +60,10 @@ export default function ProductTeaList() {
     });
   }, [teas, selectedCategory, selectedOrigin, searchKeyword]);
 
-  const totalPages = Math.max(1, Math.ceil(filtered.length / PAGE_SIZE));
   const paged = useMemo(() => {
-    const start = (currentPage - 1) * PAGE_SIZE;
-    return filtered.slice(start, start + PAGE_SIZE);
-  }, [filtered, currentPage]);
+    const start = (currentPage - 1) * pageSize;
+    return filtered.slice(start, start + pageSize);
+  }, [filtered, currentPage, pageSize]);
 
   const handleCategoryChange = (cat: TeaCategory | null) => { setSelectedCategory(cat); setCurrentPage(1); };
   const handleOriginChange = (origin: string | null) => { setSelectedOrigin(origin); setCurrentPage(1); };
@@ -79,8 +78,7 @@ export default function ProductTeaList() {
   };
 
   // 编辑
-  const handleOpenEdit = (idx: number) => {
-    const tea = filtered[idx];
+  const handleOpenEdit = (tea: TeaVariety) => {
     const globalIdx = teas.indexOf(tea);
     setDrawerMode('edit');
     setForm({ ...tea, origin: [tea.origin], brands: [...tea.brands], image: tea.image || '' });
@@ -201,13 +199,14 @@ export default function ProductTeaList() {
           </div>
         </Card>
 
-        {/* 茶种卡片列表 - 4列 */}
-        <div style={{ display: 'grid', gridTemplateColumns: 'repeat(4, 1fr)', gap: 'var(--space-4)', marginTop: 'var(--space-4)' }}>
+        {/* 茶种卡片列表 - 每行 4 列等宽，窄屏时在容器内横向滚动，不撑出浏览器 */}
+        <div style={{ overflowX: 'auto', maxWidth: '100%', marginTop: 'var(--space-4)' }}>
+        <div style={{ display: 'grid', gridTemplateColumns: 'repeat(4, minmax(0, 1fr))', gap: 'var(--space-4)', minWidth: 760 }}>
           {paged.map((tea, idx) => {
             const globalIdx = teas.indexOf(tea);
             const isSelected = selectedForDelete.has(globalIdx);
             return (
-              <div key={`${tea.category}-${tea.name}-${idx}`} className="tea-card-hover" style={{ position: 'relative' }}>
+              <div key={`${tea.category}-${tea.name}-${idx}`} className="tea-card-hover" style={{ position: 'relative', minWidth: 0 }}>
                 {deleteMode && (
                   <div
                     style={{ position: 'absolute', top: 'var(--space-2)', left: 'var(--space-2)', zIndex: 10, cursor: 'pointer' }}
@@ -224,7 +223,7 @@ export default function ProductTeaList() {
                     </div>
                   </div>
                 )}
-                <Card style={isSelected ? { outline: '2px solid #eb5c20', borderRadius: 'var(--radius-lg)' } : undefined}>
+                <Card style={isSelected ? { outline: '2px solid #eb5c20', borderRadius: 'var(--radius-lg)', minWidth: 0 } : { minWidth: 0 }}>
                   {/* 茶种图片 */}
                   <div style={{ width: '100%', aspectRatio: '1 / 1', borderRadius: 'var(--radius-md)', overflow: 'hidden', marginBottom: 'var(--space-3)', background: 'var(--color-neutral-100)', position: 'relative' }}>
                     <img
@@ -264,7 +263,7 @@ export default function ProductTeaList() {
                     </div>
                     {!deleteMode && (
                       <div className="tea-card-edit-btn" style={{ flexShrink: 0, marginLeft: 'var(--space-2)' }}>
-                        <Button variant="ghost" size="sm" onClick={() => handleOpenEdit(idx)} style={{ color: '#01795D', padding: '2px 6px', fontSize: 'var(--text-xs)' }}>编辑</Button>
+                        <Button variant="ghost" size="sm" onClick={() => handleOpenEdit(tea)} style={{ color: '#01795D', padding: '2px 6px', fontSize: 'var(--text-xs)' }}>编辑</Button>
                       </div>
                     )}
                   </div>
@@ -272,6 +271,7 @@ export default function ProductTeaList() {
               </div>
             );
           })}
+        </div>
         </div>
 
         {/* 空状态 */}
@@ -281,18 +281,8 @@ export default function ProductTeaList() {
           </div>
         )}
 
-        {/* 分页 */}
-        {totalPages > 1 && (
-          <div style={{ display: 'flex', justifyContent: 'center', alignItems: 'center', gap: 'var(--space-2)', marginTop: 'var(--space-5)', paddingBottom: 'var(--space-4)' }}>
-            <button disabled={currentPage === 1} onClick={() => setCurrentPage((p) => p - 1)} style={{ padding: '6px 12px', borderRadius: 'var(--radius-md)', border: '1px solid var(--color-neutral-200)', background: 'var(--color-neutral-0)', color: currentPage === 1 ? 'var(--color-neutral-300)' : 'var(--color-neutral-600)', cursor: currentPage === 1 ? 'not-allowed' : 'pointer', fontSize: 'var(--text-sm)' }}>上一页</button>
-            {Array.from({ length: totalPages }, (_, i) => i + 1).map((page) => (
-              <button key={page} onClick={() => setCurrentPage(page)} style={{ width: 32, height: 32, borderRadius: 'var(--radius-md)', border: `1px solid ${currentPage === page ? 'var(--color-module-current-base)' : 'var(--color-neutral-200)'}`, background: currentPage === page ? 'var(--color-module-current-lightest)' : 'var(--color-neutral-0)', color: currentPage === page ? 'var(--color-module-current-base)' : 'var(--color-neutral-600)', cursor: 'pointer', fontSize: 'var(--text-sm)', fontWeight: currentPage === page ? 'var(--font-semibold)' : 'normal', display: 'flex', alignItems: 'center', justifyContent: 'center' }}>{page}</button>
-            ))}
-            <button disabled={currentPage === totalPages} onClick={() => setCurrentPage((p) => p + 1)} style={{ padding: '6px 12px', borderRadius: 'var(--radius-md)', border: '1px solid var(--color-neutral-200)', background: 'var(--color-neutral-0)', color: currentPage === totalPages ? 'var(--color-neutral-300)' : 'var(--color-neutral-600)', cursor: currentPage === totalPages ? 'not-allowed' : 'pointer', fontSize: 'var(--text-sm)' }}>下一页</button>
-            <span style={{ fontSize: 'var(--text-xs)', color: 'var(--color-neutral-400)', marginLeft: 'var(--space-2)' }}>第 {currentPage}/{totalPages} 页</span>
-            <span style={{ fontSize: 'var(--text-xs)', color: 'var(--color-neutral-400)', marginLeft: 'var(--space-2)' }}>共 {filtered.length} 个茶种</span>
-          </div>
-        )}
+        {/* 分页（统一使用公共 Pagination 组件） */}
+        <Pagination total={filtered.length} page={currentPage} pageSize={pageSize} onPage={setCurrentPage} onPageSize={setPageSize} label="个茶种" />
       </div>
 
       {/* 删除确认弹窗 */}

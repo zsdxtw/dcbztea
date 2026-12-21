@@ -202,7 +202,7 @@ export default function PartnerLayout() {
           {partner && (
             <div className="pk-partner-block" title={partner.name}>
               <div className="pk-partner-name">{partner.name}</div>
-              <div className="pk-partner-code mono">{partner.code ?? '—'}</div>
+              <div className="pk-partner-code mono">{partner.shortName?.trim() || '—'} · {partner.code ?? '—'}</div>
             </div>
           )}
           <div className="pk-user">

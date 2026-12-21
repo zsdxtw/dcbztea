@@ -1,6 +1,7 @@
 import { useMemo, useState } from 'react';
 import Table from '../../components/common/Table';
 import Button from '../../components/common/Button';
+import Pagination from '../../components/common/Pagination';
 import { PageHead, Pill } from './PartnerUI';
 import { getPartnerAuth, setPartnerAuth } from './PartnerLayout';
 import { useSupplierStore, getTerminalAccounts } from '../../stores/supplierStore';
@@ -36,6 +37,8 @@ export default function PartnerAccountPage() {
     : [];
 
   const [keyword, setKeyword] = useState('');
+  const [currentPage, setCurrentPage] = useState(1);
+  const [pageSize, setPageSize] = useState(10);
   /** 当前编辑账号（null=未编辑） */
   const [editing, setEditing] = useState<SupplierTerminalAccount | null>(null);
   const [showAdd, setShowAdd] = useState(false);
@@ -48,6 +51,11 @@ export default function PartnerAccountPage() {
     if (keyword && !a.username.includes(keyword) && !a.name.includes(keyword) && !a.phone.includes(keyword)) return false;
     return true;
   }), [accounts, keyword]);
+
+  const paged = useMemo(
+    () => filtered.slice((currentPage - 1) * pageSize, currentPage * pageSize),
+    [filtered, currentPage, pageSize],
+  );
 
   const rolePill = (role: string) => (
     role === 'admin'
@@ -150,14 +158,14 @@ export default function PartnerAccountPage() {
 
       {/* 筛选 */}
       <div className="pk-toolbar">
-        <input className="filter-input" placeholder="搜索账号、姓名、手机号..." value={keyword} onChange={e => setKeyword(e.target.value)} />
+        <input className="filter-input" placeholder="搜索账号、姓名、手机号..." value={keyword} onChange={e => { setKeyword(e.target.value); setCurrentPage(1); }} />
         <span className="pk-count">共 {filtered.length} 个账号（管理员 1 · 操作员 {Math.max(0, accounts.length - 1)}）</span>
       </div>
 
       <div className="pk-table-panel">
         <Table
           headers={['角色', '账号', '姓名', '手机号码', '状态', '创建时间', '最近登录', ...(isAdmin ? ['操作'] : [])]}
-          rows={filtered.map(a => [
+          rows={paged.map(a => [
             <span key="r">{rolePill(a.role)}</span>,
             <span key="u" className="cell-mono-emph">{a.username || '—'}</span>,
             <span key="n" className="cell-emph">{a.name || '—'}</span>,
@@ -175,6 +183,7 @@ export default function PartnerAccountPage() {
             ] : []),
           ])}
         />
+        <Pagination total={filtered.length} page={currentPage} pageSize={pageSize} onPage={setCurrentPage} onPageSize={setPageSize} label="个账号" />
       </div>
 
       {/* 编辑账号弹窗 */}

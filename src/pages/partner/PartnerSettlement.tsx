@@ -7,6 +7,7 @@
 import { useMemo, useState } from 'react';
 import Table from '../../components/common/Table';
 import Button from '../../components/common/Button';
+import Pagination from '../../components/common/Pagination';
 import DetailDrawer, { DrawerSection, InfoGrid, InfoItem } from '../../components/common/DetailDrawer';
 import { PageHead, Pill } from './PartnerUI';
 import { getPartnerAuth } from './PartnerLayout';
@@ -32,6 +33,10 @@ export default function PartnerSettlement() {
   const statements = useSettlementStore((s) => s.purchaseStatements);
   const store = useSettlementStore;
   const [filterStatus, setFilterStatus] = useState('');
+  const [currentPage, setCurrentPage] = useState(1);
+  const [pageSize, setPageSize] = useState(10);
+  const [flowPage, setFlowPage] = useState(1);
+  const [flowPageSize, setFlowPageSize] = useState(10);
   const [selected, setSelected] = useState<PurchaseStatement | null>(null);
   const [msg, setMsg] = useState('');
 
@@ -42,12 +47,23 @@ export default function PartnerSettlement() {
 
   /** 我名下的对账单 */
   const myStatements = useMemo(() => statements.filter((s) => s.supplierId === myId), [statements, myId]);
-  const filtered = filterStatus ? myStatements.filter((s) => s.status === filterStatus) : myStatements;
+  const filtered = useMemo(
+    () => (filterStatus ? myStatements.filter((s) => s.status === filterStatus) : myStatements),
+    [myStatements, filterStatus],
+  );
+  const pagedStatements = useMemo(
+    () => filtered.slice((currentPage - 1) * pageSize, currentPage * pageSize),
+    [filtered, currentPage, pageSize],
+  );
 
   /** 我名下分发订单（实时进度；金额按采购单口径） */
   const flowOrders = useMemo(() => (
     myId ? orders.filter((o) => o.partnerId === myId && o.processStatus === 'processed') : []
   ), [orders, myId]);
+  const pagedFlow = useMemo(
+    () => flowOrders.slice((flowPage - 1) * flowPageSize, flowPage * flowPageSize),
+    [flowOrders, flowPage, flowPageSize],
+  );
   const posOf = (orderId: string) => poDocs.filter((d) => d.childOrderId === orderId && d.source === 'distribute');
   const payableOf = (orderId: string, fallback: number) => {
     const pos = posOf(orderId);
@@ -109,7 +125,7 @@ export default function PartnerSettlement() {
 
       {/* 筛选 */}
       <div className="pk-toolbar">
-        <select className="filter-select" value={filterStatus} onChange={(e) => setFilterStatus(e.target.value)}>
+        <select className="filter-select" value={filterStatus} onChange={(e) => { setFilterStatus(e.target.value); setCurrentPage(1); }}>
           <option value="">全部状态</option>
           <option value="pending">待确认</option>
           <option value="confirmed">对账中</option>
@@ -122,7 +138,7 @@ export default function PartnerSettlement() {
       <div className="pk-table-panel">
         <Table
           headers={['对账单号', '账期', '采购单数', '应付金额', '已付款', '未付余额', '状态', '操作']}
-          rows={filtered.map((s) => {
+          rows={pagedStatements.map((s) => {
             const paid = s.payments.reduce((acc, p) => acc + p.amount, 0);
             return [
               <span key="code" className="cell-mono-emph">{s.code}</span>,
@@ -144,6 +160,7 @@ export default function PartnerSettlement() {
             暂无对账单。平台按对账周期汇总你名下已签收采购单后，对账单会显示在这里，请及时确认。
           </div>
         )}
+        <Pagination total={filtered.length} page={currentPage} pageSize={pageSize} onPage={setCurrentPage} onPageSize={setPageSize} label="张对账单" />
       </div>
 
       {/* 订单分发 · 我名下订单结算进度（采购单口径） */}
@@ -167,7 +184,7 @@ export default function PartnerSettlement() {
           <div style={{ padding: '0 22px 18px' }}>
             <Table
               headers={['销售单编号', '客户', '应付金额（采购口径）', '转入来源', '履约状态', '结算状态']}
-              rows={flowOrders.map((o) => {
+              rows={pagedFlow.map((o) => {
                 const pos = posOf(o.id);
                 const paid = pos.length > 0 && pos.every((d) => d.status === 'settled');
                 return [
@@ -184,6 +201,7 @@ export default function PartnerSettlement() {
                 ];
               })}
             />
+            <Pagination total={flowOrders.length} page={flowPage} pageSize={flowPageSize} onPage={setFlowPage} onPageSize={setFlowPageSize} label="单" />
           </div>
         ) : (
           <div style={{ padding: '6px 22px 20px', fontSize: 13, color: 'var(--pk-ink3)' }}>

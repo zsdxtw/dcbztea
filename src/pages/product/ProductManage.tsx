@@ -3,6 +3,7 @@ import { useNavigate } from 'react-router-dom';
 import ContentHeader from '../../components/layout/ContentHeader';
 import Card from '../../components/common/Card';
 import Button from '../../components/common/Button';
+import Pagination from '../../components/common/Pagination';
 import Tag from '../../components/common/Tag';
 import StatusTag from '../../components/common/StatusTag';
 import { getShelfStatusLabel, getPurchaseStatusLabel, getProductionStatusLabel } from '../../data/teaProducts';
@@ -173,6 +174,7 @@ export default function ProductManage({ categoryType, pageTitle, breadcrumbs }: 
   const [priceMin, setPriceMin] = useState('');
   const [priceMax, setPriceMax] = useState('');
   const [currentPage, setCurrentPage] = useState(1);
+  const [pageSize, setPageSize] = useState(20);
 
   // 抽屉状态
   const [showDrawer, setShowDrawer] = useState(false);
@@ -263,11 +265,10 @@ export default function ProductManage({ categoryType, pageTitle, breadcrumbs }: 
   }, [products, keyword, categoryFilter, l3Filter, shelfFilter, purchaseFilter, productionFilter, brandFilter, quickFilter, sortBy, priceMin, priceMax, categoryType, isTea]);
 
   // 分页
-  const totalPages = Math.max(1, Math.ceil(filtered.length / PAGE_SIZE));
   const paged = useMemo(() => {
-    const start = (currentPage - 1) * PAGE_SIZE;
-    return filtered.slice(start, start + PAGE_SIZE);
-  }, [filtered, currentPage]);
+    const start = (currentPage - 1) * pageSize;
+    return filtered.slice(start, start + pageSize);
+  }, [filtered, currentPage, pageSize]);
 
   const handleCategoryToggle = (name: string) => {
     setCategoryFilter((prev) => {
@@ -1149,75 +1150,8 @@ export default function ProductManage({ categoryType, pageTitle, breadcrumbs }: 
           </div>
         )}
 
-        {/* 分页 */}
-        {totalPages > 1 && (
-          <div
-            style={{
-              display: 'flex',
-              justifyContent: 'center',
-              alignItems: 'center',
-              gap: 'var(--space-2)',
-              marginTop: 'var(--space-5)',
-              paddingBottom: 'var(--space-4)',
-            }}
-          >
-            <button
-              disabled={currentPage === 1}
-              onClick={() => setCurrentPage((p) => p - 1)}
-              style={{
-                padding: '6px 12px',
-                borderRadius: 'var(--radius-md)',
-                border: '1px solid var(--color-neutral-200)',
-                background: 'var(--color-neutral-0)',
-                color: currentPage === 1 ? 'var(--color-neutral-300)' : 'var(--color-neutral-600)',
-                cursor: currentPage === 1 ? 'not-allowed' : 'pointer',
-                fontSize: 'var(--text-sm)',
-              }}
-            >
-              上一页
-            </button>
-            {Array.from({ length: totalPages }, (_, i) => i + 1).map((page) => (
-              <button
-                key={page}
-                onClick={() => setCurrentPage(page)}
-                style={{
-                  width: 32,
-                  height: 32,
-                  borderRadius: 'var(--radius-md)',
-                  border: `1px solid ${currentPage === page ? 'var(--color-module-current-base)' : 'var(--color-neutral-200)'}`,
-                  background: currentPage === page ? 'var(--color-module-current-lightest)' : 'var(--color-neutral-0)',
-                  color: currentPage === page ? 'var(--color-module-current-base)' : 'var(--color-neutral-600)',
-                  cursor: 'pointer',
-                  fontSize: 'var(--text-sm)',
-                  fontWeight: currentPage === page ? 'var(--font-semibold)' : 'normal',
-                  display: 'flex',
-                  alignItems: 'center',
-                  justifyContent: 'center',
-                }}
-              >
-                {page}
-              </button>
-            ))}
-            <button
-              disabled={currentPage === totalPages}
-              onClick={() => setCurrentPage((p) => p + 1)}
-              style={{
-                padding: '6px 12px',
-                borderRadius: 'var(--radius-md)',
-                border: '1px solid var(--color-neutral-200)',
-                background: 'var(--color-neutral-0)',
-                color: currentPage === totalPages ? 'var(--color-neutral-300)' : 'var(--color-neutral-600)',
-                cursor: currentPage === totalPages ? 'not-allowed' : 'pointer',
-                fontSize: 'var(--text-sm)',
-              }}
-            >
-              下一页
-            </button>
-            <span style={{ fontSize: 'var(--text-xs)', color: 'var(--color-neutral-400)', marginLeft: 'var(--space-2)' }}>
-              第 {currentPage}/{totalPages} 页
-            </span>
-          </div>
-        )}
+        {/* 分页（统一使用公共 Pagination 组件） */}
+        <Pagination total={filtered.length} page={currentPage} pageSize={pageSize} onPage={setCurrentPage} onPageSize={setPageSize} label="件商品" />
       </div>
 
       {/* 删除确认弹窗 */}

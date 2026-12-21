@@ -3,11 +3,14 @@ import { InfoGrid, InfoItem } from '../../components/common/DetailDrawer';
 import { PageHead, Pill } from './PartnerUI';
 import { getPartnerAuth } from './PartnerLayout';
 import { useSupplierStore } from '../../stores/supplierStore';
+import { useInventoryStore } from '../../stores/inventoryStore';
 import { BrandMultiSelect, BrandAuthUploader } from '../../components/common/BrandPicker';
 import { StorePhotoPicker, StorePhotoGallery } from '../../components/common/StorePhotoPicker';
+import Toggle from '../../components/common/Toggle';
 import { SUPPLIER_TYPE_LABELS, SUPPLIER_TYPE_COLORS, TAX_TYPE_LABELS, SETTLEMENT_METHOD_LABELS } from '../../data/suppliers';
 import { PROVINCE_NAMES, getCityNames, getDistricts } from '../../data/regions';
-import type { SupplierItem, SupplierStore, SupplierWarehouse, BrandAuthFiles } from '../../types';
+import { allocatePartnerWarehouseCode } from '../../data/warehouses';
+import type { SupplierItem, SupplierStore, SupplierWarehouse, BrandAuthFiles, Warehouse } from '../../types';
 import './partner.css';
 
 /** 设置菜单下合作商信息子页键（联系信息已并入 basic；store 为终端一级菜单） */
@@ -30,12 +33,12 @@ const SECTIONS: Record<ProfileSectionKey, { title: string; desc: string; direct:
   },
   warehouse: {
     title: '仓库信息',
-    desc: '维护履约仓库的名称、地址与联系人。仓库信息可直接修改保存，无需平台审批。',
+    desc: '维护履约仓库的名称、收货地区、详细地址、联系人与是否接受寄存。支持直接添加仓库；仓库信息可直接修改保存，无需平台审批，并同步展示至平台「仓储 > 仓库档案」。',
     direct: true,
   },
   store: {
     title: '门店信息',
-    desc: '维护线下门店的地址、面积、主营品牌与门店照片。修改需提交申请，经平台注册审批通过后生效。',
+    desc: '维护线下门店的地址、面积、主营品牌与门店照片；门店地址可选择同时作为仓库地址并设置是否接受寄存，同步至仓库信息。门店信息修改需提交申请，经平台注册审批通过后生效。',
     direct: false,
   },
   qualification: {
@@ -50,7 +53,7 @@ const SECTIONS: Record<ProfileSectionKey, { title: string; desc: string; direct:
   },
 };
 
-const newWarehouse = (): SupplierWarehouse => ({ id: `w${Date.now()}`, name: '', address: '', contactPerson: '', contactPhone: '', isDefault: false });
+const newWarehouse = (): SupplierWarehouse => ({ id: `w${Date.now()}`, name: '', province: '', city: '', district: '', address: '', contactPerson: '', contactPhone: '', isDefault: false, acceptsConsignment: true, enabled: true });
 const newStore = (): SupplierStore => ({ id: `st${Date.now()}`, name: '', province: '', city: '', district: '', address: '', area: 0, mainBrands: [], photos: [], status: 'active' });
 
 /** 合作商设置-合作商信息子页：按 section 渲染单个信息分区；
@@ -115,6 +118,44 @@ export default function PartnerProfile({ section }: { section: ProfileSectionKey
     setForm(prev => prev ? { ...prev, stores: prev.stores.map((st, i) => i === idx ? { ...st, ...p } : st) } : prev);
   };
 
+  /** 仓库下是否存在寄存商品（库存批次有存量或在途），有则不允许关闭接受寄存 */
+  const hasConsignedStock = (supId: string, wid: string) =>
+    useInventoryStore.getState().batches.some((b) => b.warehouseId === `wh-pt-${supId}-${wid}` && (b.qty > 0 || b.inTransit > 0));
+
+  /** 将合作商仓库同步至库存仓库台账（仓库档案展示以合作商档案为准，台账保证寄存去向等逻辑可用） */
+  const syncPartnerWarehouses = (sup: SupplierItem, list: SupplierWarehouse[]) => {
+    const inv = useInventoryStore.getState();
+    const kind: Warehouse['kind'] = sup.types.includes('brand') ? 'brand' : sup.types.includes('service') ? 'service' : 'supplier';
+    const keep = new Set<string>();
+    list.forEach((w, idx) => {
+      const id = `wh-pt-${sup.id}-${w.id}`;
+      keep.add(id);
+      const wh: Warehouse = {
+        id,
+        name: w.name,
+        code: w.code ?? `CK-HZ${String(idx + 1).padStart(4, '0')}`,
+        province: w.province,
+        city: w.city,
+        district: w.district,
+        address: w.address,
+        manager: w.contactPerson,
+        phone: w.contactPhone,
+        category: 'partner',
+        enabled: w.enabled ?? (sup.status === 'active'),
+        isDefault: w.isDefault,
+        supplierId: sup.id,
+        supplierName: sup.name,
+        kind,
+        ownership: sup.shortName?.trim() || sup.name,
+        acceptsConsignment: w.acceptsConsignment ?? true,
+      };
+      if (inv.warehouses.some(x => x.id === id)) inv.updateWarehouse(id, wh);
+      else inv.addWarehouse(wh);
+    });
+    const stale = inv.warehouses.filter(x => x.id.startsWith(`wh-pt-${sup.id}-`) && !keep.has(x.id)).map(x => x.id);
+    if (stale.length) useInventoryStore.setState(s => ({ warehouses: s.warehouses.filter(x => !stale.includes(x.id)) }));
+  };
+
   /** 主营品牌变更：同步裁剪品牌授权文件与门店主营品牌（保持门店品牌 ⊆ 主营品牌） */
   const handleMainBrandsChange = (next: string[]) => {
     setForm(prev => {
@@ -135,7 +176,20 @@ export default function PartnerProfile({ section }: { section: ProfileSectionKey
   const handleSubmit = () => {
     if (!form) return;
     if (conf.direct) {
-      updateSupplier(form);
+      let nextForm = form;
+      if (section === 'warehouse') {
+        /* 新增仓库分配 CK-HZ 新编号，已有仓库保留原编号（删除不回收） */
+        const pool = suppliers.flatMap(s => s.warehouses.map(w => w.code).filter((c): c is string => !!c));
+        const warehouses = form.warehouses.map(w => {
+          if (w.code) return w;
+          const code = allocatePartnerWarehouseCode(pool);
+          pool.push(code);
+          return { ...w, code };
+        });
+        nextForm = { ...form, warehouses };
+      }
+      updateSupplier(nextForm);
+      if (section === 'warehouse') syncPartnerWarehouses(nextForm, nextForm.warehouses);
       setFeedback({ kind: 'saved', text: '修改已直接保存，无需平台审批。' });
       setEditing(false);
       window.scrollTo({ top: 0 });
@@ -159,6 +213,47 @@ export default function PartnerProfile({ section }: { section: ProfileSectionKey
       window.scrollTo({ top: 0 });
       return;
     }
+    if (section === 'store') {
+      /* 门店地址同时作为仓库地址：勾选的门店生成/更新对应仓库（id 以 w_store_ 标识），取消勾选或删除门店则移除 */
+      const nextWarehouses = form.warehouses.filter(w => !w.id.startsWith('w_store_') || form.stores.some(st => st.asWarehouse && (st.warehouseId || `w_store_${st.id}`) === w.id));
+      const codePool = [
+        ...suppliers.flatMap(s => s.warehouses.map(w => w.code).filter((c): c is string => !!c)),
+        ...form.warehouses.map(w => w.code).filter((c): c is string => !!c),
+      ];
+      const nextStores = form.stores.map(st => {
+        if (!st.asWarehouse) return { ...st, warehouseId: undefined };
+        const wid = st.warehouseId || `w_store_${st.id}`;
+        const existing = form.warehouses.find(w => w.id === wid);
+        const code = existing?.code ?? allocatePartnerWarehouseCode(codePool);
+        if (!existing?.code) codePool.push(code);
+        const synced: SupplierWarehouse = {
+          id: wid,
+          name: existing?.name || `${st.name}仓`,
+          code,
+          province: st.province,
+          city: st.city,
+          district: st.district,
+          address: st.address,
+          contactPerson: st.manager ?? existing?.contactPerson ?? '',
+          contactPhone: st.phone ?? existing?.contactPhone ?? '',
+          isDefault: existing?.isDefault ?? false,
+          acceptsConsignment: st.acceptsConsignment ?? true,
+          enabled: st.status === 'active',
+        };
+        const idx = nextWarehouses.findIndex(w => w.id === wid);
+        if (idx >= 0) nextWarehouses[idx] = synced;
+        else nextWarehouses.push(synced);
+        return { ...st, warehouseId: wid };
+      });
+      /* 门店同步仓库即时写入合作商档案（仓库信息为免审分区），门店信息本身提交审批 */
+      updateSupplier({ ...supplier, warehouses: nextWarehouses });
+      syncPartnerWarehouses(supplier, nextWarehouses);
+      setFeedback({ kind: 'submitted', text: '门店信息修改申请已提交，将在平台注册审批通过后生效；勾选同步的门店仓库已即时更新至仓库信息。' });
+      submitModification({ ...form, stores: nextStores, warehouses: nextWarehouses }, auth?.username ?? '合作商', note.trim() || undefined);
+      setEditing(false);
+      window.scrollTo({ top: 0 });
+      return;
+    }
     if (section === 'basic') {
       setFeedback({ kind: 'submitted', text: '主营品牌、经营范围的修改申请已提交，将在平台注册审批通过后生效。' });
     } else {
@@ -176,6 +271,7 @@ export default function PartnerProfile({ section }: { section: ProfileSectionKey
       <InfoGrid>
         <InfoItem label="合作商编号" mono emph>{supplier.code || '—'}</InfoItem>
         <InfoItem label="合作商名称" emph>{supplier.name}</InfoItem>
+        <InfoItem label="合作商简称">{supplier.shortName?.trim() || '—'}</InfoItem>
         <InfoItem label="合作商类型">
           <span style={{ display: 'inline-flex', gap: 4, flexWrap: 'wrap' }}>
             {supplier.types.map(t => (
@@ -286,12 +382,18 @@ export default function PartnerProfile({ section }: { section: ProfileSectionKey
         <div key={wh.id} className="pk-item-row">
           <div className="pk-item-idx">{i + 1}</div>
           <div style={{ flex: 1, minWidth: 0 }}>
-            <div style={{ display: 'flex', alignItems: 'center', gap: 8, marginBottom: 3 }}>
+            <div style={{ display: 'flex', alignItems: 'center', gap: 8, marginBottom: 3, flexWrap: 'wrap' }}>
               <span style={{ fontWeight: 600, fontSize: 13.5, color: 'var(--pk-ink)' }}>{wh.name}</span>
+              <span className="mono" style={{ fontSize: 11.5, color: 'var(--pk-ink3)' }}>{wh.code ?? '—'}</span>
               {wh.isDefault && <Pill tone="green">默认</Pill>}
+              {(wh.acceptsConsignment ?? true) ? <Pill tone="green">接受寄存</Pill> : <Pill tone="amber">不接受寄存</Pill>}
+              {wh.enabled === false && <Pill tone="amber">停用</Pill>}
             </div>
             <div style={{ fontSize: 12, color: 'var(--pk-ink3)' }}>
-              {wh.address}　·　{wh.contactPerson} {wh.contactPhone}
+              收货地区：{[wh.province, wh.city, wh.district].filter(Boolean).join(' / ') || '—'}　·　详细地址：{wh.address || '—'}
+            </div>
+            <div style={{ fontSize: 12, color: 'var(--pk-ink3)', marginTop: 2 }}>
+              {wh.contactPerson} {wh.contactPhone}
             </div>
           </div>
         </div>
@@ -310,6 +412,8 @@ export default function PartnerProfile({ section }: { section: ProfileSectionKey
               <span style={{ fontWeight: 600, fontSize: 13.5, color: 'var(--pk-ink)' }}>{st.name}</span>
               <span className="mono" style={{ fontSize: 12, color: 'var(--pk-ink3)' }}>{st.area}㎡</span>
               {st.status === 'active' ? <Pill tone="green">营业中</Pill> : <Pill tone="amber">已停业</Pill>}
+              {st.asWarehouse && <Pill tone="green">同步为仓库</Pill>}
+              {st.asWarehouse && ((st.acceptsConsignment ?? true) ? <Pill tone="green">接受寄存</Pill> : <Pill tone="amber">不接受寄存</Pill>)}
             </div>
             <div style={{ fontSize: 12, color: 'var(--pk-ink3)', marginBottom: (st.photos?.length ?? 0) > 0 ? 8 : 0 }}>
               {[st.province, st.city, st.district].filter(Boolean).join(' / ')} {st.address}{st.mainBrands.length > 0 && `　·　主营：${st.mainBrands.join('、')}`}
@@ -403,8 +507,29 @@ export default function PartnerProfile({ section }: { section: ProfileSectionKey
                 <label className="pk-reg-label">仓库名称</label>
                 <input className="pk-reg-input" value={w.name} onChange={e => updateWarehouse(i, { name: e.target.value })} />
               </div>
+              <div>
+                <label className="pk-reg-label">收货地区-省</label>
+                <select className="pk-reg-select" value={w.province ?? ''} onChange={e => updateWarehouse(i, { province: e.target.value, city: '', district: '' })}>
+                  <option value="">请选择</option>
+                  {PROVINCE_NAMES.map(p => <option key={p} value={p}>{p}</option>)}
+                </select>
+              </div>
+              <div>
+                <label className="pk-reg-label">收货地区-市</label>
+                <select className="pk-reg-select" value={w.city ?? ''} disabled={!w.province} onChange={e => updateWarehouse(i, { city: e.target.value, district: '' })}>
+                  <option value="">请选择</option>
+                  {w.province && getCityNames(w.province).map(c => <option key={c} value={c}>{c}</option>)}
+                </select>
+              </div>
+              <div>
+                <label className="pk-reg-label">收货地区-区/县</label>
+                <select className="pk-reg-select" value={w.district ?? ''} disabled={!w.city} onChange={e => updateWarehouse(i, { district: e.target.value })}>
+                  <option value="">请选择</option>
+                  {w.province && w.city && getDistricts(w.province, w.city).map(d => <option key={d} value={d}>{d}</option>)}
+                </select>
+              </div>
               <div className="span-2">
-                <label className="pk-reg-label">仓库地址</label>
+                <label className="pk-reg-label">详细地址</label>
                 <input className="pk-reg-input" value={w.address} onChange={e => updateWarehouse(i, { address: e.target.value })} />
               </div>
               <div>
@@ -419,6 +544,27 @@ export default function PartnerProfile({ section }: { section: ProfileSectionKey
                 <label style={{ display: 'inline-flex', alignItems: 'center', gap: 6, fontSize: 12.5, color: '#57625C', cursor: 'pointer' }}>
                   <input type="radio" checked={w.isDefault} onChange={() => setDefaultWarehouse(i)} /> 设为默认仓库
                 </label>
+              </div>
+              <div style={{ display: 'flex', alignItems: 'flex-end', gap: 18, flexWrap: 'wrap' }}>
+                <span style={{ display: 'inline-flex', alignItems: 'center', gap: 6, fontSize: 12.5, color: '#57625C' }}>
+                  接受寄存
+                  <Toggle
+                    active={w.acceptsConsignment ?? true}
+                    onChange={v => {
+                      if (!v && hasConsignedStock(supplier.id, w.id)) {
+                        window.alert(`仓库「${w.name || '未命名仓库'}」下仍有寄存商品，不允许关闭寄存。`);
+                        return;
+                      }
+                      updateWarehouse(i, { acceptsConsignment: v });
+                    }}
+                  />
+                  <span>{(w.acceptsConsignment ?? true) ? '接受' : '不接受'}</span>
+                </span>
+                <span style={{ display: 'inline-flex', alignItems: 'center', gap: 6, fontSize: 12.5, color: '#57625C' }}>
+                  状态
+                  <Toggle active={w.enabled ?? true} onChange={v => updateWarehouse(i, { enabled: v })} />
+                  <span>{(w.enabled ?? true) ? '启用' : '停用'}</span>
+                </span>
               </div>
             </div>
           </div>
@@ -488,6 +634,23 @@ export default function PartnerProfile({ section }: { section: ProfileSectionKey
               <div className="span-3">
                 <label className="pk-reg-label">门店照片（最多 5 张）</label>
                 <StorePhotoPicker photos={st.photos ?? []} onChange={v => updateStoreRow(i, { photos: v })} accent="#01795D" />
+              </div>
+              <div className="span-3" style={{ display: 'flex', alignItems: 'center', gap: 18, flexWrap: 'wrap' }}>
+                <span style={{ display: 'inline-flex', alignItems: 'center', gap: 6, fontSize: 12.5, color: '#57625C' }}>
+                  门店地址同时作为仓库地址
+                  <Toggle
+                    active={!!st.asWarehouse}
+                    onChange={v => updateStoreRow(i, { asWarehouse: v, acceptsConsignment: v ? (st.acceptsConsignment ?? true) : st.acceptsConsignment })}
+                  />
+                  <span>{st.asWarehouse ? '是' : '否'}</span>
+                </span>
+                {st.asWarehouse && (
+                  <span style={{ display: 'inline-flex', alignItems: 'center', gap: 6, fontSize: 12.5, color: '#57625C' }}>
+                    接受寄存
+                    <Toggle active={st.acceptsConsignment ?? true} onChange={v => updateStoreRow(i, { acceptsConsignment: v })} />
+                    <span>{(st.acceptsConsignment ?? true) ? '接受' : '不接受'}</span>
+                  </span>
+                )}
               </div>
             </div>
           </div>

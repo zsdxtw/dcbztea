@@ -3,6 +3,7 @@ import ContentHeader from '../../components/layout/ContentHeader';
 import Card from '../../components/common/Card';
 import Table from '../../components/common/Table';
 import Button from '../../components/common/Button';
+import Pagination from '../../components/common/Pagination';
 import DetailDrawer, { DrawerSection, InfoGrid, InfoItem } from '../../components/common/DetailDrawer';
 import { useSupplierStore } from '../../stores/supplierStore';
 import { useScoreStore, computeScore, getScoreSummary, SCORE_DIMENSION_LABELS, buildScoreRules, MARKETING_CLAIM_TYPE_LABELS } from '../../stores/scoreStore';
@@ -41,6 +42,8 @@ export default function CooperationScores() {
   const [selectedId, setSelectedId] = useState<string | null>(null);
   const [keyword, setKeyword] = useState('');
   const [claimTab, setClaimTab] = useState<'pending' | 'done'>('pending');
+  const [currentPage, setCurrentPage] = useState(1);
+  const [pageSize, setPageSize] = useState(10);
 
   /** 评估弹窗 */
   const [reviewing, setReviewing] = useState<string | null>(null);
@@ -95,6 +98,10 @@ export default function CooperationScores() {
   const filtered = useMemo(
     () => scored.filter((s) => !keyword || s.supplierName.includes(keyword)),
     [scored, keyword],
+  );
+  const paged = useMemo(
+    () => filtered.slice((currentPage - 1) * pageSize, currentPage * pageSize),
+    [filtered, currentPage, pageSize],
   );
 
   const current = selectedId ? scored.find((s) => s.supplierId === selectedId) ?? null : null;
@@ -221,14 +228,14 @@ export default function CooperationScores() {
 
         {/* 积分构成榜 */}
         <div style={{ display: 'flex', alignItems: 'center', gap: 'var(--space-2)', marginBottom: 'var(--space-4)' }}>
-          <input className="filter-input" placeholder="搜索合作商名称..." value={keyword} onChange={(e) => setKeyword(e.target.value)} />
+          <input className="filter-input" placeholder="搜索合作商名称..." value={keyword} onChange={(e) => { setKeyword(e.target.value); setCurrentPage(1); }} />
           <span style={{ marginLeft: 'auto', fontSize: 'var(--text-xs)', color: 'var(--color-neutral-400)' }}>共 {filtered.length} 家合作商</span>
         </div>
         <Card style={{ padding: 0 }}>
           <Table
             headers={['排名', '合作商', '总分', '基础', '经营', '报备', '推介', '申报', '扣分规则', '履约率', '操作']}
-            rows={filtered.map((s, i) => [
-              <span key="r" className="mono" style={{ fontWeight: 'var(--font-semibold)' }}>#{i + 1}</span>,
+            rows={paged.map((s, i) => [
+              <span key="r" className="mono" style={{ fontWeight: 'var(--font-semibold)' }}>#{(currentPage - 1) * pageSize + i + 1}</span>,
               <span key="n" className="cell-emph">{s.supplierName}</span>,
               <span key="t" className="mono" style={{ fontWeight: 'var(--font-semibold)', color: 'var(--color-module-current-base)', fontSize: 'var(--text-md)' }}>{s.total}</span>,
               <span key="b" className="mono">{s.basic}</span>,
@@ -243,6 +250,7 @@ export default function CooperationScores() {
               </div>,
             ])}
           />
+          <Pagination total={filtered.length} page={currentPage} pageSize={pageSize} onPage={setCurrentPage} onPageSize={setPageSize} label="家合作商" />
         </Card>
       </div>
 

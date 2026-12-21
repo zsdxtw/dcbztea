@@ -3,6 +3,7 @@ import ContentHeader from '../../components/layout/ContentHeader';
 import Card from '../../components/common/Card';
 import Button from '../../components/common/Button';
 import Toggle from '../../components/common/Toggle';
+import Pagination from '../../components/common/Pagination';
 import { useCustomerStore } from '../../stores/customerStore';
 import { useSupplierStore } from '../../stores/supplierStore';
 import { CUSTOMER_TYPE_LABELS } from '../../data/customers';
@@ -47,6 +48,8 @@ export default function SalesDeductions() {
   const [dachaDraft, setDachaDraft] = useState('');
   const [overrideDrafts, setOverrideDrafts] = useState<Record<string, string>>({});
   const [notice, setNotice] = useState('');
+  const [currentPage, setCurrentPage] = useState(1);
+  const [pageSize, setPageSize] = useState(10);
 
   /** 各客户类型可选实体：平台客户以平台主数据为准 */
   const targets = useMemo<DeductionTarget[]>(() => {
@@ -63,6 +66,13 @@ export default function SalesDeductions() {
     if (!kw) return targets;
     return targets.filter((t) => t.name.includes(kw) || t.code.includes(kw));
   }, [targets, keyword]);
+
+  const pagedTargets = useMemo(
+    () => filteredTargets.slice((currentPage - 1) * pageSize, currentPage * pageSize),
+    [filteredTargets, currentPage, pageSize],
+  );
+
+  useEffect(() => { setCurrentPage(1); }, [keyword, activeType, pageSize]);
 
   const current = targets.find((t) => t.id === selectedId) ?? filteredTargets[0] ?? null;
 
@@ -225,7 +235,7 @@ export default function SalesDeductions() {
                 style={{ width: '100%', marginBottom: 'var(--space-2)' }}
               />
               <div style={{ maxHeight: 560, overflowY: 'auto' }}>
-                {filteredTargets.map((t) => {
+                {pagedTargets.map((t) => {
                   const enabled = Object.values(t.entity.platformDeductions ?? {}).filter((x) => x.enabled).length;
                   const active = current?.id === t.id;
                   return (
@@ -250,6 +260,7 @@ export default function SalesDeductions() {
                   <div style={{ padding: 'var(--space-4)', fontSize: 'var(--text-sm)', color: 'var(--color-neutral-400)', textAlign: 'center' }}>暂无客户</div>
                 )}
               </div>
+              <Pagination total={filteredTargets.length} page={currentPage} pageSize={pageSize} onPage={setCurrentPage} onPageSize={setPageSize} label="个客户" />
             </div>
 
             {/* 右侧扣点配置 */}

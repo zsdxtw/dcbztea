@@ -10,6 +10,7 @@ import ContentHeader from '../../components/layout/ContentHeader';
 import Card from '../../components/common/Card';
 import Table from '../../components/common/Table';
 import Button from '../../components/common/Button';
+import Pagination from '../../components/common/Pagination';
 import DetailDrawer from '../../components/common/DetailDrawer';
 import { useNavigate } from 'react-router-dom';
 import { useOrderFlowStore } from '../../stores/orderFlowStore';
@@ -59,6 +60,8 @@ export default function SalesSettlement() {
   /** 履约单详情抽屉（右侧拉出，样式同销售单列表详情） */
   const [view, setView] = useState<{ root: string; child?: string } | null>(null);
   const [linkOrderCode, setLinkOrderCode] = useState<string | null>(null);
+  const [currentPage, setCurrentPage] = useState(1);
+  const [pageSize, setPageSize] = useState(10);
 
   /** 品类/数量：本单不同商品数 + 商品总数量（与履约单履约列表同口径） */
   const categoryQtyOf = (o: { items: { productId: string; productName: string; quantity: number }[] }) => {
@@ -96,9 +99,13 @@ export default function SalesSettlement() {
     return units.filter((u) => fulfillmentCodeOf(u.order).includes(kw) || u.order.customerName.includes(kw) || (u.stmt?.code ?? '').includes(kw));
   }, [units, keyword]);
 
+  const paged = useMemo(() => filtered.slice((currentPage - 1) * pageSize, currentPage * pageSize), [filtered, currentPage, pageSize]);
+
   useEffect(() => {
     if (keyword) return;
   }, [keyword]);
+
+  useEffect(() => { setCurrentPage(1); }, [keyword, pageSize]);
 
   const colMinWidths = { 销售履约单号: 168, 销售单号: 133, 客户: CUSTOMER_COL_WIDTH, 履约主体: PARTNER_COL_WIDTH, 所属销售结算单: 150, 收款状态: 90, 开票状态: 90, 订单进度: 90 };
 
@@ -123,10 +130,10 @@ export default function SalesSettlement() {
           <Table
             colMinWidths={colMinWidths}
             headers={['序号', '销售履约单号', '销售单号', '订单来源', '销售路径', '客户', '履约主体', '收件人 / 地区', '品类/数量', '金额', '订单进度', '所属销售结算单', '收款状态', '开票状态', '录入时间', '操作']}
-            rows={filtered.map((u, idx) => {
+            rows={paged.map((u, idx) => {
               const o = u.order;
               return [
-                <span key="no" className="mono cell-muted">{idx + 1}</span>,
+                <span key="no" className="mono cell-muted">{(currentPage - 1) * pageSize + idx + 1}</span>,
                 <span key="c" className="cell-mono-emph" style={{ whiteSpace: 'nowrap' }}>{fulfillmentCodeOf(o)}<span style={{ display: 'block', fontWeight: 400, fontSize: 'var(--text-xs)', color: 'var(--color-neutral-400)' }}>{o.externalOrderNo ?? '—'}</span></span>,
                 <span
                   key="link"
@@ -185,6 +192,7 @@ export default function SalesSettlement() {
               暂无已纳入销售结算单的履约单（生成销售结算单后展示）。
             </div>
           )}
+          <Pagination total={filtered.length} page={currentPage} pageSize={pageSize} onPage={setCurrentPage} onPageSize={setPageSize} label="条" />
         </Card>
       </div>
       <SalesOrderInfoModal code={linkOrderCode} onClose={() => setLinkOrderCode(null)} />

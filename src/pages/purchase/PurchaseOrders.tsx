@@ -9,6 +9,7 @@ import ContentHeader from '../../components/layout/ContentHeader';
 import Card from '../../components/common/Card';
 import Table from '../../components/common/Table';
 import Button from '../../components/common/Button';
+import Pagination from '../../components/common/Pagination';
 import DetailDrawer, { DrawerSection, InfoGrid, InfoItem } from '../../components/common/DetailDrawer';
 import { usePurchaseStore } from '../../stores/purchaseStore';
 import { useSupplierStore } from '../../stores/supplierStore';
@@ -43,6 +44,8 @@ export default function PurchaseOrders() {
   const [type, setType] = useState<'' | PurchaseBusinessType>('');
   const [confirm, setConfirm] = useState('');
   const [kw, setKw] = useState('');
+  const [currentPage, setCurrentPage] = useState(1);
+  const [pageSize, setPageSize] = useState(10);
   const [detail, setDetail] = useState<PurchaseDoc | null>(null);
   const [creating, setCreating] = useState(false);
   const [shipping, setShipping] = useState<PurchaseDoc | null>(null);
@@ -73,6 +76,11 @@ export default function PurchaseOrders() {
     return true;
   }), [docs, type, confirm, kw]);
 
+  const pagedShown = useMemo(
+    () => shown.slice((currentPage - 1) * pageSize, currentPage * pageSize),
+    [shown, currentPage, pageSize],
+  );
+
   const supplier = suppliers.find((s) => s.id === supplierId);
   const supplyProducts = useMemo(() => {
     if (!supplierId) return [];
@@ -87,7 +95,7 @@ export default function PurchaseOrders() {
     if (lines.some((l) => l.productId === productId)) return;
     const p = teaProducts.find((x) => x.id === productId);
     const quote = supplierId ? resolveSupplierQuote(supplierId, productId, p?.name).price : p?.marketPrice ?? 0;
-    const own = warehouses.find((w) => w.category !== 'partner' && w.defaultInbound) ?? warehouses.find((w) => w.category !== 'partner');
+    const own = warehouses.find((w) => w.category !== 'partner' && w.enabled) ?? warehouses.find((w) => w.category !== 'partner');
     setLines((ls) => [...ls, { productId, quantity: '1', price: String(quote), destination: 'own_warehouse', warehouseId: own?.id ?? '' }]);
   };
   const submitCreate = () => {
@@ -173,25 +181,25 @@ export default function PurchaseOrders() {
         </div>
         <div style={{ display: 'flex', gap: 'var(--space-2)', marginBottom: 'var(--space-3)', flexWrap: 'wrap', alignItems: 'center' }}>
           {([['', '全部'], ['inbound', '入库采购'], ['direct', '直发采购'], ['transfer', '转派采购']] as const).map(([k, label]) => (
-            <button key={k || 'all'} className={`tab-card-simple${type === k ? ' active' : ''}`} onClick={() => setType(k)}>
+            <button key={k || 'all'} className={`tab-card-simple${type === k ? ' active' : ''}`} onClick={() => { setType(k); setCurrentPage(1); }}>
               {label}<span className="tab-card-simple-count">{k === '' ? docs.length : docs.filter((d) => purchaseBusinessTypeOf(d) === k).length}</span>
             </button>
           ))}
-          <select className="filter-select" value={confirm} onChange={(e) => setConfirm(e.target.value)} style={{ marginLeft: 'var(--space-2)' }}>
+          <select className="filter-select" value={confirm} onChange={(e) => { setConfirm(e.target.value); setCurrentPage(1); }} style={{ marginLeft: 'var(--space-2)' }}>
             <option value="">全部确认状态</option>
             <option value="pending">待确认</option>
             <option value="confirmed">已确认</option>
             <option value="rejected">已拒绝</option>
             <option value="cancelled">已取消</option>
           </select>
-          <input className="filter-input" placeholder="搜索采购单号、供货方、履约单..." value={kw} onChange={(e) => setKw(e.target.value)} style={{ width: 260 }} />
+          <input className="filter-input" placeholder="搜索采购单号、供货方、履约单..." value={kw} onChange={(e) => { setKw(e.target.value); setCurrentPage(1); }} style={{ width: 260 }} />
           <span style={{ marginLeft: 'auto', fontSize: 'var(--text-xs)', color: 'var(--color-neutral-400)' }}>共 {shown.length} 单 · 金额 {money(shown.reduce((s, d) => s + d.amount, 0))}</span>
         </div>
 
         <Card style={{ padding: 0 }}>
           <Table
             headers={['采购单号', '采购类型', '供货方', '关联履约单', '商品', '采购金额', '确认状态', '执行状态', '结算状态', '下单时间', '操作']}
-            rows={shown.map((d) => [
+            rows={pagedShown.map((d) => [
               <span key="c" className="cell-mono-emph">{d.code}</span>,
               <span key="t" style={{ fontSize: 'var(--text-sm)', fontWeight: 500 }}>{PURCHASE_BUSINESS_TYPE_LABELS[purchaseBusinessTypeOf(d)]}</span>,
               <span key="s" className="cell-emph">{d.supplierName}</span>,
@@ -206,6 +214,7 @@ export default function PurchaseOrders() {
             ])}
           />
           {shown.length === 0 && <div style={{ padding: 'var(--space-6)', textAlign: 'center', fontSize: 'var(--text-sm)', color: 'var(--color-neutral-400)' }}>暂无采购单。转派履约在销售分发后自动生成；备货采购点右上角「新建采购单」。</div>}
+          <Pagination total={shown.length} page={currentPage} pageSize={pageSize} onPage={setCurrentPage} onPageSize={setPageSize} label="张订单" />
         </Card>
       </div>
 

@@ -9,6 +9,7 @@ import ContentHeader from '../../components/layout/ContentHeader';
 import Card from '../../components/common/Card';
 import Table from '../../components/common/Table';
 import Button from '../../components/common/Button';
+import Pagination from '../../components/common/Pagination';
 import { usePurchaseStore, buildSupplyPlan } from '../../stores/purchaseStore';
 import { useSupplierStore } from '../../stores/supplierStore';
 import { useOrderFlowStore } from '../../stores/orderFlowStore';
@@ -42,6 +43,8 @@ export default function PurchaseDemand() {
   const orders = useOrderFlowStore((s) => s.orders);
   const warehouses = useInventoryStore((s) => s.warehouses);
   const [tab, setTab] = useState<'pending' | 'ordered' | 'cancelled' | 'all'>('pending');
+  const [currentPage, setCurrentPage] = useState(1);
+  const [pageSize, setPageSize] = useState(10);
   const [creating, setCreating] = useState(false);
   const [ordering, setOrdering] = useState<PurchaseApplication | null>(null);
   const [detail, setDetail] = useState<PurchaseApplication | null>(null);
@@ -69,6 +72,10 @@ export default function PurchaseDemand() {
   const [surplusWarehouseId, setSurplusWarehouseId] = useState('');
 
   const shown = applications.filter((a) => (tab === 'all' ? true : a.status === tab));
+  const pagedShown = useMemo(
+    () => shown.slice((currentPage - 1) * pageSize, currentPage * pageSize),
+    [shown, currentPage, pageSize],
+  );
   const supplier = suppliers.find((s) => s.id === supplierId);
 
   /** 参考区：自营订单还有缺口、但尚未发起以销定采（缺口在自营订单里发起，采购不直接下单） */
@@ -99,7 +106,7 @@ export default function PurchaseDemand() {
   /** 去向对应的默认收货仓 */
   const warehouseOf = (destination: PurchaseShipmentDestination) =>
     destination === 'own_warehouse'
-      ? warehouses.find((w) => w.category !== 'partner' && w.defaultInbound) ?? warehouses.find((w) => w.category !== 'partner')
+      ? warehouses.find((w) => w.category !== 'partner' && w.enabled) ?? warehouses.find((w) => w.category !== 'partner')
       : warehouses.find((w) => w.category === 'partner' && (w.acceptsConsignment ?? true));
 
   /** 点击商品卡片：未添加→加入明细；已添加→从明细删除 */
@@ -137,7 +144,7 @@ export default function PurchaseDemand() {
     /* 默认全部入库采购；允许直发时由采购按商品改填直发数量 */
     setDirectQty(Object.fromEntries(a.items.map((it) => [it.productId, '0'])));
     setWarehouseQty(Object.fromEntries(a.items.map((it) => [it.productId, String(it.qty)])));
-    const own = warehouses.find((w) => w.category !== 'partner' && w.defaultInbound) ?? warehouses.find((w) => w.category !== 'partner');
+    const own = warehouses.find((w) => w.category !== 'partner' && w.enabled) ?? warehouses.find((w) => w.category !== 'partner');
     setDeliveryWarehouseId(own?.id ?? '');
     setSurplusDestination('own_warehouse');
     setSurplusWarehouseId(own?.id ?? '');
@@ -193,7 +200,7 @@ export default function PurchaseDemand() {
         </div>
         <div style={{ display: 'flex', gap: 'var(--space-2)', marginBottom: 'var(--space-3)', flexWrap: 'wrap' }}>
           {([['pending', '待下单'], ['ordered', '已转采购单'], ['cancelled', '已取消'], ['all', '全部']] as const).map(([k, label]) => (
-            <button key={k} className={`tab-card-simple${tab === k ? ' active' : ''}`} onClick={() => setTab(k)}>
+            <button key={k} className={`tab-card-simple${tab === k ? ' active' : ''}`} onClick={() => { setTab(k); setCurrentPage(1); }}>
               {label}<span className="tab-card-simple-count">{k === 'all' ? applications.length : applications.filter((a) => a.status === k).length}</span>
             </button>
           ))}
@@ -201,7 +208,7 @@ export default function PurchaseDemand() {
         <Card style={{ padding: 0, marginBottom: 'var(--space-4)' }}>
           <Table
             headers={['申请单号', '采购场景', '采购类型', '关联履约单', '申请商品', '数量合计', '允许直发', '期望到货日', '申请人', '申请时间', '状态', '操作']}
-            rows={shown.map((a) => [
+            rows={pagedShown.map((a) => [
               <span key="c" className="cell-mono-emph">{a.code}</span>,
               <span key="k">
                 <span style={{ padding: '2px 8px', borderRadius: 'var(--radius-full)', fontSize: 'var(--text-xs)', fontWeight: 500, background: a.kind === 'sales' ? '#E8EAF6' : '#F0F6E4', color: a.kind === 'sales' ? '#3949AB' : '#5C7A2A', whiteSpace: 'nowrap' }}>
@@ -238,6 +245,7 @@ export default function PurchaseDemand() {
             ])}
           />
           {shown.length === 0 && <div style={{ padding: 'var(--space-6)', textAlign: 'center', fontSize: 'var(--text-sm)', color: 'var(--color-neutral-400)' }}>暂无采购申请</div>}
+          <Pagination total={shown.length} page={currentPage} pageSize={pageSize} onPage={setCurrentPage} onPageSize={setPageSize} label="条申请" />
         </Card>
 
         <Card title={`参考区 · 待处理缺口（${selfGaps.length}）`}>

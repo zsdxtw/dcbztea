@@ -41,7 +41,9 @@ export default function HScrollBox({ children, className, style }: HScrollBoxPro
 
   /* 溢出与定位检测：观察首层子元素尺寸变化（列宽拖拽/数据变化）+ 窗口缩放 + 任意内层滚动 */
   useEffect(() => {
-    const check = () => {
+    let raf = 0;
+    const measure = () => {
+      raf = 0;
       const el = gridRef.current;
       if (!el) return;
       const nextOver = el.scrollWidth > el.clientWidth + 1;
@@ -51,7 +53,13 @@ export default function HScrollBox({ children, className, style }: HScrollBoxPro
       setPinned(nextOver && r.bottom > window.innerHeight + 1);
       setBarBox((prev) => (prev.left === r.left && prev.width === r.width ? prev : { left: r.left, width: r.width }));
     };
-    check();
+    /* 合并到下一帧执行：避免 ResizeObserver 回调内同步 setState 触发
+     * 「ResizeObserver loop completed with undelivered notifications」报错（拖拽列宽时高发） */
+    const check = () => {
+      if (raf) return;
+      raf = requestAnimationFrame(measure);
+    };
+    measure();
     const ro = new ResizeObserver(check);
     if (gridRef.current?.firstElementChild) ro.observe(gridRef.current.firstElementChild);
     if (gridRef.current) ro.observe(gridRef.current);
@@ -59,6 +67,7 @@ export default function HScrollBox({ children, className, style }: HScrollBoxPro
     /* scroll 不冒泡：用捕获监听页面主滚动容器 / 窗口的滚动，实时切换吸底状态 */
     window.addEventListener('scroll', check, true);
     return () => {
+      if (raf) cancelAnimationFrame(raf);
       ro.disconnect();
       window.removeEventListener('resize', check);
       window.removeEventListener('scroll', check, true);

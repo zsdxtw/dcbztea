@@ -6,6 +6,7 @@ import { useMemo, useState } from 'react';
 import ContentHeader from '../../components/layout/ContentHeader';
 import Card from '../../components/common/Card';
 import Table from '../../components/common/Table';
+import Pagination from '../../components/common/Pagination';
 import { useInventoryStore } from '../../stores/inventoryStore';
 import { productDisplayName } from '../../utils/productSpec';
 
@@ -17,6 +18,8 @@ export default function InventoryIORecord() {
   const [kw, setKw] = useState('');
   const [biz, setBiz] = useState('');
   const [whId, setWhId] = useState('');
+  const [currentPage, setCurrentPage] = useState(1);
+  const [pageSize, setPageSize] = useState(10);
 
   const rows = useMemo(() => movements.filter((m) => {
     if (biz && m.bizType !== biz) return false;
@@ -24,6 +27,11 @@ export default function InventoryIORecord() {
     if (kw.trim() && !m.productName.includes(kw.trim()) && !m.docCode.includes(kw.trim())) return false;
     return true;
   }), [movements, biz, whId, kw]);
+
+  const paged = useMemo(
+    () => rows.slice((currentPage - 1) * pageSize, currentPage * pageSize),
+    [rows, currentPage, pageSize],
+  );
 
   return (
     <>
@@ -33,12 +41,12 @@ export default function InventoryIORecord() {
           库存余额不能直接改，只能由单据过账改动；<strong>每一次变动写一条流水</strong>，来源单据可追溯。
         </div>
         <div style={{ display: 'flex', gap: 'var(--space-2)', marginBottom: 'var(--space-3)', flexWrap: 'wrap' }}>
-          <input className="filter-input" placeholder="搜索商品、来源单据..." value={kw} onChange={(e) => setKw(e.target.value)} style={{ width: 240 }} />
-          <select className="filter-select" value={biz} onChange={(e) => setBiz(e.target.value)}>
+          <input className="filter-input" placeholder="搜索商品、来源单据..." value={kw} onChange={(e) => { setKw(e.target.value); setCurrentPage(1); }} style={{ width: 240 }} />
+          <select className="filter-select" value={biz} onChange={(e) => { setBiz(e.target.value); setCurrentPage(1); }}>
             <option value="">全部业务类型</option>
             {BIZ_TYPES.map((b) => <option key={b} value={b}>{b}</option>)}
           </select>
-          <select className="filter-select" value={whId} onChange={(e) => setWhId(e.target.value)}>
+          <select className="filter-select" value={whId} onChange={(e) => { setWhId(e.target.value); setCurrentPage(1); }}>
             <option value="">全部仓库</option>
             {warehouses.map((w) => <option key={w.id} value={w.id}>{w.name}</option>)}
           </select>
@@ -47,7 +55,7 @@ export default function InventoryIORecord() {
         <Card style={{ padding: 0 }}>
           <Table
             headers={['时间', '业务类型', '来源单据', '仓库', '商品', '批次', '变动数量', '变动后数量', '操作人']}
-            rows={rows.map((m) => [
+            rows={paged.map((m) => [
               <span key="t" className="mono" style={{ fontSize: 'var(--text-xs)' }}>{m.time}</span>,
               <span key="b" style={{ padding: '2px 8px', borderRadius: 'var(--radius-full)', fontSize: 'var(--text-xs)', background: ['采购入库', '寄存入库', '退货入库', '其他入库', '调拨入库', '盘盈'].includes(m.bizType) ? '#E8F5E9' : '#FDECEA', color: ['采购入库', '寄存入库', '退货入库', '其他入库', '调拨入库', '盘盈'].includes(m.bizType) ? '#01795D' : '#C13A54', whiteSpace: 'nowrap' }}>{m.bizType}</span>,
               <span key="d" className="mono" style={{ fontSize: 'var(--text-sm)' }}>{m.docCode}</span>,
@@ -60,6 +68,7 @@ export default function InventoryIORecord() {
             ])}
           />
           {rows.length === 0 && <div style={{ padding: 'var(--space-6)', textAlign: 'center', fontSize: 'var(--text-sm)', color: 'var(--color-neutral-400)' }}>暂无库存流水。收货入库、销售出库、调拨等过账后自动生成。</div>}
+          <Pagination total={rows.length} page={currentPage} pageSize={pageSize} onPage={setCurrentPage} onPageSize={setPageSize} label="条" />
         </Card>
       </div>
     </>

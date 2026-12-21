@@ -3,6 +3,7 @@ import ContentHeader from '../../components/layout/ContentHeader';
 import Card from '../../components/common/Card';
 import Table from '../../components/common/Table';
 import Button from '../../components/common/Button';
+import Pagination from '../../components/common/Pagination';
 import Toggle from '../../components/common/Toggle';
 import DetailDrawer, { DrawerSection, InfoGrid, InfoItem } from '../../components/common/DetailDrawer';
 import { useOrderFlowStore, getSelfPurchaseEstimate } from '../../stores/orderFlowStore';
@@ -201,23 +202,6 @@ export default function ExternalOrders() {
   const pagedOrders = filtered.slice((page - 1) * pageSize, page * pageSize);
   useEffect(() => { setPage(1); }, [keyword, filterStatus, listProv, listCity, listDist, listPath, pageSize]);
   useEffect(() => { if (page > totalPages) setPage(totalPages); }, [page, totalPages]);
-
-  /** 页码按钮（列表下方分页数字，当前页模块主色） */
-  const pageBtn = (n: number) => (
-    <button
-      key={n}
-      onClick={() => setPage(n)}
-      style={{
-        minWidth: 28, height: 28, padding: '0 6px', borderRadius: 'var(--radius-md)', cursor: 'pointer',
-        border: `1px solid ${page === n ? 'var(--color-module-current-base)' : 'var(--color-neutral-200)'}`,
-        background: page === n ? 'var(--color-module-current-base)' : 'var(--color-neutral-0)',
-        color: page === n ? 'var(--color-neutral-0)' : 'var(--color-neutral-600)',
-        fontSize: 'var(--text-sm)', fontWeight: 500, fontFamily: 'var(--font-family-mono)',
-      }}
-    >
-      {n}
-    </button>
-  );
 
   /* ── 详情抽屉开启（查看/查单） ── */
   const openDetail = (id: string) => setSelectedId(id);
@@ -464,26 +448,8 @@ export default function ExternalOrders() {
           />
         </Card>
 
-        {/* 列表分页：下方页码数字 + 右下角每页条数下拉（10/20/50 条/页） */}
-        {filtered.length > 0 && (
-          <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'flex-end', gap: 'var(--space-2)', marginTop: 'var(--space-3)', flexWrap: 'wrap' }}>
-            <span style={{ fontSize: 'var(--text-sm)', color: 'var(--color-neutral-500)', marginRight: 'auto' }}>
-              共 {filtered.length} 条 · 第 {page} / {totalPages} 页
-            </span>
-            <Button size="sm" variant="ghost" disabled={page <= 1} onClick={() => setPage(page - 1)}>上一页</Button>
-            {Array.from({ length: totalPages }, (_, i) => i + 1).map((n) => pageBtn(n))}
-            <Button size="sm" variant="ghost" disabled={page >= totalPages} onClick={() => setPage(page + 1)}>下一页</Button>
-            <select
-              className="filter-select"
-              value={pageSize}
-              onChange={(e) => setPageSize(Number(e.target.value))}
-            >
-              <option value={10}>10 条/页</option>
-              <option value={20}>20 条/页</option>
-              <option value={50}>50 条/页</option>
-            </select>
-          </div>
-        )}
+        {/* 列表分页（统一使用公共 Pagination 组件） */}
+        <Pagination total={filtered.length} page={page} pageSize={pageSize} onPage={setPage} onPageSize={setPageSize} label="条" />
       </div>
 
       {/* ── 详情抽屉（统一使用销售单列表详情：销售单信息 + 履约单 Tab） ── */}

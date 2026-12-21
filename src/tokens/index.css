@@ -477,7 +477,7 @@ button.topnav-avatar { border: none; padding: 0; font-family: var(--font-family-
 .sidebar.collapsed .sidebar-nav-arrow { display: none; }
 
 /* ── 内容区 ── */
-.content-area { flex: 1; overflow-y: auto; background: var(--color-neutral-50); }
+.content-area { flex: 1; min-width: 0; overflow-y: auto; background: var(--color-neutral-50); }
 .content-header {
   padding: var(--space-5) var(--space-7); background: var(--color-neutral-0);
   border-bottom: 1px solid var(--color-neutral-200); display: flex;

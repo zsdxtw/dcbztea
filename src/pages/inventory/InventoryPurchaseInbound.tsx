@@ -8,6 +8,7 @@ import ContentHeader from '../../components/layout/ContentHeader';
 import Card from '../../components/common/Card';
 import Table from '../../components/common/Table';
 import Button from '../../components/common/Button';
+import Pagination from '../../components/common/Pagination';
 import { usePurchaseStore } from '../../stores/purchaseStore';
 import { useInventoryStore } from '../../stores/inventoryStore';
 import { productDisplayName } from '../../utils/productSpec';
@@ -25,11 +26,20 @@ export default function InventoryPurchaseInbound() {
     .filter((s) => s.destination === 'own_warehouse')
     .map((s) => ({ doc: d, shipment: s }))), [docs]);
   const [tab, setTab] = useState<'pending' | 'done' | 'all'>('pending');
+  const [currentPage, setCurrentPage] = useState(1);
+  const [pageSize, setPageSize] = useState(10);
   const [receiving, setReceiving] = useState<{ doc: PurchaseDoc; shipment: PurchaseShipment } | null>(null);
   const [lines, setLines] = useState<DraftLine[]>([]);
   const [notice, setNotice] = useState('');
 
-  const shown = list.filter((x) => (tab === 'pending' ? x.shipment.status === 'in_transit' : tab === 'done' ? x.shipment.status === 'accepted' : true));
+  const shown = useMemo(
+    () => list.filter((x) => (tab === 'pending' ? x.shipment.status === 'in_transit' : tab === 'done' ? x.shipment.status === 'accepted' : true)),
+    [list, tab],
+  );
+  const paged = useMemo(
+    () => shown.slice((currentPage - 1) * pageSize, currentPage * pageSize),
+    [shown, currentPage, pageSize],
+  );
 
   const openReceive = (doc: PurchaseDoc, shipment: PurchaseShipment) => {
     setReceiving({ doc, shipment });
@@ -93,7 +103,7 @@ export default function InventoryPurchaseInbound() {
         </div>
         <div style={{ display: 'flex', gap: 'var(--space-2)', marginBottom: 'var(--space-3)', flexWrap: 'wrap' }}>
           {([['pending', '待收货'], ['done', '已入库'], ['all', '全部']] as const).map(([k, label]) => (
-            <button key={k} className={`tab-card-simple${tab === k ? ' active' : ''}`} onClick={() => setTab(k)}>
+            <button key={k} className={`tab-card-simple${tab === k ? ' active' : ''}`} onClick={() => { setTab(k); setCurrentPage(1); }}>
               {label}<span className="tab-card-simple-count">{k === 'pending' ? list.filter((x) => x.shipment.status === 'in_transit').length : k === 'done' ? list.filter((x) => x.shipment.status === 'accepted').length : list.length}</span>
             </button>
           ))}
@@ -103,7 +113,7 @@ export default function InventoryPurchaseInbound() {
         <Card style={{ padding: 0 }}>
           <Table
             headers={['发货单号', '采购单号', '采购类型', '供货方', '收货仓', '商品 / 应收数量', '物流公司 / 单号', '预计到货', '状态', '操作']}
-            rows={shown.map(({ doc, shipment }) => [
+            rows={paged.map(({ doc, shipment }) => [
               <span key="c" className="cell-mono-emph">{shipment.code}</span>,
               <span key="po" className="mono" style={{ fontSize: 'var(--text-sm)' }}>{doc.code}</span>,
               <span key="t" style={{ fontSize: 'var(--text-sm)' }}>{PURCHASE_BUSINESS_TYPE_LABELS[purchaseBusinessTypeOf(doc)]}</span>,
@@ -122,6 +132,7 @@ export default function InventoryPurchaseInbound() {
             ])}
           />
           {shown.length === 0 && <div style={{ padding: 'var(--space-6)', textAlign: 'center', fontSize: 'var(--text-sm)', color: 'var(--color-neutral-400)' }}>暂无待收货的采购发货单。供货方登记发货（去向入自有仓）后出现在这里。</div>}
+          <Pagination total={shown.length} page={currentPage} pageSize={pageSize} onPage={setCurrentPage} onPageSize={setPageSize} label="张采购发货单" />
         </Card>
       </div>
 

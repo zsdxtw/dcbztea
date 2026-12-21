@@ -57,35 +57,44 @@ const productOf = (productId: string) => teaProducts.find((p) => p.id === produc
 function seedWarehouses(): Warehouse[] {
   const own: Warehouse[] = independentWarehouses.map((w, i) => ({
     ...w,
+    code: `CK-ZY${String(i + 1).padStart(4, '0')}`,
     kind: 'independent' as const,
     ownership: '淡茶半盏',
-    acceptsConsignment: false,
-    defaultInbound: i === 0,
-    defaultOutbound: i === 0,
+    acceptsConsignment: true,
     isDefault: i === 0,
   }));
-  const stores: Warehouse[] = getStoreWarehouses().map((w) => ({
-    ...w, kind: 'store' as const, ownership: '淡茶半盏', acceptsConsignment: false,
+  const stores: Warehouse[] = getStoreWarehouses().map((w, i) => ({
+    ...w,
+    code: `CK-ZY${String(own.length + i + 1).padStart(4, '0')}`,
+    kind: 'store' as const,
+    ownership: '淡茶半盏',
+    acceptsConsignment: true,
   }));
-  const partners: Warehouse[] = supplierItems.flatMap((s) => s.warehouses.map((w, idx) => {
-    const kind = s.types.includes('brand') ? 'brand' as const : s.types.includes('service') ? 'service' as const : 'supplier' as const;
-    return {
-      id: `wh-pt-${s.id}-${w.id}`,
-      name: w.name,
-      code: `WH-PT-${s.id.padStart(3, '0')}-${String(idx + 1).padStart(2, '0')}`,
-      address: w.address,
-      manager: w.contactPerson,
-      phone: w.contactPhone,
-      category: 'partner' as const,
-      enabled: s.status === 'active',
-      isDefault: w.isDefault,
-      supplierId: s.id,
-      supplierName: s.name,
-      kind,
-      ownership: s.name,
-      acceptsConsignment: true,
-    };
-  }));
+  const partners: Warehouse[] = [];
+  supplierItems.forEach((s) => {
+    s.warehouses.forEach((w) => {
+      const kind = s.types.includes('brand') ? 'brand' as const : s.types.includes('service') ? 'service' as const : 'supplier' as const;
+      partners.push({
+        id: `wh-pt-${s.id}-${w.id}`,
+        name: w.name,
+        code: w.code ?? `CK-HZ${String(partners.length + 1).padStart(4, '0')}`,
+        province: w.province,
+        city: w.city,
+        district: w.district,
+        address: w.address,
+        manager: w.contactPerson,
+        phone: w.contactPhone,
+        category: 'partner' as const,
+        enabled: w.enabled ?? (s.status === 'active'),
+        isDefault: w.isDefault,
+        supplierId: s.id,
+        supplierName: s.name,
+        kind,
+        ownership: s.shortName?.trim() || s.name,
+        acceptsConsignment: w.acceptsConsignment ?? true,
+      });
+    });
+  });
   return [...own, ...stores, ...partners];
 }
 
@@ -396,7 +405,7 @@ interface InventoryState {
   saveInventoryRules: (input: { safetyStock: Record<string, number>; expiryDays: number }) => void;
 
   /* ── 仓库档案 ── */
-  addWarehouse: (input: Omit<Warehouse, 'id'>) => void;
+  addWarehouse: (input: Omit<Warehouse, 'id'> & { id?: string }) => void;
   updateWarehouse: (id: string, patch: Partial<Warehouse>) => void;
   defaultInboundWarehouse: () => Warehouse | undefined;
   defaultOutboundWarehouse: () => Warehouse | undefined;
@@ -516,15 +525,15 @@ export const useInventoryStore = create<InventoryState>((set, get) => {
     safetyStock: loadSafetyStock(),
     expiryDays: loadExpiryDays(),
 
-    addWarehouse: (input) => set((s) => ({ warehouses: [...s.warehouses, { ...input, id: `wh_${Date.now()}` }] })),
+    addWarehouse: (input) => set((s) => ({ warehouses: [...s.warehouses, { ...input, id: input.id || `wh_${Date.now()}` }] })),
     updateWarehouse: (id, patch) => set((s) => ({ warehouses: s.warehouses.map((w) => (w.id === id ? { ...w, ...patch } : w)) })),
     saveInventoryRules: ({ safetyStock, expiryDays }) => {
       writeStorage(SAFETY_KEY, JSON.stringify(safetyStock));
       writeStorage(EXPIRY_KEY, String(expiryDays));
       set({ safetyStock, expiryDays });
     },
-    defaultInboundWarehouse: () => get().warehouses.find((w) => w.category !== 'partner' && w.defaultInbound && w.enabled),
-    defaultOutboundWarehouse: () => get().warehouses.find((w) => w.category !== 'partner' && w.defaultOutbound && w.enabled),
+    defaultInboundWarehouse: () => get().warehouses.find((w) => w.category !== 'partner' && w.enabled),
+    defaultOutboundWarehouse: () => get().warehouses.find((w) => w.category !== 'partner' && w.enabled),
     ownWarehouses: () => get().warehouses.filter((w) => w.category !== 'partner'),
     consignWarehouses: (productId) => get().warehouses.filter((w) => w.category === 'partner' && w.enabled
       && (w.acceptsConsignment ?? true)

@@ -4,6 +4,7 @@ import ContentHeader from '../../components/layout/ContentHeader';
 import Card from '../../components/common/Card';
 import Table from '../../components/common/Table';
 import Button from '../../components/common/Button';
+import Pagination from '../../components/common/Pagination';
 import DetailDrawer, { DrawerSection, InfoGrid, InfoItem } from '../../components/common/DetailDrawer';
 import { useOrderFlowStore } from '../../stores/orderFlowStore';
 import { useScoreStore, getScoreSummary } from '../../stores/scoreStore';
@@ -66,6 +67,8 @@ export default function CompareManage({ embedded = false }: { embedded?: boolean
   const [customer, setCustomer] = useState('');
   const [dateFrom, setDateFrom] = useState('');
   const [dateTo, setDateTo] = useState('');
+  const [currentPage, setCurrentPage] = useState(1);
+  const [pageSize, setPageSize] = useState(10);
 
   useEffect(() => {
     const t = setInterval(() => {
@@ -102,6 +105,10 @@ export default function CompareManage({ embedded = false }: { embedded?: boolean
     if (dateTo && d > dateTo) return false;
     return true;
   }), [compareOrders, phase, customer, keyword, dateFrom, dateTo]);
+
+  const paged = useMemo(() => filtered.slice((currentPage - 1) * pageSize, currentPage * pageSize), [filtered, currentPage, pageSize]);
+
+  useEffect(() => { setCurrentPage(1); }, [phase, customer, keyword, dateFrom, dateTo, pageSize]);
 
   const current = selectedId ? compareOrders.find((o) => o.id === selectedId) ?? null : null;
   const scoreOf = (id: string, name: string) => getScoreSummary({ entries: scoreEntries, supplierId: id, supplierName: name });
@@ -186,7 +193,7 @@ export default function CompareManage({ embedded = false }: { embedded?: boolean
         <Card style={{ padding: 0 }}>
           <Table
             headers={['销售履约单号', '销售单号', '客户', '订单金额', '最低 / 最高报价', '报名服务商', '中单服务商', '比单状态', '报名截止', '操作']}
-            rows={filtered.map((o) => {
+            rows={paged.map((o) => {
               const cmp = o.compare!;
               const floor = Math.round(floorTotalOf(o.items, cmp.floorRule));
               const maxTotal = Math.round(o.items.reduce((s, it) => s + (cmp.maxQuotes?.[it.productId] ?? maxQuoteUnitOf(it.price, dachaRateOf(o))) * it.quantity, 0));
@@ -253,6 +260,7 @@ export default function CompareManage({ embedded = false }: { embedded?: boolean
                 : '无符合筛选条件的比单履约单。'}
             </div>
           )}
+          <Pagination total={filtered.length} page={currentPage} pageSize={pageSize} onPage={setCurrentPage} onPageSize={setPageSize} label="条" />
         </Card>
       </div>
 

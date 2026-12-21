@@ -689,3 +689,34 @@ tmallPrice                 vipPrice
 - **统一实现**：共享组件 `src/components/common/Table.tsx` 已内置该交互；原生 `<table>` 列表由全局 Hook `src/hooks/useGlobalTableColumnResize.ts`（在 `src/App.tsx` 挂载）自动增强（表头首行为单行、≥2 列且无合并单元格；已自带 `.pk-col-resizer` 的跳过；纯键值信息仍用 `InfoGrid`，表格可用 `data-no-col-resize` 手动排除）。后续新增列表表格优先使用共享 `Table` 组件，自定义表格保持标准 `thead > tr > th` 结构即可自动生效。
 - **列宽缩窄后内容换行（不重叠）**：拖拽表头短竖线把列宽缩短后，该列内容（表头与单元格）必须自动换行展示，不得溢出遮挡 / 重叠相邻列；长串（单号、电话、地址、物流单号等）允许任意位置断行，行内 `white-space: nowrap`、`overflow: hidden`、`text-overflow: ellipsis` 在缩窄状态下失效；单元格内徽标（`.pk-pill`、`.tag`、`.status-tag`）随内容换行撑高，操作按钮组（`.row-actions`）整体折行；表格行高随内容自适应增高。
 - **统一实现**：列被拖拽缩窄时给所属 `<table>` 加 `data-col-resized="1"`（三处拖拽实现均需设置：`src/hooks/useGlobalTableColumnResize.ts`、`src/components/common/Table.tsx`、`src/pages/partner/PartnerOrders.tsx`），由 `src/tokens/index.css` 中 `table[data-col-resized="1"]` 作用域规则统一覆盖 nowrap / 省略号并启用 `overflow-wrap: anywhere` 换行，子元素设 `min-width: 0; max-width: 100%`。后续新增列表表格不得用“内容裁切 / 固定高度隐藏”处理缩窄列，须复用该标记与全局样式。
+
+---
+
+## 仓库档案与仓储规则
+
+### 仓库类型（仅分自有仓 / 合作仓）
+
+| 展示文案 | 归属 | 说明 |
+|----------|------|------|
+| 自有仓 | 淡茶半盏 | 内部 `category` 仍保留 `independent` / `store` 以兼容库存数据，UI 不再细分 |
+| 合作仓 | 所属合作商 | 内部 `kind` 仍保留 `brand` / `service` / `supplier`，UI 不再细分 |
+
+- 仓库档案列表「类型」列仅展示「自有仓 / 合作仓」；弹窗类型下拉仅「自有仓 / 合作仓」两项，切换时同步更新 `category / kind / code` 预览。
+- **仓库编号**：自有仓前缀 `CK-ZY`、合作仓前缀 `CK-HZ`，序号**全局依次递增**（不再按类别分别计数）；初始自有仓占 `CK-ZY0001`~`CK-ZY0012`（6 个独立仓 + 6 个门店仓），合作仓从 `CK-HZ0013` 起依次编号并固化在 `SupplierWarehouse.code`，自有仓编号固化在 `inventoryStore`；全局序号持久化在 localStorage（`tea_wh_seq`，函数 `peekOwnWarehouseCode / allocateOwnWarehouseCode / peekPartnerWarehouseCode / allocatePartnerWarehouseCode / reserveWarehouseCode`）。删除前登记 `reserveWarehouseCode`，删除后编号**不收回、不复用**。
+- **所属**（原「货权」）：自有仓固定「淡茶半盏」；合作仓取所属合作商简称 `SupplierItem.shortName`（2-5 字，未设时回退合作商名称）。列表「所属公司」列合作仓只展示括号内简称（`ownership`，未设简称回退合作商名称）；编辑弹窗展示「所属公司」：自有仓只读显示「淡茶半盏」不可改，合作仓为下拉选择合作商（选项 `名称（简称）`）；弹窗「收货地区」下方提供「接受寄存」滑动开关（自有仓固定为是且禁用，合作仓可切换）。
+- **列表列顺序**：`序号、仓库名称、仓库编号、仓库类型、所属公司、联系人、联系电话、仓库地区、接受寄存、状态、操作`（最左为序号列，接受寄存列在状态列前）。
+- **接受寄存 / 状态开关**：左右滑动 `role="switch"` 按钮（38×20，圆角 999，knob 16px；激活背景 `var(--color-module-current-base)` 仓储主色，未激活 `var(--color-neutral-300)`），按钮旁**不显示**「接受/不接受」「启用/停用」等文字，仅用 title 提示（例外：接受寄存开关右侧显示「是 / 否」，是为主色、否为中性灰）；自有仓「接受寄存」列固定显示文字「是」（无开关，主色调）；合作仓在仓库档案下有寄存商品（该仓库存批次 `qty > 0` 或在途 `inTransit > 0`）时**不允许关闭接受寄存**（列表开关、弹窗保存、合作商工作台仓库开关均拦截并提示）；状态列仅合作仓与自有仓均可用开关切换（自有仓行内可切换）。
+- 编辑弹窗内不提供「状态」修改（状态仅在列表行内切换）；「接受寄存」在弹窗收货地区下方可改（自有仓固定为是不可改）。
+- **删除仓库**：弹窗底部按钮顺序为「关闭 / 保存 / 删除」，「删除」与保存按钮同样式（primary），位于保存按钮右侧，确认后删除该仓库（合作仓同时从合作商档案移除并清台账；自有仓从 `inventoryStore` 移除），确认提示注明编号不收回。
+- **地址**：参照新建销售单样式，省 / 市 / 区县三级下拉 + 详细地址输入；列表展示收货地区（省市区），详情 / 编辑展示收货地区及详细地址。
+- 已取消「默认收货 / 默认发货」字段（默认仓逻辑取首个启用的自有仓）。
+- 合作商工作台「仓库信息」支持直接新增 / 编辑仓库（免审批，直接保存）；「门店信息」支持勾选「门店地址同时作为仓库地址」并设置是否接受寄存，保存时即时生成 / 更新对应仓库（id 以 `w_store_` 标识），取消勾选或删除门店则移除；门店其余字段仍走修改审批。工作台新增仓库 / 门店同步仓库通过 `allocatePartnerWarehouseCode` 分配 `CK-HZ` 编号并固化到 `code`。
+- 合作仓以 `supplierStore.suppliers[].warehouses` 为唯一数据源，管理后台「仓储 > 仓储设置 > 仓库档案」动态派生展示全部合作商仓库（含工作台新增、门店同步），同时同步写入 `inventoryStore` 以支撑寄存库存去向等逻辑。
+- **门店同步仓双向联动**：自有门店仓（id `wh-store-{storeId}`，门店数据源 `src/stores/storeStore.ts`，`StoreItem.asWarehouse` 默认 true）与合作商门店同步仓（`w_store_` 前缀，对应 `supplier.stores[].asWarehouse / warehouseId`）在仓库档案中编辑（名称去掉末尾「仓」后回写门店名称、省市区、详细地址、联系人/电话、接受寄存等）会同步更新门店信息；在仓库档案中删除这两类仓库时，会把门店信息中「门店地址作为仓库地址」置为否（`asWarehouse: false`、清空 `warehouseId`），并同步移除台账仓库；反之门店管理中开关「门店地址同时作为仓库地址」也会增删对应仓库。
+- 相关文件：`src/types/index.ts`、`src/data/warehouses.tsx`、`src/data/suppliers.tsx`、`src/stores/inventoryStore.ts`、`src/stores/supplierStore.ts`、`src/pages/inventory/InventorySettings.tsx`、`src/pages/inventory/InventoryOverview.tsx`、`src/pages/partner/PartnerProfile.tsx`、`src/pages/cooperation/CooperationPartners.tsx`、`src/pages/partner/PartnerRegister.tsx`、`src/pages/partner/PartnerLayout.tsx`、`src/components/common/Toggle.tsx`。
+
+## 列表分页样式规范（全局统一）
+- 管理后台所有列表分页统一使用共享组件 `src/components/common/Pagination.tsx`，**禁止**再手写「上一页 / 页码 / 下一页 / 条每页」分页条。
+- 标准样式：左侧「共 N {label} · 第 x / y 页」（`label` 传条数单位，如 `条`、`张母销售单`、`个品牌`，默认 `条记录`）；右侧 `Button`（ghost / sm）「上一页」、页码按钮（当前页背景与边框取模块主色 `var(--color-module-current-base)`，白字，等宽字体，最小宽 28 高 28 圆角 `--radius-md`）、「下一页」、每页条数下拉（10 / 20 / 50 条/页，`filter-select`）；整条右对齐、`gap: var(--space-2)`、`marginTop: var(--space-3)`、可换行，`total === 0` 不渲染，页码越界自动收敛。
+- 后续新增列表页一律直接引入 `Pagination`（props：`total / page / pageSize / onPage / onPageSize / label`），并保持 `pageSize` 默认值取 10 / 20 / 50 之一。
+- 已统一改造的列表页：仓库档案、销售定价、采购定价、销售单列表、外部订单、商品管理、品牌管理、茶种大全、销售/采购/合作/仓储/人事/客户/财务等管理后台全部带分页的列表页（六大茶类等少量静态数据页不加分页）；其余原使用 `Pagination` 的页面保持不动。表单/弹窗内的商品或供应商选择器分页（OrderEntry、PurchaseDemand、DispatchDialog、PartnerReports 选品卡片）不属于列表分页，不在此列。

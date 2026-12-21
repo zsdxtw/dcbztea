@@ -8,6 +8,7 @@ import ContentHeader from '../../components/layout/ContentHeader';
 import Card from '../../components/common/Card';
 import Table from '../../components/common/Table';
 import Button from '../../components/common/Button';
+import Pagination from '../../components/common/Pagination';
 import { useInventoryStore, productNameOf } from '../../stores/inventoryStore';
 import { useOrderFlowStore } from '../../stores/orderFlowStore';
 import { productDisplayName } from '../../utils/productSpec';
@@ -21,12 +22,21 @@ export default function InventorySalesOutbound() {
   const batches = useInventoryStore((s) => s.batches);
   const orders = useOrderFlowStore((s) => s.orders);
   const [tab, setTab] = useState<'pending' | 'done' | 'all'>('pending');
+  const [currentPage, setCurrentPage] = useState(1);
+  const [pageSize, setPageSize] = useState(10);
   const [picking, setPicking] = useState<OutboundDoc | null>(null);
   const [company, setCompany] = useState('顺丰速运');
   const [tracking, setTracking] = useState('');
   const [notice, setNotice] = useState('');
 
-  const shown = outbounds.filter((o) => (tab === 'pending' ? o.status === 'pending' : tab === 'done' ? o.status === 'done' : true));
+  const shown = useMemo(
+    () => outbounds.filter((o) => (tab === 'pending' ? o.status === 'pending' : tab === 'done' ? o.status === 'done' : true)),
+    [outbounds, tab],
+  );
+  const paged = useMemo(
+    () => shown.slice((currentPage - 1) * pageSize, currentPage * pageSize),
+    [shown, currentPage, pageSize],
+  );
   const orderOf = useMemo(() => new Map(orders.map((o) => [o.id, o])), [orders]);
 
   const plan = useMemo(() => {
@@ -76,7 +86,7 @@ export default function InventorySalesOutbound() {
         </div>
         <div style={{ display: 'flex', gap: 'var(--space-2)', marginBottom: 'var(--space-3)', flexWrap: 'wrap' }}>
           {([['pending', '待出库'], ['done', '已出库'], ['all', '全部']] as const).map(([k, label]) => (
-            <button key={k} className={`tab-card-simple${tab === k ? ' active' : ''}`} onClick={() => setTab(k)}>
+            <button key={k} className={`tab-card-simple${tab === k ? ' active' : ''}`} onClick={() => { setTab(k); setCurrentPage(1); }}>
               {label}<span className="tab-card-simple-count">{k === 'pending' ? outbounds.filter((o) => o.status === 'pending').length : k === 'done' ? outbounds.filter((o) => o.status === 'done').length : outbounds.length}</span>
             </button>
           ))}
@@ -86,7 +96,7 @@ export default function InventorySalesOutbound() {
         <Card style={{ padding: 0 }}>
           <Table
             headers={['出库单号', '履约单', '客户', '发货仓', '商品 / 数量', '快递 / 单号', '状态', '操作']}
-            rows={shown.map((o) => {
+            rows={paged.map((o) => {
               const order = o.orderId ? orderOf.get(o.orderId) : undefined;
               return [
                 <span key="c" className="cell-mono-emph">{o.code}</span>,
@@ -106,6 +116,7 @@ export default function InventorySalesOutbound() {
             })}
           />
           {shown.length === 0 && <div style={{ padding: 'var(--space-6)', textAlign: 'center', fontSize: 'var(--text-sm)', color: 'var(--color-neutral-400)' }}>暂无销售出库单。自营订单「出库发货」提交后自动生成待出库单。</div>}
+          <Pagination total={shown.length} page={currentPage} pageSize={pageSize} onPage={setCurrentPage} onPageSize={setPageSize} label="张出库单" />
         </Card>
       </div>
 

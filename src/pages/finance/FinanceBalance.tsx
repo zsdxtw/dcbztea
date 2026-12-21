@@ -3,12 +3,13 @@
  * 数据源 = settlementStore.companyAccounts（共享）：收款管理的收款账户、付款管理的付款账户
  * 下拉选择本列表；收付款登记中手动填写的新账户自动回写本页。
  */
-import { useState } from 'react';
+import { useMemo, useState } from 'react';
 import ContentHeader from '../../components/layout/ContentHeader';
 import Card from '../../components/common/Card';
 import Table from '../../components/common/Table';
 import StatusTag from '../../components/common/StatusTag';
 import Button from '../../components/common/Button';
+import Pagination from '../../components/common/Pagination';
 import DetailDrawer, { DrawerSection, InfoGrid, InfoItem } from '../../components/common/DetailDrawer';
 import { useSettlementStore } from '../../stores/settlementStore';
 import type { CompanyBankAccount } from '../../types';
@@ -28,6 +29,10 @@ export default function FinanceBalance() {
   const accounts = useSettlementStore((s) => s.companyAccounts);
   const [showDetail, setShowDetail] = useState(false);
   const [selectedAccount, setSelectedAccount] = useState<CompanyBankAccount | null>(null);
+  const [currentPage, setCurrentPage] = useState(1);
+  const [pageSize, setPageSize] = useState(10);
+
+  const paged = useMemo(() => accounts.slice((currentPage - 1) * pageSize, currentPage * pageSize), [accounts, currentPage, pageSize]);
 
   const handleView = (item: CompanyBankAccount) => {
     setSelectedAccount(item);
@@ -47,7 +52,7 @@ export default function FinanceBalance() {
         <Card>
           <Table
             headers={['账户名称', '账户类型', '开户行', '账号', '余额', '状态', '操作']}
-            rows={accounts.map((a) => [
+            rows={paged.map((a) => [
               <span className="cell-emph">{a.name}</span>,
               <span style={{ padding: '1px 8px', borderRadius: 'var(--radius-sm)', fontSize: 'var(--text-xs)', fontWeight: 'var(--font-medium)', background: `${accountTypeColor(a.type)}12`, color: accountTypeColor(a.type), border: `1px solid ${accountTypeColor(a.type)}30` }}>{a.type}</span>,
               <span style={{ fontSize: 'var(--text-sm)', color: 'var(--color-text-secondary)' }}>{a.bankName}</span>,
@@ -60,6 +65,7 @@ export default function FinanceBalance() {
               </div>,
             ])}
           />
+          <Pagination total={accounts.length} page={currentPage} pageSize={pageSize} onPage={setCurrentPage} onPageSize={setPageSize} label="个账户" />
         </Card>
       </div>
 

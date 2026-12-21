@@ -509,6 +509,8 @@ export type ShippingSettlement = 'free' | 'not_free_fixed' | 'not_free_ratio' | 
 export interface SupplierWarehouse {
   id: string;
   name: string;
+  /** 仓库编号（合作仓 CK-HZ0001 起，分配后固化、删除不回收） */
+  code?: string;
   province?: string;
   city?: string;
   district?: string;
@@ -516,6 +518,10 @@ export interface SupplierWarehouse {
   contactPerson: string;
   contactPhone: string;
   isDefault: boolean;
+  /** 是否接受寄存（默认接受） */
+  acceptsConsignment?: boolean;
+  /** 启用状态（默认启用） */
+  enabled?: boolean;
 }
 
 /** 品牌授权资质文件（按品牌维度维护：键=品牌名称） */
@@ -546,6 +552,12 @@ export interface SupplierStore {
   photos?: string[];
   /** 营业状态 */
   status: 'active' | 'inactive';
+  /** 门店地址是否同时作为仓库地址 */
+  asWarehouse?: boolean;
+  /** 作为仓库时是否接受寄存 */
+  acceptsConsignment?: boolean;
+  /** 同步生成的仓库 ID（门店仓库与门店关联） */
+  warehouseId?: string;
 }
 
 /** 终端账号（管理员 / 操作员） */
@@ -618,14 +630,10 @@ export interface Warehouse {
   supplierName?: string;
   /** 仓库细分类 */
   kind?: WarehouseKind;
-  /** 货权方（自有仓=淡茶半盏；合作仓=所属合作商） */
+  /** 所属（自有仓=淡茶半盏；合作仓=所属合作商简称） */
   ownership?: string;
-  /** 是否接受寄存（仅合作仓） */
+  /** 是否接受寄存（自有仓固定接受；合作仓可选） */
   acceptsConsignment?: boolean;
-  /** 默认收货仓（仅自有仓） */
-  defaultInbound?: boolean;
-  /** 默认发货仓（仅自有仓） */
-  defaultOutbound?: boolean;
 }
 
 /** 开票信息 */
@@ -964,6 +972,10 @@ export interface StoreItem {
   status: 'active' | 'inactive';
   /** 备注 */
   remark?: string;
+  /** 门店地址是否同时作为仓库地址（默认是；在仓库档案删除仓库后置为否） */
+  asWarehouse?: boolean;
+  /** 作为仓库时是否接受寄存（自有门店仓固定接受） */
+  acceptsConsignment?: boolean;
 }
 
 /** 供应商 */
@@ -976,7 +988,7 @@ export interface SupplierItem {
   /** 合作商类型（可多选：品牌商与供应商/服务商互斥，供应商与服务商可同时选择） */
   types: SupplierType[];
   name: string;
-  /** 合作商简称（3-4 字，用于生成管理员登录账号） */
+  /** 合作商简称（2-5 字，用于生成管理员登录账号、仓库所属展示） */
   shortName?: string;
   unifiedCreditCode: string;
   cooperationAgreements: string[];
