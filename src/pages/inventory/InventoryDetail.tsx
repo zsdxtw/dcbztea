@@ -31,13 +31,13 @@ export default function InventoryDetail() {
       <div className="content-body">
         <div style={{ marginBottom: 'var(--space-4)', fontSize: 'var(--text-sm)', color: 'var(--color-neutral-500)', padding: 'var(--space-3) var(--space-4)', background: 'var(--color-module-current-lightest)', borderRadius: 'var(--radius-md)', lineHeight: 1.7 }}>
           全平台一张台账：按<strong>商品 × 仓库 × 批次</strong>记实物、预留、不可用、可用、在途五个数，成本取批次成本。
-          平台库存 = 自有仓库存 + 合作仓寄售库存；合作商自己的货不记。
+          平台库存 = 自有仓库存 + 合作仓寄存库存；合作商自己的货不记。
         </div>
         <div style={{ display: 'flex', gap: 'var(--space-2)', marginBottom: 'var(--space-3)', flexWrap: 'wrap' }}>
           <input className="filter-input" placeholder="搜索商品、批次号..." value={kw} onChange={(e) => setKw(e.target.value)} style={{ width: 240 }} />
           <select className="filter-select" value={whId} onChange={(e) => setWhId(e.target.value)}>
             <option value="">全部仓库</option>
-            {warehouses.map((w) => <option key={w.id} value={w.id}>{w.name}{w.category === 'partner' ? '（寄售）' : ''}</option>)}
+            {warehouses.map((w) => <option key={w.id} value={w.id}>{w.name}{w.category === 'partner' ? '（寄存）' : ''}</option>)}
           </select>
           <span style={{ marginLeft: 'auto', fontSize: 'var(--text-sm)', color: 'var(--color-neutral-500)', alignSelf: 'center' }}>
             实物 <strong className="mono">{totals.qty}</strong> · 预留 <strong className="mono">{totals.reserved}</strong> · 在途 <strong className="mono">{totals.inTransit}</strong> · 金额 <strong className="mono">{money(totals.value)}</strong>

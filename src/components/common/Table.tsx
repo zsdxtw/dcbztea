@@ -6,6 +6,8 @@ interface TableProps {
   rows: ReactNode[][];
   /** 指定列的内容区最小宽度（按表头文本匹配，不含单元格内边距）：自动测量不足该值时按该值，其余列仍按内容自适应 */
   colMinWidths?: Record<string, number>;
+  /** 默认列宽（与 headers 一一对应，单位 px）：传入时作为打开时的初始列宽，不再自动测量 */
+  defaultColWidths?: number[];
   /** 行展开内容（与 rows 一一对应；为 null 时该行不展开）：渲染在该行下方、横跨全部列 */
   expandedRows?: (ReactNode | null)[];
   /** 分组标题行：键为行下标，值渲染在该行之前并横跨全部列（按履约单分组视图用） */
@@ -15,8 +17,9 @@ interface TableProps {
 const MIN_COL_WIDTH = 48;
 
 /** 可调整列宽的表格组件（表头列间短竖线，拖拽调整左侧列宽，默认列宽固定） */
-export default function Table({ headers, rows, colMinWidths, expandedRows, groupHeaders }: TableProps) {
-  const [colWidths, setColWidths] = useState<number[]>([]);
+export default function Table({ headers, rows, colMinWidths, defaultColWidths, expandedRows, groupHeaders }: TableProps) {
+  const [colWidths, setColWidths] = useState<number[]>(() =>
+    defaultColWidths && defaultColWidths.length === headers.length ? defaultColWidths : []);
   const [resizingIdx, setResizingIdx] = useState<number | null>(null);
   /** 列被拖拽缩窄后启用换行（配合 index.css 中 table[data-col-resized="1"] 规则） */
   const [colResized, setColResized] = useState(false);

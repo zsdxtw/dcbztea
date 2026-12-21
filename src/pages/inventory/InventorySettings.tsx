@@ -44,7 +44,7 @@ export default function InventorySettings() {
       <ContentHeader title="仓库档案" breadcrumbs={['仓储', '仓储设置', '仓库档案']} actions={<Button onClick={add}>新增仓库</Button>} />
       <div className="content-body">
         <div style={{ marginBottom: 'var(--space-4)', fontSize: 'var(--text-sm)', color: 'var(--color-neutral-500)', padding: 'var(--space-3) var(--space-4)', background: 'var(--color-module-current-lightest)', borderRadius: 'var(--radius-md)', lineHeight: 1.7 }}>
-          仓库分两类：<strong>自有仓</strong>（独立仓、门店仓，货权淡茶半盏，记平台库存）和<strong>合作仓</strong>（品牌商仓、供应商仓、服务商仓，只记寄售库存）。
+          仓库分两类：<strong>自有仓</strong>（独立仓、门店仓，货权淡茶半盏，记平台库存）和<strong>合作仓</strong>（品牌商仓、供应商仓、服务商仓，只记寄存库存）。
           只有「接受寄存 = 是」的合作仓能作为寄存去向；只有自有仓能设默认收货仓 / 默认发货仓。
         </div>
         <Card style={{ padding: 0 }}>

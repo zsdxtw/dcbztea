@@ -192,7 +192,7 @@ export default function DispatchDialog({ order, mode, onClose, onDone, onGoSplit
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [order, tabs, selected]);
 
-  /* 转去自营：库存 / 采购缺口（平台可用 = 自有仓 + 寄售；采购取价统一走合作商报价） */
+  /* 转去自营：库存 / 采购缺口（平台可用 = 自有仓 + 寄存；采购取价统一走合作商报价） */
   const selfPlan = useMemo(() => {
     const inv = useInventoryStore.getState();
     return unitItems.map((it) => {

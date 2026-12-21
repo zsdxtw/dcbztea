@@ -7,15 +7,16 @@ import Pagination from '../../components/common/Pagination';
 import { usePurchaseStore } from '../../stores/purchaseStore';
 import { useInventoryStore } from '../../stores/inventoryStore';
 import { useOrderFlowStore } from '../../stores/orderFlowStore';
+import { orderPlatformRate } from '../../stores/customerStore';
+import { usePriceStore, getPurchaseRange } from '../../stores/priceStore';
 import { useReturnStore } from '../../stores/returnStore';
 import SelfOrderDetailDrawer from '../../components/selfop/SelfOrderDetailDrawer';
 import SelfOutboundDialog from '../../components/selfop/SelfOutboundDialog';
 import SelfDemandDialog from '../../components/selfop/SelfDemandDialog';
-import { acceptedSub, type SelfStage } from '../../components/selfop/selfStage';
 import { buildSelfLedger } from '../../utils/selfLedger';
-import { progressLabelOf } from '../../utils/shipmentProgress';
-import { productDisplayName } from '../../utils/productSpec';
-import { stageOfOrder } from '../../utils/fulfillment';
+import { productDisplayName, specOfProductName } from '../../utils/productSpec';
+import { ZoomImage } from '../../components/common/ZoomImage';
+import { teaProducts } from '../../data/teaProducts';
 import {
   buildFulfillGroup, flattenFulfillGroups, groupMatchesKeyword,
   ROW_STATUS_META, type FulfillGroup, type FulfillRow, type FulfillRowStatus,
@@ -28,25 +29,16 @@ import type { ExternalOrder } from '../../types';
 
 const money = (n: number) => `¥${n.toLocaleString()}`;
 
-/** 列内容最小宽度（按表头文本匹配，不含单元格内边距）：列字段与合作商工作台销售订单列表一致，按各列当前数值留出余量，避免列宽被表头压缩后内容重叠 / 换行 */
-const COL_MIN_WIDTHS = {
-  销售履约单号: 178,
-  客户: 132,
-  销售路径: 96,
-  商品: 320,
-  '品类/数量': 96,
-  订单金额: 100,
-  '收件人 / 电话': 200,
-  收货地区: 210,
-  配送方式: 80,
-  包裹物流: 186,
-  状态: 128,
-  下单日期: 112,
-  操作: 240,
-};
+/** 列表默认列宽（与表头列一一对应，打开页面时的初始列宽） */
+const ORDER_COL_WIDTHS = [58, 187, 116, 98, 352, 90, 93, 180, 169, 84, 218, 93, 111, 272];
 
 /** 销售路径标签（与合作商销售订单列表一致） */
 const salesPathLabelOf = (o: Pick<ExternalOrder, 'salesPath'>) => (o.salesPath === 'via_platform' ? '经平台销售' : '直接销售');
+
+/** 销售路径（弹窗版）：经平台销售注明具体平台与平台扣点 */
+const salesPathDetailOf = (o: ExternalOrder) => (o.salesPath === 'via_platform'
+  ? `经平台销售（${o.platformCustomerName ?? '—'} · 扣点 ${orderPlatformRate(o)}%）`
+  : '直接销售');
 
 const pill = (bg: string, color: string, text: string) => (
   <span style={{ padding: '2px 8px', borderRadius: 'var(--radius-full)', fontSize: 'var(--text-xs)', fontWeight: 'var(--font-medium)', background: bg, color, whiteSpace: 'nowrap' }}>{text}</span>
@@ -74,6 +66,7 @@ export default function SelfopOrders() {
   const applications = usePurchaseStore((s) => s.applications);
   const outbounds = useInventoryStore((s) => s.outbounds);
   const returns = useReturnStore((s) => s.returns);
+  const purchaseRules = usePriceStore((s) => s.purchaseRules);
 
   const posOf = (o: ExternalOrder) => purchaseDocs.filter((d) => d.childOrderId === o.id || d.orderId === o.id);
   const ledgerOf = (o: ExternalOrder) => buildSelfLedger({ order: o, outbounds, applications, docs: purchaseDocs });
@@ -89,6 +82,8 @@ export default function SelfopOrders() {
   const [notice, setNotice] = useState('');
   /** 物流跟踪弹窗（点击包裹物流列打开，同合作商销售订单列表） */
   const [logView, setLogView] = useState<LogisticsView | null>(null);
+  /** 接单确认弹窗（参照合作商工作台销售订单的接单确认） */
+  const [acceptOf, setAcceptOf] = useState<{ order: ExternalOrder; fulfillmentCode: string } | null>(null);
 
   /** 自营订单 → 分组（一履约单一行；多包裹合并展示） */
   const groups = useMemo(() => orders
@@ -171,7 +166,7 @@ export default function SelfopOrders() {
 
         <Card style={{ padding: 0 }}>
           <Table
-            colMinWidths={COL_MIN_WIDTHS}
+            defaultColWidths={ORDER_COL_WIDTHS}
             headers={['序号', '销售履约单号', '客户', '销售路径', '商品', '品类/数量', '订单金额', '收件人 / 电话', '收货地区', '配送方式', '包裹物流', '状态', '下单日期', '操作']}
             rows={paged.map((r, idx) => {
               const o = r.order;
@@ -185,22 +180,6 @@ export default function SelfopOrders() {
               const isStay = r.rowKind === 'stay';
               const canArrange = isStay && r.status === 'accepted' && lg.allocatable > 0;
               const canAccept = isStay && r.status === 'pending_accept';
-              const progress = {
-                ordered: g.orderedQty,
-                shipped: g.shippedQty,
-                fullyShipped: g.remainingQty === 0,
-                packages: g.packages,
-                delivered: g.packages.filter((p) => p.status !== 'shipped').length,
-                confirmed: g.packages.filter((p) => p.status === 'confirmed').length,
-              };
-              /* 副标签：已发货行仅部分发货时提示（同合作商）；已接单剩余行显示进度 / 待办；待接单行显示待办 */
-              const subLabel = !isStay
-                ? (r.remainingQty > 0 ? `部分发货 · 已发 ${r.shippedQty}/${r.orderedQty} 件` : '')
-                : r.status === 'accepted'
-                  ? (progressLabelOf(progress, stageOfOrder(o)) || acceptedSub(lg))
-                  : r.status === 'pending_accept'
-                    ? (lg.pendingOutbound > 0 ? `待出库 ${lg.pendingOutbound}` : '等待自营接单')
-                    : '';
               return [
                 <span key="no" className="mono cell-muted">{(page - 1) * pageSize + idx + 1}</span>,
                 <span key="c" className="cell-mono-emph" style={{ whiteSpace: 'nowrap' }}>{r.fulfillmentCode}</span>,
@@ -233,13 +212,10 @@ export default function SelfopOrders() {
                     )
                     : <span style={{ color: 'var(--color-neutral-400)' }}>—</span>}
                 </span>,
-                <span key="st">
-                  {pill(meta.bg, meta.color, meta.label)}
-                  {subLabel && <span style={{ display: 'block', fontSize: 'var(--text-xs)', color: 'var(--color-neutral-500)', marginTop: 2, whiteSpace: 'nowrap' }}>{subLabel}</span>}
-                </span>,
+                <span key="st">{pill(meta.bg, meta.color, meta.label)}</span>,
                 <span key="t" className="mono cell-muted" style={{ fontSize: 'var(--text-sm)', whiteSpace: 'nowrap' }}>{o.entryTime.slice(0, 10)}</span>,
                 <div key="act" className="row-actions" style={{ whiteSpace: 'nowrap' }}>
-                  {canAccept && <Button size="sm" onClick={() => { setNotice(''); const res = useOrderFlowStore.getState().acceptSelfOrder(o.id); setNotice(res.msg); }}>接单</Button>}
+                  {canAccept && <Button size="sm" onClick={() => { setNotice(''); setAcceptOf({ order: o, fulfillmentCode: r.fulfillmentCode }); }}>接单</Button>}
                   {canArrange && <Button size="sm" variant="ghost" onClick={() => { setNotice(''); setDemandId(o.id); }}>以销定采</Button>}
                   {canArrange && <Button size="sm" onClick={() => { setNotice(''); setOutboundId(o.id); }}>出库发货</Button>}
                   {g.packages.some((p) => p.status === 'shipped') && (
@@ -286,6 +262,64 @@ export default function SelfopOrders() {
           onClose={() => setDemandId(null)}
           onDone={(msg) => { setDemandId(null); setNotice(msg); }}
         />
+      )}
+
+      {/* 接单确认弹窗：展示订单商品列表，确认接单 / 关闭（参照合作商工作台销售订单） */}
+      {acceptOf && (
+        <div className="category-dialog-overlay" onClick={() => setAcceptOf(null)}>
+          <div className="category-dialog" onClick={(e) => e.stopPropagation()} style={{ width: 1020, maxWidth: '96vw' }}>
+            <div style={{ fontSize: 'var(--text-lg)', fontWeight: 'var(--font-semibold)', marginBottom: 4 }}>确认接单 · {acceptOf.fulfillmentCode}</div>
+            <div style={{ fontSize: 13, color: 'var(--color-neutral-500)', marginBottom: 16, lineHeight: 1.7 }}>
+              {acceptOf.order.customerName} · {PARTNER_DELIVERY_LABELS[acceptOf.order.deliveryMode ?? 'direct']} · {salesPathDetailOf(acceptOf.order)}
+              <br />接单后可安排出库发货 / 以销定采，发货后状态自动流转为「运输中」。
+            </div>
+            <table className="detail-inline-table">
+              <thead><tr><th style={{ width: 44 }}>序号</th><th style={{ width: 56 }}>图片</th><th>商品名称</th><th>规格</th><th style={{ width: 64 }}>数量</th><th style={{ width: 90 }}>单价</th><th style={{ width: 170 }}>采价/销价</th><th style={{ width: 96 }}>小计</th></tr></thead>
+              <tbody>
+                {acceptOf.order.items.map((it, i) => {
+                  const prod = teaProducts.find((x) => x.id === it.productId) ?? teaProducts.find((x) => x.name === it.productName);
+                  const img = prod?.mainImages?.[0];
+                  const name = productDisplayName(it.productName, it.productId);
+                  const pid = prod?.id ?? it.productId ?? '';
+                  const purchaseRange = getPurchaseRange(purchaseRules, pid);
+                  const purchaseText = purchaseRange.count === 0
+                    ? '—'
+                    : purchaseRange.min === purchaseRange.max
+                      ? money(purchaseRange.min)
+                      : `${money(purchaseRange.min)}~${money(purchaseRange.max)}`;
+                  const platformRate = acceptOf.order.salesPath === 'via_platform' ? orderPlatformRate(acceptOf.order) : 0;
+                  const salePrice = Math.round(it.price * (1 - platformRate / 100) * 100) / 100;
+                  return (
+                    <tr key={`${it.productName}-${i}`}>
+                      <td className="mono" style={{ color: 'var(--color-neutral-400)' }}>{i + 1}</td>
+                      <td>{img
+                        ? <ZoomImage src={img} alt={name} size={25} />
+                        : <span title="无图" style={{ display: 'inline-block', width: 25, height: 25, borderRadius: 'var(--radius-sm)', background: 'var(--color-neutral-100)' }} />}
+                      </td>
+                      <td style={{ fontWeight: 'var(--font-medium)' }}>{name}</td>
+                      <td>{specOfProductName(it.productName, it.spec)}</td>
+                      <td className="mono">{it.quantity}</td>
+                      <td className="mono" style={{ color: 'var(--color-module-current-base)', fontWeight: 600, whiteSpace: 'nowrap' }}>{money(it.price)}</td>
+                      <td className="mono" style={{ fontSize: 'var(--text-xs)', color: 'var(--color-neutral-500)', fontWeight: 400, whiteSpace: 'nowrap' }}>{purchaseText} / {money(salePrice)}</td>
+                      <td className="mono" style={{ color: 'var(--color-module-current-base)', fontWeight: 600, whiteSpace: 'nowrap' }}>{money(it.price * it.quantity)}</td>
+                    </tr>
+                  );
+                })}
+              </tbody>
+            </table>
+            <div style={{ fontSize: 'var(--text-sm)', textAlign: 'right', borderTop: '1px solid var(--color-neutral-100)', marginTop: 'var(--space-3)', paddingTop: 'var(--space-3)' }}>
+              合计：<strong className="mono" style={{ color: 'var(--color-module-current-base)', fontSize: 'var(--text-md)' }}>{money(acceptOf.order.totalAmount)}</strong>
+            </div>
+            <div style={{ display: 'flex', justifyContent: 'flex-end', gap: 10, marginTop: 20 }}>
+              <Button variant="ghost" onClick={() => setAcceptOf(null)}>关闭</Button>
+              <Button onClick={() => {
+                const res = useOrderFlowStore.getState().acceptSelfOrder(acceptOf.order.id);
+                setAcceptOf(null);
+                setNotice(res.msg);
+              }}>确认接单</Button>
+            </div>
+          </div>
+        </div>
       )}
 
       {/* 物流跟踪弹窗（点击包裹物流列） */}

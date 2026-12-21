@@ -1,6 +1,6 @@
 /**
  * 仓储 · 库存总览（《采购及仓储模块需求设计说明书》5.8）
- * 指标：平台可用（自有仓 + 寄售）、预留、在途、不可用、库存金额；待办：待收货 / 待出库 / 预警。
+ * 指标：平台可用（自有仓 + 寄存）、预留、在途、不可用、库存金额；待办：待收货 / 待出库 / 预警。
  * 各仓卡片 + 预警列表（预警商品由库存预警页自动生成采购申请）。
  */
 import { useMemo } from 'react';
@@ -53,7 +53,7 @@ export default function InventoryOverview() {
       <ContentHeader title="库存总览" breadcrumbs={['仓储', '库存总览']} />
       <div className="content-body">
         <div style={{ display: 'flex', gap: 'var(--space-3)', flexWrap: 'wrap', marginBottom: 'var(--space-4)' }}>
-          {card('平台可用', summary.available.toLocaleString(), `自有仓 ${summary.ownAvailable} · 寄售 ${summary.consignAvailable}`)}
+          {card('平台可用', summary.available.toLocaleString(), `自有仓 ${summary.ownAvailable} · 寄存 ${summary.consignAvailable}`)}
           {card('预留', summary.reserved.toLocaleString(), '已被履约单占用')}
           {card('在途', summary.inTransit.toLocaleString(), '采购已确认、未入库')}
           {card('不可用', summary.unavailable.toLocaleString(), '质检中 / 冻结 / 次品')}
@@ -85,7 +85,7 @@ export default function InventoryOverview() {
           <div style={{ display: 'grid', gridTemplateColumns: 'repeat(4, 1fr)', gap: 'var(--space-3)' }}>
             {warehouseCards.map(({ w, s }) => (
               <div key={w.id} style={{ padding: 'var(--space-3)', border: '1px solid var(--color-neutral-100)', borderRadius: 'var(--radius-md)' }}>
-                <div style={{ fontWeight: 'var(--font-medium)' }}>{w.name}{w.category === 'partner' && <span style={{ marginLeft: 6, fontSize: 'var(--text-xs)', color: '#0DAFC6' }}>寄售</span>}</div>
+                <div style={{ fontWeight: 'var(--font-medium)' }}>{w.name}{w.category === 'partner' && <span style={{ marginLeft: 6, fontSize: 'var(--text-xs)', color: '#0DAFC6' }}>寄存</span>}</div>
                 <div style={{ fontSize: 'var(--text-xs)', color: 'var(--color-neutral-400)', marginBottom: 6 }}>
                   {w.category === 'partner' ? '合作仓' : w.category === 'store' ? '门店仓' : '自有仓'} · 可用 {s.available} · 预留 {s.reserved} · 在途 {s.inTransit}
                 </div>

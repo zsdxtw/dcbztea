@@ -1,6 +1,6 @@
 /**
  * 合作商工作台 · 订单处理 · 供货订单
- * 给品牌商和供应商开放：备货采购 / 以销定采的采购单在这里接单、登记发货、确认寄存入库、给寄售库存代发货。
+ * 给品牌商和供应商开放：备货采购 / 以销定采的采购单在这里接单、登记发货、确认寄存入库、给寄存库存代发货。
  * 页面结构与「销售订单」保持一致；转派履约仍在「订单处理 → 销售订单」。
  */
 import { useEffect, useMemo, useState, type ReactNode } from 'react';
@@ -137,7 +137,7 @@ export default function PartnerSupplyOrders() {
       <PageHead
         eyebrow="合作商终端 · 订单处理"
         title="供货订单"
-        desc="品牌商 / 供应商的备货采购与以销定采采购单：接单、登记发货、确认寄存入库、寄售代发。转派履约的销售订单请到「订单处理 → 销售订单」处理。"
+        desc="品牌商 / 供应商的备货采购与以销定采采购单：接单、登记发货、确认寄存入库、寄存代发。转派履约的销售订单请到「订单处理 → 销售订单」处理。"
       />
 
       {/* 状态 Tab 卡片（与销售订单一致的样式） */}
@@ -199,7 +199,7 @@ export default function PartnerSupplyOrders() {
                 <option value="stock">备货采购</option>
                 <option value="sales">以销定采</option>
               </select>
-              <span style={{ marginLeft: 'auto', alignSelf: 'center', fontSize: 12, color: 'var(--pk-ink3)' }}>寄售代发 {myOutbounds.length} 单</span>
+              <span style={{ marginLeft: 'auto', alignSelf: 'center', fontSize: 12, color: 'var(--pk-ink3)' }}>寄存代发 {myOutbounds.length} 单</span>
             </div>
             <div className="pk-panel-body">
               <div className="pk-table-panel" style={{ margin: 0 }}>
@@ -253,14 +253,14 @@ export default function PartnerSupplyOrders() {
           {myOutbounds.length > 0 && (
             <div className="pk-panel" style={{ marginTop: 16 }}>
               <div className="pk-panel-head" style={{ justifyContent: 'space-between' }}>
-                <span style={{ fontSize: 14, fontWeight: 600 }}>寄售代发 · 待发货出库单</span>
+                <span style={{ fontSize: 14, fontWeight: 600 }}>寄存代发 · 待发货出库单</span>
                 <span style={{ fontSize: 12, color: 'var(--pk-ink3)' }}>共 {myOutbounds.length} 单</span>
               </div>
               <div className="pk-panel-body">
                 <div className="pk-table-panel" style={{ margin: 0 }}>
                 <HScrollBox className="table-wrapper">
                   <table>
-                    <thead><tr><th>序号</th><th>出库单号</th><th>履约单</th><th>寄售仓</th><th>商品/数量</th><th>操作</th></tr></thead>
+                    <thead><tr><th>序号</th><th>出库单号</th><th>履约单</th><th>寄存仓</th><th>商品/数量</th><th>操作</th></tr></thead>
                     <tbody>
                       {myOutbounds.map((o, idx) => (
                         <tr key={o.id}>

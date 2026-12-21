@@ -48,9 +48,11 @@ export default function SelfOrderDetailDrawer({ orderId, onClose }: { orderId: s
   const [demandOpen, setDemandOpen] = useState(false);
   const [notice, setNotice] = useState('');
   const [imgPreview, setImgPreview] = useState<string | null>(null);
+  /** 入仓配送：入仓信息 / 收货信息 两个 tab 切换 */
+  const [contactTab, setContactTab] = useState<'warehouse' | 'receiver'>('warehouse');
 
   useEffect(() => {
-    setSplitOpen(false); setSplitQty({}); setOutboundOpen(false); setDemandOpen(false); setNotice(''); setImgPreview(null);
+    setSplitOpen(false); setSplitQty({}); setOutboundOpen(false); setDemandOpen(false); setNotice(''); setImgPreview(null); setContactTab('warehouse');
   }, [orderId]);
 
   const currentPos = useMemo(
@@ -105,9 +107,7 @@ export default function SelfOrderDetailDrawer({ orderId, onClose }: { orderId: s
   };
 
   const deliveryLabel = PARTNER_DELIVERY_LABELS[current.deliveryMode ?? 'direct'];
-  /** 入仓配送：同时展示入仓收货信息与收货信息；直送客户：仅展示收货信息 */
-  const showReceiver = true;
-  const receiverTitle = '收货信息';
+  /** 入仓配送：入仓信息 / 收货信息 两个 tab 切换；直送客户：仅展示收货信息 */
   const itemTotal = current.items.reduce((sum, it) => sum + it.price * it.quantity, 0);
 
   return (
@@ -141,7 +141,7 @@ export default function SelfOrderDetailDrawer({ orderId, onClose }: { orderId: s
         <div style={{ padding: '8px 12px', background: '#E8F5E9', color: '#01795D', borderRadius: 'var(--radius-md)', fontSize: 'var(--text-sm)', marginBottom: 'var(--space-3)' }}>{notice}</div>
       )}
 
-      {/* 商品明细置顶：内容与样式参照合作商工作台销售订单详情（图片 / 品牌 / 规格 / 数量 / 单价 / 小计 / 合计），自营保留发货进度列 */}
+      {/* 商品明细置顶：内容与样式参照合作商工作台销售订单详情（图片 / 品牌 / 规格 / 数量 / 单价 / 小计 / 合计） */}
       <DrawerSection title={`商品明细（${current.items.length} 种 · 已发 ${group.shippedQty}/${group.orderedQty} 件）`}>
         <table className="detail-inline-table">
           <thead>
@@ -154,14 +154,12 @@ export default function SelfOrderDetailDrawer({ orderId, onClose }: { orderId: s
               <th style={{ width: 80 }}>数量</th>
               <th style={{ width: 120 }}>单价</th>
               <th style={{ width: 100, textAlign: 'right' }}>小计</th>
-              <th style={{ width: 128 }}>发货进度</th>
             </tr>
           </thead>
           <tbody>
             {current.items.map((it, i) => {
               const prod = teaProducts.find((x) => x.id === it.productId) ?? teaProducts.find((x) => x.name === it.productName);
               const img = prod?.mainImages?.[0];
-              const l = ledger.byProduct[it.productId];
               return (
                 <tr key={i}>
                   <td className="mono" style={{ color: 'var(--color-neutral-400)' }}>{i + 1}</td>
@@ -181,18 +179,6 @@ export default function SelfOrderDetailDrawer({ orderId, onClose }: { orderId: s
                   <td className="mono">{it.quantity}</td>
                   <td className="mono">{money(it.price)}</td>
                   <td className="mono" style={{ textAlign: 'right', fontWeight: 'var(--font-medium)' }}>{money(it.price * it.quantity)}</td>
-                  <td>
-                    {l ? (
-                      <span>
-                        <span className="mono" style={{ fontWeight: 500, color: l.shipped > 0 ? '#01795D' : 'var(--color-neutral-400)', whiteSpace: 'nowrap' }}>已发 {l.shipped} / {l.ordered}</span>
-                        {(l.pendingOutbound > 0 || l.purchasing > 0) && (
-                          <span style={{ display: 'block', fontSize: 'var(--text-xs)', color: 'var(--color-neutral-400)', whiteSpace: 'nowrap' }}>
-                            {[l.pendingOutbound > 0 ? `待出库 ${l.pendingOutbound}` : '', l.purchasing > 0 ? `采购中 ${l.purchasing}` : ''].filter(Boolean).join(' · ')}
-                          </span>
-                        )}
-                      </span>
-                    ) : '—'}
-                  </td>
                 </tr>
               );
             })}
@@ -203,36 +189,52 @@ export default function SelfOrderDetailDrawer({ orderId, onClose }: { orderId: s
         </div>
       </DrawerSection>
 
-      {current.deliveryMode === 'warehouse' && (
+      {current.deliveryMode === 'warehouse' ? (
         <DrawerSection
           title={(
             <span style={{ display: 'inline-flex', alignItems: 'center', gap: 8 }}>
-              <span>入仓收货信息</span>
+              <span className="contact-tabs">
+                <button type="button" className={`contact-tab${contactTab === 'warehouse' ? ' active' : ''}`} onClick={() => setContactTab('warehouse')}>入仓信息</button>
+                <button type="button" className={`contact-tab${contactTab === 'receiver' ? ' active' : ''}`} onClick={() => setContactTab('receiver')}>收货信息</button>
+              </span>
               <button
                 type="button"
                 style={{ fontSize: 12, background: 'none', border: 0, padding: 0, cursor: 'pointer', fontFamily: 'inherit', color: 'var(--color-module-current-secondary)' }}
-                onClick={() => copyField(
-                  `入仓收货人：${current.warehouseReceiver || '—'}\n联系电话：${current.warehousePhone || '—'}\n入仓地区：${current.warehouseRegion || '—'}\n详细地址：${current.warehouseAddress || '—'}`,
-                  '一键复制完成',
-                )}
+                onClick={() => (contactTab === 'warehouse'
+                  ? copyField(
+                    `入仓收货人：${current.warehouseReceiver || '—'}\n联系电话：${current.warehousePhone || '—'}\n入仓地区：${current.warehouseRegion || '—'}\n详细地址：${current.warehouseAddress || '—'}`,
+                    '一键复制完成',
+                  )
+                  : copyField(
+                    `收货人：${current.receiver}\n联系电话：${current.receiverPhone}\n详细地址：${current.receiverAddress}`,
+                    '一键复制完成',
+                  ))}
               >一键复制</button>
             </span>
           )}
         >
-          <InfoGrid cols={4}>
-            <InfoItem label="入仓收货人">{current.warehouseReceiver || '—'}</InfoItem>
-            <InfoItem label="联系电话" mono>{current.warehousePhone || '—'}</InfoItem>
-            <InfoItem label="入仓地区">{current.warehouseRegion || '—'}</InfoItem>
-            <InfoItem label="详细地址">{current.warehouseAddress || '—'}</InfoItem>
-            <InfoItem label="备注" span={4}>{current.remark || '—'}</InfoItem>
-          </InfoGrid>
+          {contactTab === 'warehouse' ? (
+            <InfoGrid cols={4}>
+              <InfoItem label="入仓收货人">{current.warehouseReceiver || '—'}</InfoItem>
+              <InfoItem label="联系电话" mono>{current.warehousePhone || '—'}</InfoItem>
+              <InfoItem label="入仓地区">{current.warehouseRegion || '—'}</InfoItem>
+              <InfoItem label="详细地址">{current.warehouseAddress || '—'}</InfoItem>
+              <InfoItem label="备注" span={4}>{current.remark || '—'}</InfoItem>
+            </InfoGrid>
+          ) : (
+            <InfoGrid cols={4}>
+              <InfoItem label="收货人">{current.receiver}</InfoItem>
+              <InfoItem label="联系电话" mono>{current.receiverPhone}</InfoItem>
+              <InfoItem label="收货地区">{regionTextOf(current.customerRegion, current.receiverAddress)}</InfoItem>
+              <InfoItem label="详细地址">{current.receiverAddress || '—'}</InfoItem>
+            </InfoGrid>
+          )}
         </DrawerSection>
-      )}
-      {showReceiver && (
+      ) : (
         <DrawerSection
           title={(
             <span style={{ display: 'inline-flex', alignItems: 'center', gap: 8 }}>
-              <span>{receiverTitle}</span>
+              <span>收货信息</span>
               <button
                 type="button"
                 style={{ fontSize: 12, background: 'none', border: 0, padding: 0, cursor: 'pointer', fontFamily: 'inherit', color: 'var(--color-module-current-secondary)' }}
@@ -249,7 +251,7 @@ export default function SelfOrderDetailDrawer({ orderId, onClose }: { orderId: s
             <InfoItem label="联系电话" mono>{current.receiverPhone}</InfoItem>
             <InfoItem label="收货地区">{regionTextOf(current.customerRegion, current.receiverAddress)}</InfoItem>
             <InfoItem label="详细地址">{current.receiverAddress || '—'}</InfoItem>
-            {current.deliveryMode !== 'warehouse' && <InfoItem label="备注" span={4}>{current.remark || '—'}</InfoItem>}
+            <InfoItem label="备注" span={4}>{current.remark || '—'}</InfoItem>
           </InfoGrid>
         </DrawerSection>
       )}
@@ -277,21 +279,6 @@ export default function SelfOrderDetailDrawer({ orderId, onClose }: { orderId: s
         <div style={{ fontSize: 'var(--text-xs)', color: 'var(--color-neutral-400)', marginTop: 'var(--space-2)', lineHeight: 1.7 }}>
           自营订单以销售履约单号唯一成行（不展示发货单号）；一次发货可含多个内部包裹并共享内部 shipmentId。
           全部数量发出后订单进入「运输中」，管理后台按包裹确认收货，全部包裹确收后订单进入「已确收」。
-        </div>
-      </DrawerSection>
-
-      <DrawerSection title="履约时间线">
-        <div style={{ display: 'flex', alignItems: 'center', gap: 8, marginBottom: 12 }}>
-          {(() => { const st = stageOfOrder(current); const sc = FULFILLMENT_STAGE_COLORS[st]; return pill(sc.bg, sc.color, FULFILLMENT_STAGE_LABELS[st]); })()}
-          <span style={{ fontSize: 12, color: 'var(--color-neutral-400)' }}>待接单 → 已接单 → 运输中 → 已妥投 → 已确收（按包裹确收）</span>
-        </div>
-        <div style={{ display: 'grid', gridTemplateColumns: 'repeat(5, minmax(0, 1fr))', gap: 12 }}>
-          {fulfillmentTimes(current).map((t) => (
-            <div key={t.label}>
-              <div style={{ fontSize: 12, color: 'var(--color-neutral-500)', marginBottom: 2 }}>{t.label}</div>
-              <div className="mono" style={{ fontSize: 13, fontWeight: 500, color: t.value === '—' ? 'var(--color-neutral-400)' : 'var(--color-neutral-800)', whiteSpace: 'nowrap' }}>{t.value}</div>
-            </div>
-          ))}
         </div>
       </DrawerSection>
 
@@ -364,16 +351,27 @@ export default function SelfOrderDetailDrawer({ orderId, onClose }: { orderId: s
         </DrawerSection>
       )}
 
-      {stage === 'transit' && (
-        <DrawerSection title="待确收">
-          <div style={{ fontSize: 'var(--text-sm)', color: 'var(--color-neutral-500)', lineHeight: 1.7 }}>全部包裹已投递，待客户确认收货；确收后进入销售结算。</div>
-        </DrawerSection>
-      )}
       {stage === 'confirmed' && (
         <DrawerSection title="已确收">
           <div style={{ fontSize: 'var(--text-sm)', color: 'var(--color-neutral-500)', lineHeight: 1.7 }}>客户已确认收货，分发状态为分发已完成。</div>
         </DrawerSection>
       )}
+
+      {/* 履约时间线：位于处理轨迹上方 */}
+      <DrawerSection title="履约时间线">
+        <div style={{ display: 'flex', alignItems: 'center', gap: 8, marginBottom: 12 }}>
+          {(() => { const st = stageOfOrder(current); const sc = FULFILLMENT_STAGE_COLORS[st]; return pill(sc.bg, sc.color, FULFILLMENT_STAGE_LABELS[st]); })()}
+          <span style={{ fontSize: 12, color: 'var(--color-neutral-400)' }}>待接单 → 已接单 → 运输中 → 已妥投 → 已确收（按包裹确收）</span>
+        </div>
+        <div style={{ display: 'grid', gridTemplateColumns: 'repeat(5, minmax(0, 1fr))', gap: 12 }}>
+          {fulfillmentTimes(current).map((t) => (
+            <div key={t.label}>
+              <div style={{ fontSize: 12, color: 'var(--color-neutral-500)', marginBottom: 2 }}>{t.label}</div>
+              <div className="mono" style={{ fontSize: 13, fontWeight: 500, color: t.value === '—' ? 'var(--color-neutral-400)' : 'var(--color-neutral-800)', whiteSpace: 'nowrap' }}>{t.value}</div>
+            </div>
+          ))}
+        </div>
+      </DrawerSection>
 
       <DrawerSection title="处理轨迹">
         <div style={{ display: 'flex', flexDirection: 'column', gap: 'var(--space-2)' }}>

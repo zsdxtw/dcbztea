@@ -100,7 +100,7 @@ export default function SelfOutboundDialog({
             <label className="drawer-label">发货仓库 *</label>
             <select className="filter-select" style={{ minWidth: 220 }} value={warehouseId} onChange={(e) => switchWarehouse(e.target.value)}>
               {options.map((w) => (
-                <option key={w.id} value={w.id}>{w.name}{w.category === 'partner' ? '（合作仓 · 寄售）' : ''}</option>
+                <option key={w.id} value={w.id}>{w.name}{w.category === 'partner' ? '（合作仓 · 寄存）' : ''}</option>
               ))}
             </select>
           </div>

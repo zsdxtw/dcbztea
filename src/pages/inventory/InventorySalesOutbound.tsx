@@ -1,6 +1,6 @@
 /**
  * 仓储 · 出入库作业 · 销售出库（设计文档 7.2 / 8.6）
- * 自有仓：待出库 → 拣货 → 复核 → 出库登记；合作仓寄售：合作商发货或后台代登记。
+ * 自有仓：待出库 → 拣货 → 复核 → 出库登记；合作仓寄存：合作商发货或后台代登记。
  * 系统按先进先出给出批次建议，成本跟实际出库批次走。
  */
 import { useMemo, useState } from 'react';
@@ -72,7 +72,7 @@ export default function InventorySalesOutbound() {
       <div className="content-body">
         <div style={{ marginBottom: 'var(--space-4)', fontSize: 'var(--text-sm)', color: 'var(--color-neutral-500)', padding: 'var(--space-3) var(--space-4)', background: 'var(--color-module-current-lightest)', borderRadius: 'var(--radius-md)', lineHeight: 1.7 }}>
           出库是一个<strong>共用作业</strong>：自营运营在「销售 → 自营履约 → 自营订单 → 出库发货」选仓选商品提交，出库单进入本页由仓管执行。
-          自有仓按<strong>先进先出</strong>给批次建议；合作仓的寄售库存由合作商发货，或在这里代登记。确认出库同时生成内部<strong>包裹标识</strong>（<span className="mono">PKG-…</span>，不生成对外发货单号），并回写自营订单的<strong>已发货数量</strong>。
+          自有仓按<strong>先进先出</strong>给批次建议；合作仓的寄存库存由合作商发货，或在这里代登记。确认出库同时生成内部<strong>包裹标识</strong>（<span className="mono">PKG-…</span>，不生成对外发货单号），并回写自营订单的<strong>已发货数量</strong>。
         </div>
         <div style={{ display: 'flex', gap: 'var(--space-2)', marginBottom: 'var(--space-3)', flexWrap: 'wrap' }}>
           {([['pending', '待出库'], ['done', '已出库'], ['all', '全部']] as const).map(([k, label]) => (
@@ -92,7 +92,7 @@ export default function InventorySalesOutbound() {
                 <span key="c" className="cell-mono-emph">{o.code}</span>,
                 <span key="o" className="mono" style={{ fontSize: 'var(--text-sm)' }}>{order ? fulfillmentNoOf(order.code, order.parentCode) : (o.orderCode ?? '—')}</span>,
                 <span key="cu" style={{ fontSize: 'var(--text-sm)' }}>{order?.customerName ?? o.customerName ?? '—'}</span>,
-                <span key="w" style={{ fontSize: 'var(--text-sm)' }}>{o.warehouseName}{o.consign ? <span style={{ color: '#0DAFC6' }}> · 寄售</span> : null}</span>,
+                <span key="w" style={{ fontSize: 'var(--text-sm)' }}>{o.warehouseName}{o.consign ? <span style={{ color: '#0DAFC6' }}> · 寄存</span> : null}</span>,
                 <span key="i" style={{ fontSize: 'var(--text-sm)' }}>{o.items.map((it) => `${productDisplayName(it.productName, it.productId)}×${it.qty}`).join('、')}</span>,
                 <span key="l" style={{ fontSize: 'var(--text-sm)' }}>{o.logisticsCompany ?? '—'}<span className="mono" style={{ display: 'block', fontSize: 'var(--text-xs)', color: 'var(--color-neutral-400)' }}>{o.trackingNo ?? '—'}</span></span>,
                 <span key="st" style={{ padding: '2px 8px', borderRadius: 'var(--radius-full)', fontSize: 'var(--text-xs)', fontWeight: 500, background: o.status === 'done' ? '#E8F5E9' : o.status === 'void' ? '#F5F5F5' : '#E1F5FE', color: o.status === 'done' ? '#01795D' : o.status === 'void' ? '#9E9E9E' : '#0277BD' }}>
@@ -112,9 +112,9 @@ export default function InventorySalesOutbound() {
       {picking && (
         <div className="category-dialog-overlay" onClick={() => setPicking(null)}>
           <div className="category-dialog" onClick={(e) => e.stopPropagation()} style={{ width: 900, maxWidth: '94vw', height: '90vh', maxHeight: 'calc(100vh - 48px)', overflowY: 'auto' }}>
-            <div style={{ fontSize: 'var(--text-lg)', fontWeight: 'var(--font-semibold)', marginBottom: 4 }}>{picking.consign ? '寄售发货登记' : '拣货出库'} · {picking.code}</div>
+            <div style={{ fontSize: 'var(--text-lg)', fontWeight: 'var(--font-semibold)', marginBottom: 4 }}>{picking.consign ? '寄存发货登记' : '拣货出库'} · {picking.code}</div>
             <div style={{ fontSize: 'var(--text-sm)', color: 'var(--color-neutral-500)', marginBottom: 'var(--space-3)' }}>
-              发货仓：<strong>{picking.warehouseName}</strong>{picking.consign ? '（合作仓 · 寄售库存）' : ''} · 履约单 {picking.orderCode ?? '—'}
+              发货仓：<strong>{picking.warehouseName}</strong>{picking.consign ? '（合作仓 · 寄存库存）' : ''} · 履约单 {picking.orderCode ?? '—'}
             </div>
             <table className="detail-inline-table" style={{ marginBottom: 'var(--space-3)' }}>
               <thead><tr><th>商品</th><th>出库数量</th><th>可用</th><th>先进先出批次建议</th></tr></thead>
@@ -147,7 +147,7 @@ export default function InventorySalesOutbound() {
             </div>
             {notice && <div style={{ padding: '8px 12px', background: '#FDECEA', color: '#C13A54', borderRadius: 'var(--radius-md)', fontSize: 'var(--text-sm)', marginBottom: 'var(--space-2)' }}>{notice}</div>}
             <div style={{ fontSize: 'var(--text-xs)', color: 'var(--color-neutral-400)', marginBottom: 'var(--space-3)' }}>
-              确认出库后：实物与预留一起减少，写库存流水，生成销售发货单；合作仓寄售库存同步减少。
+              确认出库后：实物与预留一起减少，写库存流水，生成销售发货单；合作仓寄存库存同步减少。
               <span style={{ marginLeft: 6 }}>出库商品：{picking.items.map((i) => productDisplayName(productNameOf(i.productId), i.productId)).join('、')}</span>
             </div>
             <div style={{ display: 'flex', justifyContent: 'flex-end', gap: 'var(--space-3)' }}>

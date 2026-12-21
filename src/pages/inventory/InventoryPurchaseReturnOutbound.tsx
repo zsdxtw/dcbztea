@@ -1,6 +1,6 @@
 /**
  * 仓储 · 出入库作业 · 采购退货出库（设计文档 7.6）
- * 把退回供货方的货出库：仅自有仓的货需要出库；寄售库存退货不需要出库。
+ * 把退回供货方的货出库：仅自有仓的货需要出库；寄存库存退货不需要出库。
  */
 import { useState } from 'react';
 import ContentHeader from '../../components/layout/ContentHeader';
@@ -33,7 +33,7 @@ export default function InventoryPurchaseReturnOutbound() {
       <ContentHeader title="采购退货出库" breadcrumbs={['仓储', '出入库作业', '采购退货出库']} />
       <div className="content-body">
         <div style={{ marginBottom: 'var(--space-4)', fontSize: 'var(--text-sm)', color: 'var(--color-neutral-500)', padding: 'var(--space-3) var(--space-4)', background: 'var(--color-module-current-lightest)', borderRadius: 'var(--radius-md)', lineHeight: 1.7 }}>
-          采购退货单确认后，货在<strong>自有仓</strong>的在这里办理出库（填退回物流）；货在<strong>合作仓寄售</strong>的不用出库，由合作商确认收回。
+          采购退货单确认后，货在<strong>自有仓</strong>的在这里办理出库（填退回物流）；货在<strong>合作仓寄存</strong>的不用出库，由合作商确认收回。
           出库后库存减少，等待供货方确认收货。
         </div>
         <Card style={{ padding: 0 }}>

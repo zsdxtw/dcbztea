@@ -792,6 +792,9 @@ export default function PartnerOrders() {
   const [page, setPage] = useState(1);
   const [pageSize, setPageSize] = useState(10);
   const [selected, setSelected] = useState<PartnerOrder | null>(null);
+  /** 详情页入仓配送：入仓信息 / 收货信息 两个 tab 切换 */
+  const [contactTab, setContactTab] = useState<'warehouse' | 'receiver'>('warehouse');
+  useEffect(() => { setContactTab('warehouse'); }, [selected?.id]);
   /** 弹窗：比单报名 / 比单管理 / 发货 / 退货处理 */
   const [signUpOf, setSignUpOf] = useState<SignUpDialogState | null>(null);
   /** 待接单比单订单取消确认 */
@@ -1481,26 +1484,43 @@ export default function PartnerOrders() {
               <DrawerSection
                 title={(
                   <span style={{ display: 'inline-flex', alignItems: 'center', gap: 8 }}>
-                    <span>入仓收货信息</span>
+                    <span className="contact-tabs">
+                      <button type="button" className={`contact-tab${contactTab === 'warehouse' ? ' active' : ''}`} onClick={() => setContactTab('warehouse')}>入仓信息</button>
+                      <button type="button" className={`contact-tab${contactTab === 'receiver' ? ' active' : ''}`} onClick={() => setContactTab('receiver')}>收货信息</button>
+                    </span>
                     <button
                       type="button"
                       className="pk-link"
                       style={{ fontSize: 12, background: 'none', border: 0, padding: 0, cursor: 'pointer', fontFamily: 'inherit', color: 'var(--color-module-current-secondary)' }}
-                      onClick={() => copyField(
-                        `入仓收货人：${selected.warehouseReceiver || '—'}\n联系电话：${selected.warehousePhone || '—'}\n入仓地区：${selected.warehouseRegion || '—'}\n详细地址：${selected.warehouseAddress || '—'}`,
-                        '一键复制完成',
-                      )}
+                      onClick={() => (contactTab === 'warehouse'
+                        ? copyField(
+                          `入仓收货人：${selected.warehouseReceiver || '—'}\n联系电话：${selected.warehousePhone || '—'}\n入仓地区：${selected.warehouseRegion || '—'}\n详细地址：${selected.warehouseAddress || '—'}`,
+                          '一键复制完成',
+                        )
+                        : copyField(
+                          `收货人：${selected.receiver}\n联系电话：${selected.receiverPhone}\n详细地址：${selected.receiverAddress}`,
+                          '一键复制完成',
+                        ))}
                     >一键复制</button>
                   </span>
                 )}
               >
-                <InfoGrid cols={4}>
-                  <InfoItem label="入仓收货人">{selected.warehouseReceiver || '—'}</InfoItem>
-                  <InfoItem label="联系电话" mono>{selected.warehousePhone || '—'}</InfoItem>
-                  <InfoItem label="入仓地区">{selected.warehouseRegion || '—'}</InfoItem>
-                  <InfoItem label="详细地址">{selected.warehouseAddress || '—'}</InfoItem>
-                  <InfoItem label="备注" span={4}>{selected.remark || '—'}</InfoItem>
-                </InfoGrid>
+                {contactTab === 'warehouse' ? (
+                  <InfoGrid cols={4}>
+                    <InfoItem label="入仓收货人">{selected.warehouseReceiver || '—'}</InfoItem>
+                    <InfoItem label="联系电话" mono>{selected.warehousePhone || '—'}</InfoItem>
+                    <InfoItem label="入仓地区">{selected.warehouseRegion || '—'}</InfoItem>
+                    <InfoItem label="详细地址">{selected.warehouseAddress || '—'}</InfoItem>
+                    <InfoItem label="备注" span={4}>{selected.remark || '—'}</InfoItem>
+                  </InfoGrid>
+                ) : (
+                  <InfoGrid cols={4}>
+                    <InfoItem label="收货人">{selected.receiver}</InfoItem>
+                    <InfoItem label="联系电话" mono>{selected.receiverPhone}</InfoItem>
+                    <InfoItem label="收货地区">{regionTextOf(selected.customerRegion, selected.receiverAddress)}</InfoItem>
+                    <InfoItem label="详细地址">{selected.receiverAddress || '—'}</InfoItem>
+                  </InfoGrid>
+                )}
               </DrawerSection>
             )}
             <DrawerSection title="订单信息">

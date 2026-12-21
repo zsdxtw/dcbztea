@@ -5,7 +5,7 @@
  * 采购单独立编号 CG-YYMMDD0001，所有操作按采购单 ID 定位。
  * 采购发货单挂在采购单下，每张一个去向（直发客户 / 入自有仓 / 寄存合作仓）。
  * 应付按采购发货单确认；采购退货冲减应付。
- * 库存变动统一走 inventoryStore（入库、在途、寄售、出库）。
+ * 库存变动统一走 inventoryStore（入库、在途、寄存、出库）。
  */
 import { create } from 'zustand';
 import { createJSONStorage, persist } from 'zustand/middleware';
@@ -590,7 +590,7 @@ interface PurchaseState {
   confirmReturn: (id: string) => { ok: boolean; msg: string };
   /** 采购退货出库完成（自有仓） */
   markReturnShipped: (id: string, input: { logisticsCompany: string; trackingNo: string; operator?: string }) => { ok: boolean; msg: string };
-  /** 代确认收货 / 寄售库存收回 → 退货完成，冲减应付 */
+  /** 代确认收货 / 寄存库存收回 → 退货完成，冲减应付 */
   completeReturn: (id: string, operator?: string) => { ok: boolean; msg: string };
   cancelReturn: (id: string) => void;
 
@@ -729,7 +729,7 @@ export const usePurchaseStore = create<PurchaseState>()(persist((set, get) => {
     mk('pr_seed_2', 'CGTH-2612120002', 'po_seed_settled_1', '18', 3, 'confirmed', 'replace', false, '包装破损，申请换货', '2026-12-12 16:30');
     mk('pr_seed_3', 'CGTH-2612130001', 'po_seed_settled_1', '18', 2, 'pending_outbound', 'refund', false, '日期喷码不清晰', '2026-12-13 10:00');
     mk('pr_seed_4', 'CGTH-2612140001', 'po_seed_settled_1', '18', 2, 'returning', 'refund', false, '客户反馈口感异常', '2026-12-14 11:20');
-    mk('pr_seed_5', 'CGTH-2612140002', 'po_seed_stock_1', '15', 10, 'pending_supplier', 'refund', true, '寄售仓临期批次退回', '2026-12-14 14:00');
+    mk('pr_seed_5', 'CGTH-2612140002', 'po_seed_stock_1', '15', 10, 'pending_supplier', 'refund', true, '寄存仓临期批次退回', '2026-12-14 14:00');
     mk('pr_seed_6', 'CGTH-2612150001', 'po_seed_settled_1', '18', 4, 'done', 'refund', false, '到货数量短少，退回冲减应付', '2026-12-15 09:30');
     mk('pr_seed_7', 'CGTH-2612150002', 'po_seed_stock_1', '2', 1, 'cancelled', 'refund', false, '误操作发起，已撤回', '2026-12-15 10:10');
     return list;
@@ -1064,7 +1064,7 @@ export const usePurchaseStore = create<PurchaseState>()(persist((set, get) => {
           : s)),
         history: [...(d.history ?? []), { time: nowMin(), action: '确认寄存入库', detail: `${shipment.code} → ${inbound.code} · ${shipment.warehouseName}` }],
       }));
-      return { ok: true, msg: `寄存入库完成（${inbound.code}），寄售库存已增加` };
+      return { ok: true, msg: `寄存入库完成（${inbound.code}），寄存库存已增加` };
     },
 
     confirmPayable: (docId, shipmentId, input) => {
@@ -1151,7 +1151,7 @@ export const usePurchaseStore = create<PurchaseState>()(persist((set, get) => {
       const ret = get().returns.find((r) => r.id === id);
       if (!ret || ret.status !== 'pending') return { ok: false, msg: '退货单不在待确认状态' };
       set((s) => ({ returns: s.returns.map((r) => (r.id === id ? { ...r, status: (ret.consign ? 'pending_supplier' : 'pending_outbound') as PurchaseReturnDoc['status'] } : r)) }));
-      return { ok: true, msg: ret.consign ? '已通知供货方，等待确认收回寄售库存' : '已确认，请到采购退货出库办理出库' };
+      return { ok: true, msg: ret.consign ? '已通知供货方，等待确认收回寄存库存' : '已确认，请到采购退货出库办理出库' };
     },
     markReturnShipped: (id, input) => {
       const ret = get().returns.find((r) => r.id === id);
@@ -1199,7 +1199,7 @@ export const usePurchaseStore = create<PurchaseState>()(persist((set, get) => {
             if (consume > 0) {
               useInventoryStore.getState().createOtherIo({
                 direction: 'out', type: '采购退货出库', warehouseId,
-                reason: `寄售库存退回 ${ret.code}`, operator: operator ?? '采购员',
+                reason: `寄存库存退回 ${ret.code}`, operator: operator ?? '采购员',
                 items: [{ productId: it.productId, qty: consume }],
               });
               const created = useInventoryStore.getState().otherIos[0];

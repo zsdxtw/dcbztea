@@ -2680,7 +2680,7 @@ export interface PurchaseReturnDoc {
   amount: number;
   reason: string;
   scheme: 'refund' | 'replace';
-  /** 寄售库存退货：货已在合作仓，不需要出库 */
+  /** 寄存库存退货：货已在合作仓，不需要出库 */
   consign: boolean;
   status: PurchaseReturnStatus;
   createTime: string;
@@ -2825,7 +2825,7 @@ export interface OutboundDoc {
   customerName?: string;
   warehouseId: string;
   warehouseName: string;
-  /** 合作仓寄售出库 */
+  /** 合作仓寄存出库 */
   consign?: boolean;
   items: {
     productId: string;

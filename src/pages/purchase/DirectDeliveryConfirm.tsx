@@ -76,7 +76,7 @@ export default function DirectDeliveryConfirm() {
       <ContentHeader title="直发确认" breadcrumbs={['采购', '采购管理', '直发确认']} />
       <div className="content-body">
         <div style={{ marginBottom: 'var(--space-4)', fontSize: 'var(--text-sm)', color: 'var(--color-neutral-500)', padding: 'var(--space-3) var(--space-4)', background: 'var(--color-module-current-lightest)', borderRadius: 'var(--radius-md)', lineHeight: 1.7 }}>
-          <strong>交付确认</strong>：直发客户的发货单在客户签收后确认；寄存合作仓的发货单先确认寄存入库（增加寄售库存），再确认交付。
+          <strong>交付确认</strong>：直发客户的发货单在客户签收后确认；寄存合作仓的发货单先确认寄存入库（增加寄存库存），再确认交付。
           确认交付即<strong>确认应付</strong>（签收 / 入库数量 × 采购实价）；有差异先登记差异。所有发货单确认后采购单进入待对账。
         </div>
         <div style={{ display: 'flex', gap: 'var(--space-2)', marginBottom: 'var(--space-3)', flexWrap: 'wrap' }}>
@@ -124,7 +124,7 @@ export default function DirectDeliveryConfirm() {
         <div className="category-dialog-overlay" onClick={() => setConsign(null)}>
           <div className="category-dialog" onClick={(e) => e.stopPropagation()} style={{ width: 800, maxWidth: '94vw', height: '72vh', maxHeight: 'calc(100vh - 48px)', overflowY: 'auto' }}>
             <div style={{ fontSize: 'var(--text-lg)', fontWeight: 'var(--font-semibold)', marginBottom: 'var(--space-3)' }}>确认寄存入库 · {consign.shipment.code}</div>
-            <div style={{ fontSize: 'var(--text-sm)', color: 'var(--color-neutral-500)', marginBottom: 'var(--space-3)' }}>寄存仓：{consign.shipment.warehouseName}。确认后该合作仓寄售库存增加，在途减少。</div>
+            <div style={{ fontSize: 'var(--text-sm)', color: 'var(--color-neutral-500)', marginBottom: 'var(--space-3)' }}>寄存仓：{consign.shipment.warehouseName}。确认后该合作仓寄存库存增加，在途减少。</div>
             <table className="detail-inline-table" style={{ marginBottom: 'var(--space-3)' }}>
               <thead><tr><th>商品</th><th>应寄存</th><th>实存数量</th><th>批次号</th><th>生产日期</th></tr></thead>
               <tbody>

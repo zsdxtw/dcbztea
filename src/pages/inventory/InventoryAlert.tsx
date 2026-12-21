@@ -109,7 +109,7 @@ export default function InventoryAlert() {
 
         <Card title={`安全库存预警（${warnings.length}）`} style={{ padding: 0, marginBottom: 'var(--space-4)' }}>
           <Table
-            headers={['商品', '平台可用', '自有仓', '寄售', '在途', '安全库存', '建议补货', '采购申请', '操作']}
+            headers={['商品', '平台可用', '自有仓', '寄存', '在途', '安全库存', '建议补货', '采购申请', '操作']}
             rows={warnings.map((r) => {
               const app = pendingWarningAppOf(r.productId);
               return [

@@ -54,7 +54,7 @@ export default function PurchaseReturn() {
       <div className="content-body">
         <div style={{ marginBottom: 'var(--space-4)', fontSize: 'var(--text-sm)', color: 'var(--color-neutral-500)', padding: 'var(--space-3) var(--space-4)', background: 'var(--color-module-current-lightest)', borderRadius: 'var(--radius-md)', lineHeight: 1.7 }}>
           采购退货单 <span className="mono">CGTH-</span> 冲减应付：没进结算单的直接减应付；在未办结结算单里的自动冲减；已办结的标记退款待处理。
-          <strong>自有仓</strong>的货走「采购退货出库」；<strong>寄售库存</strong>不用出库，合作商确认收回即减。
+          <strong>自有仓</strong>的货走「采购退货出库」；<strong>寄存库存</strong>不用出库，合作商确认收回即减。
         </div>
         <div style={{ display: 'flex', gap: 'var(--space-2)', marginBottom: 'var(--space-3)', flexWrap: 'wrap' }}>
           {tabs.map((k) => (
@@ -75,7 +75,7 @@ export default function PurchaseReturn() {
                 <span key="sp" className="cell-emph">{r.supplierName}</span>,
                 <span key="i" style={{ fontSize: 'var(--text-sm)' }}>{r.items.map((it) => `${productDisplayName(it.productName, it.productId)}×${it.qty}`).join('、')}</span>,
                 <span key="a" className="mono">{money(r.amount)}</span>,
-                <span key="sc" style={{ fontSize: 'var(--text-sm)' }}>{r.scheme === 'refund' ? '退款' : '换货'}{r.consign ? ' · 寄售' : ''}</span>,
+                <span key="sc" style={{ fontSize: 'var(--text-sm)' }}>{r.scheme === 'refund' ? '退款' : '换货'}{r.consign ? ' · 寄存' : ''}</span>,
                 <span key="st" style={{ padding: '2px 8px', borderRadius: 'var(--radius-full)', fontSize: 'var(--text-xs)', background: meta.bg, color: meta.color, whiteSpace: 'nowrap' }}>{meta.label}</span>,
                 <span key="t" className="mono" style={{ fontSize: 'var(--text-xs)' }}>{r.createTime}</span>,
                 <div key="act" className="row-actions" style={{ whiteSpace: 'nowrap' }}>
