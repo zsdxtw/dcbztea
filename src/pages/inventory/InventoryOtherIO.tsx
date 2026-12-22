@@ -16,7 +16,7 @@ const OUT_TYPES = ['报损', '样品', '领用'];
 
 export default function InventoryOtherIO() {
   const otherIos = useInventoryStore((s) => s.otherIos);
-  const warehouses = useInventoryStore((s) => s.warehouses).filter((w) => w.category !== 'partner');
+  const warehouses = useInventoryStore((s) => s.warehouses).filter((w) => w.category === 'independent' || w.category === 'store');
   const [open, setOpen] = useState(false);
   const [direction, setDirection] = useState<'in' | 'out'>('in');
   const [type, setType] = useState(IN_TYPES[0]);

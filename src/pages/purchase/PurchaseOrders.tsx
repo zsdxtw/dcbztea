@@ -134,7 +134,7 @@ export default function PurchaseOrders() {
     if (lines.some((l) => l.productId === productId)) return;
     const p = teaProducts.find((x) => x.id === productId);
     const quote = supplierId ? resolveSupplierQuote(supplierId, productId, p?.name).price : p?.marketPrice ?? 0;
-    const own = warehouses.find((w) => w.category !== 'partner' && w.enabled) ?? warehouses.find((w) => w.category !== 'partner');
+    const own = warehouses.find((w) => (w.category === 'independent' || w.category === 'store') && w.enabled) ?? warehouses.find((w) => w.category === 'independent' || w.category === 'store');
     setLines((ls) => [...ls, { productId, quantity: '1', price: String(quote), destination: 'own_warehouse', warehouseId: own?.id ?? '' }]);
   };
   const submitCreate = () => {
@@ -158,7 +158,7 @@ export default function PurchaseOrders() {
     const first = d.items[0];
     const firstAlloc = first?.allocations?.[0];
     setShipDestination((firstAlloc?.destination ?? first?.destination as PurchaseShipmentDestination) ?? (d.type === 'transfer' ? 'customer' : 'own_warehouse'));
-    setShipWarehouse(firstAlloc?.warehouseId ?? first?.warehouseId ?? warehouses.find((w) => w.category !== 'partner')?.id ?? '');
+    setShipWarehouse(firstAlloc?.warehouseId ?? first?.warehouseId ?? warehouses.find((w) => w.category === 'independent' || w.category === 'store')?.id ?? '');
     setShipQty({});
     setShipCompany('顺丰速运'); setShipTracking(''); setNotice('');
   };
@@ -329,7 +329,7 @@ export default function PurchaseOrders() {
                           <td>
                             <select className="filter-select" value={l.warehouseId} onChange={(e) => setLines((ls) => ls.map((x, j) => (j === i ? { ...x, warehouseId: e.target.value } : x)))}>
                               <option value="">{l.destination === 'consign' ? '由合作商选择' : '请选择'}</option>
-                              {warehouses.filter((w) => l.destination === 'own_warehouse' ? w.category !== 'partner' : w.category === 'partner' && (w.acceptsConsignment ?? true)).map((w) => (
+                              {warehouses.filter((w) => l.destination === 'own_warehouse' ? (w.category === 'independent' || w.category === 'store') : w.category === 'partner' && (w.acceptsConsignment ?? true)).map((w) => (
                                 <option key={w.id} value={w.id}>{w.name}</option>
                               ))}
                             </select>
@@ -377,7 +377,7 @@ export default function PurchaseOrders() {
                   <select className="filter-select" value={shipWarehouse} onChange={(e) => setShipWarehouse(e.target.value)}>
                     <option value="">请选择</option>
                     {warehouses.filter((w) => shipDestination === 'own_warehouse'
-                      ? w.category !== 'partner'
+                      ? (w.category === 'independent' || w.category === 'store')
                       : w.category === 'partner' && w.supplierId === shipping.supplierId && (w.acceptsConsignment ?? true)).map((w) => <option key={w.id} value={w.id}>{w.name}</option>)}
                   </select>
                 </div>

@@ -93,14 +93,14 @@ export default function InventoryTransfer() {
               <label className="drawer-label">调出仓 *</label>
               <select className="filter-select" style={{ width: '100%' }} value={fromId} onChange={(e) => setFromId(e.target.value)}>
                 <option value="">请选择</option>
-                {warehouses.map((w) => <option key={w.id} value={w.id}>{w.name}{w.category === 'partner' ? '（合作仓·寄存）' : ''}</option>)}
+                {warehouses.map((w) => <option key={w.id} value={w.id}>{w.name}{w.category === 'partner' ? '（合作仓·寄存）' : w.category === 'external' ? '（外部仓）' : ''}</option>)}
               </select>
             </div>
             <div style={{ marginBottom: 'var(--space-3)' }}>
               <label className="drawer-label">调入仓 *</label>
               <select className="filter-select" style={{ width: '100%' }} value={toId} onChange={(e) => setToId(e.target.value)}>
                 <option value="">请选择</option>
-                {warehouses.filter((w) => w.id !== fromId).map((w) => <option key={w.id} value={w.id}>{w.name}{w.category === 'partner' ? '（合作仓·寄存）' : ''}</option>)}
+                {warehouses.filter((w) => w.id !== fromId).map((w) => <option key={w.id} value={w.id}>{w.name}{w.category === 'partner' ? '（合作仓·寄存）' : w.category === 'external' ? '（外部仓）' : ''}</option>)}
               </select>
             </div>
             <div style={{ display: 'flex', gap: 'var(--space-3)', marginBottom: 'var(--space-3)' }}>

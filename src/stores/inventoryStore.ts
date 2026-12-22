@@ -556,9 +556,9 @@ export const useInventoryStore = create<InventoryState>((set, get) => {
         })
         .sort((a, b) => b.age - a.age);
     },
-    defaultInboundWarehouse: () => get().warehouses.find((w) => w.category !== 'partner' && w.enabled),
-    defaultOutboundWarehouse: () => get().warehouses.find((w) => w.category !== 'partner' && w.enabled),
-    ownWarehouses: () => get().warehouses.filter((w) => w.category !== 'partner'),
+    defaultInboundWarehouse: () => get().warehouses.find((w) => (w.category === 'independent' || w.category === 'store') && w.enabled),
+    defaultOutboundWarehouse: () => get().warehouses.find((w) => (w.category === 'independent' || w.category === 'store') && w.enabled),
+    ownWarehouses: () => get().warehouses.filter((w) => w.category === 'independent' || w.category === 'store'),
     consignWarehouses: (productId) => get().warehouses.filter((w) => w.category === 'partner' && w.enabled
       && (w.acceptsConsignment ?? true)
       && (!productId || get().batches.some((b) => b.warehouseId === w.id && b.productId === productId && b.qty - b.reserved > 0))),
@@ -567,7 +567,11 @@ export const useInventoryStore = create<InventoryState>((set, get) => {
       .filter((b) => b.productId === productId && (!warehouseId || b.warehouseId === warehouseId))
       .reduce((s, b) => s + Math.max(0, b.qty - b.reserved - b.unavailable), 0),
     ownAvailableOf: (productId) => get().batches
-      .filter((b) => b.productId === productId && get().warehouses.find((w) => w.id === b.warehouseId)?.category !== 'partner')
+      .filter((b) => {
+        if (b.productId !== productId) return false;
+        const c = get().warehouses.find((w) => w.id === b.warehouseId)?.category;
+        return c === 'independent' || c === 'store';
+      })
       .reduce((s, b) => s + Math.max(0, b.qty - b.reserved - b.unavailable), 0),
     consignAvailableOf: (productId) => get().batches
       .filter((b) => b.productId === productId && get().warehouses.find((w) => w.id === b.warehouseId)?.category === 'partner')
@@ -612,10 +616,14 @@ export const useInventoryStore = create<InventoryState>((set, get) => {
     summary: () => {
       const rows = get().batches;
       const isConsign = (id: string) => get().warehouses.find((w) => w.id === id)?.category === 'partner';
+      const isOwn = (id: string) => {
+        const c = get().warehouses.find((w) => w.id === id)?.category;
+        return c === 'independent' || c === 'store';
+      };
       const available = rows.reduce((s, b) => s + Math.max(0, b.qty - b.reserved - b.unavailable), 0);
       return {
         available,
-        ownAvailable: rows.filter((b) => !isConsign(b.warehouseId)).reduce((s, b) => s + Math.max(0, b.qty - b.reserved - b.unavailable), 0),
+        ownAvailable: rows.filter((b) => isOwn(b.warehouseId)).reduce((s, b) => s + Math.max(0, b.qty - b.reserved - b.unavailable), 0),
         consignAvailable: rows.filter((b) => isConsign(b.warehouseId)).reduce((s, b) => s + Math.max(0, b.qty - b.reserved - b.unavailable), 0),
         reserved: rows.reduce((s, b) => s + b.reserved, 0),
         inTransit: rows.reduce((s, b) => s + b.inTransit, 0),

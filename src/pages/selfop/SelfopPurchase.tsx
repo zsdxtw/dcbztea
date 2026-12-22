@@ -79,7 +79,7 @@ export default function SelfopPurchase({ embedded = false }: { embedded?: boolea
           eyebrow="采购"
           title="自营采购进度"
           desc={<>自营订单发起以销定采后生成的采购申请与采购单（共 {appList.length} 张申请 / {poList.length} 张采购单，供货方仅限品牌商 / 供应商）：确认 → 登记发货 → 入仓 / 直发；直发自动回写订单已发货数量，入库到货后回自营订单「出库发货」。</>}
-          actions={<Button onClick={() => { setApplyOpen(true); setNotice(''); setWhId(warehouses.find((w) => w.category !== 'partner')?.id ?? ''); }}>发起备货采购</Button>}
+          actions={<Button onClick={() => { setApplyOpen(true); setNotice(''); setWhId(warehouses.find((w) => w.category === 'independent' || w.category === 'store')?.id ?? ''); }}>发起备货采购</Button>}
         />
       )}
       <div className="pk-panel" style={{ padding: 0, marginBottom: 'var(--space-4)' }}>
@@ -167,7 +167,7 @@ export default function SelfopPurchase({ embedded = false }: { embedded?: boolea
               <label className="drawer-label">收货仓</label>
               <select className="filter-select" style={{ width: '100%' }} value={whId} onChange={(e) => setWhId(e.target.value)}>
                 <option value="">请选择</option>
-                {warehouses.filter((w) => destination === 'own_warehouse' ? w.category !== 'partner' : w.category === 'partner' && (w.acceptsConsignment ?? true)).map((w) => <option key={w.id} value={w.id}>{w.name}</option>)}
+                {warehouses.filter((w) => destination === 'own_warehouse' ? (w.category === 'independent' || w.category === 'store') : w.category === 'partner' && (w.acceptsConsignment ?? true)).map((w) => <option key={w.id} value={w.id}>{w.name}</option>)}
               </select>
             </div>
             <div style={{ fontSize: 'var(--text-xs)', color: 'var(--color-neutral-400)', marginBottom: 'var(--space-3)' }}>提交后生成采购申请（CGSQ-），由采购员在「采购管理 → 采购申请」生成采购单。</div>

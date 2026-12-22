@@ -81,6 +81,7 @@ export const WAREHOUSE_CATEGORY_LABELS: Record<Warehouse['category'], string> = 
   independent: '独立仓库',
   store: '门店仓库',
   partner: '合作仓库',
+  external: '外部仓库',
 };
 
 /** 仓库归属类型颜色 */
@@ -88,6 +89,7 @@ export const WAREHOUSE_CATEGORY_COLORS: Record<Warehouse['category'], string> = 
   independent: 'var(--color-module-current-base)',
   store: '#01795D',
   partner: '#0DAFC6',
+  external: '#B26A00',
 };
 
 /* ── 仓库编号分配：自有仓前缀 CK-ZY、合作仓前缀 CK-HZ，序号全局依次递增（不再按类别分别计数），已分配编号不回收 ── */

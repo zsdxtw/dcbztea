@@ -97,7 +97,7 @@ export default function SalesStores() {
       return;
     }
     const code = inv.warehouses.find(x => x.id === id)?.code
-      ?? allocateOwnWarehouseCode(inv.warehouses.filter(x => x.category !== 'partner').map(x => x.code));
+      ?? allocateOwnWarehouseCode(inv.warehouses.filter(x => x.category === 'independent' || x.category === 'store').map(x => x.code));
     const wh: Warehouse = {
       id,
       name: `${store.name}仓`,

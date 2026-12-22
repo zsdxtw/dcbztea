@@ -366,7 +366,7 @@ export default function PartnerSupplyOrders() {
                   <label className="drawer-label">收货仓</label>
                   <select className="filter-select" style={{ minWidth: 200 }} value={warehouseId} onChange={(e) => setWarehouseId(e.target.value)}>
                     <option value="">{destination === 'consign' ? '请选择本合作商仓库' : '请选择收货仓'}</option>
-                    {warehouses.filter((w) => destination === 'own_warehouse' ? w.category !== 'partner' : w.supplierId === supplierId && w.category === 'partner' && (w.acceptsConsignment ?? true)).map((w) => <option key={w.id} value={w.id}>{w.name}</option>)}
+                    {warehouses.filter((w) => destination === 'own_warehouse' ? (w.category === 'independent' || w.category === 'store') : w.supplierId === supplierId && w.category === 'partner' && (w.acceptsConsignment ?? true)).map((w) => <option key={w.id} value={w.id}>{w.name}</option>)}
                   </select>
                 </div>
               )}

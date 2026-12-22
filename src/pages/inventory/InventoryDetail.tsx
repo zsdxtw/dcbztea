@@ -37,7 +37,7 @@ export default function InventoryDetail() {
           <input className="filter-input" placeholder="搜索商品、批次号..." value={kw} onChange={(e) => setKw(e.target.value)} style={{ width: 240 }} />
           <select className="filter-select" value={whId} onChange={(e) => setWhId(e.target.value)}>
             <option value="">全部仓库</option>
-            {warehouses.map((w) => <option key={w.id} value={w.id}>{w.name}{w.category === 'partner' ? '（寄存）' : ''}</option>)}
+            {warehouses.map((w) => <option key={w.id} value={w.id}>{w.name}{w.category === 'partner' ? '（寄存）' : w.category === 'external' ? '（外部仓）' : ''}</option>)}
           </select>
           <span style={{ marginLeft: 'auto', fontSize: 'var(--text-sm)', color: 'var(--color-neutral-500)', alignSelf: 'center' }}>
             实物 <strong className="mono">{totals.qty}</strong> · 预留 <strong className="mono">{totals.reserved}</strong> · 在途 <strong className="mono">{totals.inTransit}</strong> · 金额 <strong className="mono">{money(totals.value)}</strong>

@@ -1,6 +1,7 @@
 /**
  * 仓储 · 仓储设置 · 仓库档案（设计文档 4.1 / 4.2）
- * 仓库类型只分自有仓与合作仓；自有仓固定接受寄存，合作仓可设是否接受寄存，所属取合作商公司简称；
+ * 仓库类型分自有仓、合作仓、外部仓；自有仓固定接受寄存，合作仓与外部仓可设是否接受寄存；
+ * 合作仓所属取合作商或平台客户公司简称，外部仓（无供应链关系的纯仓库服务公司）所属公司与简称手动填写；
  * 合作仓含合作商工作台直接新增、门店同步的仓库；仓库编号分配后删除不回收。
  */
 import { useMemo, useState } from 'react';
@@ -12,13 +13,15 @@ import Pagination from '../../components/common/Pagination';
 import { useInventoryStore } from '../../stores/inventoryStore';
 import { useSupplierStore } from '../../stores/supplierStore';
 import { useStoreStore } from '../../stores/storeStore';
+import { useCustomerStore } from '../../stores/customerStore';
 import { PROVINCE_NAMES, getCityNames, getDistricts } from '../../data/regions';
 import { allocateOwnWarehouseCode, allocatePartnerWarehouseCode, peekOwnWarehouseCode, peekPartnerWarehouseCode, reserveWarehouseCode } from '../../data/warehouses';
 import type { SupplierItem, SupplierWarehouse, Warehouse, WarehouseKind } from '../../types';
 
-const CATEGORY_LABELS: Record<'own' | 'partner', string> = {
+const CATEGORY_LABELS: Record<'own' | 'partner' | 'external', string> = {
   own: '自有仓',
   partner: '合作仓',
+  external: '外部仓',
 };
 const OWN_OWNERSHIP = '淡茶半盏';
 
@@ -60,12 +63,13 @@ export default function InventorySettings() {
   const addWarehouse = useInventoryStore((s) => s.addWarehouse);
   const suppliers = useSupplierStore((s) => s.suppliers);
   const updateSupplier = useSupplierStore((s) => s.updateSupplier);
+  const platforms = useCustomerStore((s) => s.platforms);
   const [editing, setEditing] = useState<Warehouse | null>(null);
   const [draft, setDraft] = useState<Warehouse | null>(null);
   const [notice, setNotice] = useState('');
 
   /** 自有仓（独立仓、门店仓）取自库存仓库档案 */
-  const ownWarehouses = useMemo(() => warehouses.filter((w) => w.category !== 'partner'), [warehouses]);
+  const ownWarehouses = useMemo(() => warehouses.filter((w) => w.category !== 'partner' && w.category !== 'external'), [warehouses]);
 
   /** 合作仓由合作商档案动态派生：合作商工作台新增、门店同步的仓库均展示到仓库档案 */
   const partnerWarehouses = useMemo(() => {
@@ -97,20 +101,41 @@ export default function InventorySettings() {
     return out;
   }, [suppliers]);
 
-  const allWarehouses = useMemo(() => [...ownWarehouses, ...partnerWarehouses], [ownWarehouses, partnerWarehouses]);
+  /** 平台客户合作仓（无供应商关系，所属为平台客户）取自库存仓库档案 */
+  const platformWarehouses = useMemo(
+    () => warehouses.filter((w) => w.category === 'partner' && !!w.platformId),
+    [warehouses],
+  );
+  /** 外部仓（无供应链关系的纯仓库服务公司）取自库存仓库档案 */
+  const externalWarehouses = useMemo(
+    () => warehouses.filter((w) => w.category === 'external'),
+    [warehouses],
+  );
+
+  const allWarehouses = useMemo(
+    () => [...ownWarehouses, ...partnerWarehouses, ...platformWarehouses, ...externalWarehouses],
+    [ownWarehouses, partnerWarehouses, platformWarehouses, externalWarehouses],
+  );
   const [keyword, setKeyword] = useState('');
-  const [typeFilter, setTypeFilter] = useState<'all' | 'own' | 'partner'>('all');
+  const [typeFilter, setTypeFilter] = useState<'all' | 'own' | 'partner' | 'external'>('all');
   const [ownerFilter, setOwnerFilter] = useState('all');
   const [consignFilter, setConsignFilter] = useState<'all' | 'yes' | 'no'>('all');
   const [statusFilter, setStatusFilter] = useState<'all' | 'on' | 'off'>('all');
   const [currentPage, setCurrentPage] = useState(1);
   const [pageSize, setPageSize] = useState(10);
 
-  /** 所属公司筛选项（淡茶半盏 + 合作仓所属公司简称去重） */
+  /** 仓库类型分组：自有仓 / 合作仓（含平台客户）/ 外部仓 */
+  const typeKeyOf = (w: Warehouse): 'own' | 'partner' | 'external' =>
+    w.category === 'partner' ? 'partner' : w.category === 'external' ? 'external' : 'own';
+  /** 所属公司：自有仓固定淡茶半盏；合作仓、外部仓取归属简称（外部仓为手动填写） */
+  const ownerOf = (w: Warehouse): string =>
+    typeKeyOf(w) === 'own' ? OWN_OWNERSHIP : (w.ownership || w.supplierName || '');
+
+  /** 所属公司筛选项（淡茶半盏 + 合作仓/外部仓所属公司简称去重） */
   const ownerOptions = useMemo(() => {
     const set = new Set<string>();
     allWarehouses.forEach((w) => {
-      const owner = w.category === 'partner' ? (w.ownership || w.supplierName || '') : OWN_OWNERSHIP;
+      const owner = ownerOf(w);
       if (owner) set.add(owner);
     });
     return Array.from(set);
@@ -120,11 +145,10 @@ export default function InventorySettings() {
   const filteredWarehouses = useMemo(() => {
     const kw = keyword.trim().toLowerCase();
     return allWarehouses.filter((w) => {
-      const isPartner = w.category === 'partner';
+      const typeKey = typeKeyOf(w);
       if (kw && !`${w.name} ${w.code} ${w.manager} ${w.phone}`.toLowerCase().includes(kw)) return false;
-      if (typeFilter !== 'all' && (isPartner ? 'partner' : 'own') !== typeFilter) return false;
-      const owner = isPartner ? (w.ownership || w.supplierName || '') : OWN_OWNERSHIP;
-      if (ownerFilter !== 'all' && owner !== ownerFilter) return false;
+      if (typeFilter !== 'all' && typeKey !== typeFilter) return false;
+      if (ownerFilter !== 'all' && ownerOf(w) !== ownerFilter) return false;
       if (consignFilter !== 'all' && (!!w.acceptsConsignment ? 'yes' : 'no') !== consignFilter) return false;
       if (statusFilter !== 'all' && (w.enabled ? 'on' : 'off') !== statusFilter) return false;
       return true;
@@ -137,7 +161,10 @@ export default function InventorySettings() {
   }, [filteredWarehouses, currentPage, pageSize]);
 
   const ownCodes = () => ownWarehouses.map((w) => w.code);
-  const partnerCodes = () => suppliers.flatMap((s) => s.warehouses.map((w) => w.code).filter((c): c is string => !!c));
+  const partnerCodes = () => [
+    ...suppliers.flatMap((s) => s.warehouses.map((w) => w.code).filter((c): c is string => !!c)),
+    ...warehouses.filter((w) => w.category === 'partner' || w.category === 'external').map((w) => w.code),
+  ];
 
   /** 自有仓下一个编号预览：CK-ZY 起依次编号，已用编号不回收 */
   const nextOwnCode = () => peekOwnWarehouseCode(ownCodes());
@@ -189,16 +216,17 @@ export default function InventorySettings() {
   };
 
   const toggleEnabled = (w: Warehouse, enabled: boolean) => {
-    if (w.category === 'partner') patchPartnerWarehouse(w, { enabled });
+    if (w.category === 'partner' && !w.platformId) patchPartnerWarehouse(w, { enabled });
     else updateWarehouse(w.id, { enabled });
   };
   const toggleConsignment = (w: Warehouse, acceptsConsignment: boolean) => {
-    if (w.category !== 'partner') return;
+    if (w.category !== 'partner' && w.category !== 'external') return;
     if (!acceptsConsignment && hasConsignedStock(w.id)) {
       window.alert(`仓库「${w.name}」下仍有寄存商品，不允许关闭寄存。`);
       return;
     }
-    patchPartnerWarehouse(w, { acceptsConsignment });
+    if (w.category === 'partner' && !w.platformId) patchPartnerWarehouse(w, { acceptsConsignment });
+    else updateWarehouse(w.id, { acceptsConsignment });
   };
 
   /** 删除仓库：合作仓同时从合作商档案移除，编号登记保留不回收；门店同步仓同步将门店「不作为仓库地址」 */
@@ -206,7 +234,7 @@ export default function InventorySettings() {
     if (!editing?.id) return;
     if (!window.confirm(`确定删除仓库「${editing.name}」吗？删除后仓库编号 ${editing.code} 不收回。`)) return;
     reserveWarehouseCode(editing.code);
-    if (editing.category === 'partner') {
+    if (editing.category === 'partner' && !editing.platformId) {
       const parsed = parsePartnerWarehouse(editing.id);
       const sup = parsed ? suppliers.find((s) => s.id === parsed.supplierId) : undefined;
       if (parsed && sup) {
@@ -232,14 +260,77 @@ export default function InventorySettings() {
     if (!draft) return;
     if (!draft.name.trim()) { setNotice('请填写仓库名称'); return; }
     const isPartner = draft.category === 'partner';
-    if (isPartner && !draft.supplierId) { setNotice('合作仓必须选择所属合作商'); return; }
+    const isExternal = draft.category === 'external';
+    const isPlatform = isPartner && !!draft.platformId;
+    if (isPartner && !isPlatform && !draft.supplierId) { setNotice('合作仓必须选择所属公司'); return; }
+    if (isExternal && !draft.supplierName?.trim()) { setNotice('外部仓必须填写所属公司'); return; }
+    if (isExternal && !draft.ownership?.trim()) { setNotice('外部仓必须填写简称'); return; }
     if (!draft.province) { setNotice('请选择收货地区'); return; }
-    if (isPartner && !draft.acceptsConsignment && editing?.id && hasConsignedStock(editing.id)) {
-      setNotice('该合作仓下仍有寄存商品，不允许关闭寄存');
+    if ((isPartner || isExternal) && !draft.acceptsConsignment && editing?.id && hasConsignedStock(editing.id)) {
+      setNotice('该仓库下仍有寄存商品，不允许关闭寄存');
       return;
     }
 
-    if (isPartner) {
+    if (isPlatform) {
+      const pf = platforms.find((p) => p.id === draft.platformId);
+      if (!pf) { setNotice('未找到所属平台客户'); return; }
+      const inv = useInventoryStore.getState();
+      const keep = editing?.id && editing.platformId === pf.id;
+      const id = keep ? editing!.id : `wh-pf-${pf.id}-${Date.now()}`;
+      const code = keep ? draft.code : allocatePartnerWarehouseCode(partnerCodes());
+      /* 编辑时原为合作商合作仓、现改为平台客户：清理原合作商档案中的仓库 */
+      if (editing && editing.category === 'partner' && !editing.platformId) {
+        const old = parsePartnerWarehouse(editing.id);
+        const oldSup = old ? suppliers.find((s) => s.id === old.supplierId) : undefined;
+        if (old && oldSup) {
+          const oldLinked = isStoreSynced(old.warehouseId) ? findPartnerStore(oldSup.stores, old.warehouseId) : undefined;
+          updateSupplier({
+            ...oldSup,
+            warehouses: oldSup.warehouses.filter((x) => x.id !== old.warehouseId),
+            stores: oldLinked
+              ? oldSup.stores.map((st) => (st.id === oldLinked.id ? { ...st, asWarehouse: false, warehouseId: undefined } : st))
+              : oldSup.stores,
+          });
+        }
+      }
+      if (editing?.id && editing.id !== id) {
+        useInventoryStore.setState((s) => ({ warehouses: s.warehouses.filter((x) => x.id !== editing.id) }));
+      }
+      const next: Warehouse = {
+        ...draft,
+        id,
+        name: draft.name.trim(),
+        code,
+        category: 'partner',
+        platformId: pf.id,
+        supplierId: undefined,
+        supplierName: pf.name,
+        kind: undefined,
+        ownership: pf.shortName?.trim() || pf.name,
+        acceptsConsignment: !!draft.acceptsConsignment,
+      };
+      if (inv.warehouses.some((x) => x.id === id)) inv.updateWarehouse(id, next);
+      else inv.addWarehouse(next);
+    } else if (isExternal) {
+      const inv = useInventoryStore.getState();
+      const id = editing?.id ?? `wh-ext-${Date.now()}`;
+      const code = editing?.id ? draft.code : allocatePartnerWarehouseCode(partnerCodes());
+      const next: Warehouse = {
+        ...draft,
+        id,
+        name: draft.name.trim(),
+        code,
+        category: 'external',
+        platformId: undefined,
+        supplierId: undefined,
+        supplierName: draft.supplierName?.trim(),
+        ownership: draft.ownership?.trim(),
+        kind: undefined,
+        acceptsConsignment: !!draft.acceptsConsignment,
+      };
+      if (editing?.id) inv.updateWarehouse(id, next);
+      else inv.addWarehouse(next);
+    } else if (isPartner) {
       const sup = suppliers.find((s) => s.id === draft.supplierId);
       if (!sup) { setNotice('未找到所属合作商'); return; }
       const old = editing ? parsePartnerWarehouse(editing.id) : null;
@@ -303,6 +394,9 @@ export default function InventorySettings() {
       });
       const inv = useInventoryStore.getState();
       const id = `wh-pt-${sup.id}-${wid}`;
+      if (editing?.id && editing.id !== id) {
+        useInventoryStore.setState((s) => ({ warehouses: s.warehouses.filter((x) => x.id !== editing.id) }));
+      }
       const next: Warehouse = {
         id,
         name: sw.name,
@@ -362,8 +456,8 @@ export default function InventorySettings() {
       <ContentHeader title="仓库档案" breadcrumbs={['仓储', '仓储设置', '仓库档案']} actions={<Button onClick={add}>新增仓库</Button>} />
       <div className="content-body">
         <div style={{ marginBottom: 'var(--space-4)', fontSize: 'var(--text-sm)', color: 'var(--color-neutral-500)', padding: 'var(--space-3) var(--space-4)', background: 'var(--color-module-current-lightest)', borderRadius: 'var(--radius-md)', lineHeight: 1.7 }}>
-          仓库分两类：<strong>自有仓</strong>（所属淡茶半盏，记平台库存，必须接受寄存）和<strong>合作仓</strong>（只记寄存库存，所属为合作商公司简称）。
-          仓库编号：自有仓前缀 CK-ZY、合作仓前缀 CK-HZ，序号全局依次递增，删除后编号不收回；只有「接受寄存 = 接受」的合作仓能作为寄存去向。
+          仓库分三类：<strong>自有仓</strong>（所属淡茶半盏，记平台库存，必须接受寄存）、<strong>合作仓</strong>（只记寄存库存，所属为合作商或平台客户公司简称）和<strong>外部仓</strong>（没有供应链关系的纯仓库服务公司，所属公司与简称手动填写）。
+          仓库编号：自有仓前缀 CK-ZY、合作仓与外部仓前缀 CK-HZ，序号全局依次递增，删除后编号不收回；只有「接受寄存 = 接受」的合作仓与外部仓能作为寄存去向。
         </div>
         <Card style={{ padding: 0 }}>
           {/* 筛选栏 */}
@@ -375,10 +469,11 @@ export default function InventorySettings() {
               onChange={(e) => { setKeyword(e.target.value); setCurrentPage(1); }}
               style={{ width: 260 }}
             />
-            <select className="filter-select" value={typeFilter} onChange={(e) => { setTypeFilter(e.target.value as 'all' | 'own' | 'partner'); setCurrentPage(1); }}>
+            <select className="filter-select" value={typeFilter} onChange={(e) => { setTypeFilter(e.target.value as 'all' | 'own' | 'partner' | 'external'); setCurrentPage(1); }}>
               <option value="all">全部类型</option>
               <option value="own">自有仓</option>
               <option value="partner">合作仓</option>
+              <option value="external">外部仓</option>
             </select>
             <select className="filter-select" value={ownerFilter} onChange={(e) => { setOwnerFilter(e.target.value); setCurrentPage(1); }}>
               <option value="all">全部所属公司</option>
@@ -398,23 +493,29 @@ export default function InventorySettings() {
           <Table
             headers={['序号', '仓库名称', '仓库编号', '仓库类型', '所属公司', '联系人', '联系电话', '仓库地区', '接受寄存', '状态', '操作']}
             rows={pagedWarehouses.map((w, pIdx) => {
-              const isPartner = w.category === 'partner';
+              const typeKey = typeKeyOf(w);
+              const canConsign = typeKey !== 'own';
+              const typeStyle = typeKey === 'partner'
+                ? { background: '#E0F7FA', color: '#00838F' }
+                : typeKey === 'external'
+                  ? { background: '#FFF4E5', color: '#B26A00' }
+                  : { background: '#EDF3FB', color: '#1D64B0' };
               const idx = (currentPage - 1) * pageSize + pIdx;
               return [
                 <span key="idx" className="mono" style={{ fontSize: 'var(--text-xs)', color: 'var(--color-neutral-500)' }}>{idx + 1}</span>,
                 <span key="n" className="cell-emph">{w.name}</span>,
                 <span key="c" className="mono" style={{ fontSize: 'var(--text-xs)' }}>{w.code}</span>,
-                <span key="k" style={{ padding: '2px 8px', borderRadius: 'var(--radius-full)', fontSize: 'var(--text-xs)', background: isPartner ? '#E0F7FA' : '#EDF3FB', color: isPartner ? '#00838F' : '#1D64B0', whiteSpace: 'nowrap' }}>
-                  {CATEGORY_LABELS[isPartner ? 'partner' : 'own']}
+                <span key="k" style={{ padding: '2px 8px', borderRadius: 'var(--radius-full)', fontSize: 'var(--text-xs)', ...typeStyle, whiteSpace: 'nowrap' }}>
+                  {CATEGORY_LABELS[typeKey]}
                 </span>,
                 <span key="o" style={{ fontSize: 'var(--text-sm)' }}>
-                  {isPartner ? (w.ownership || w.supplierName || '') : OWN_OWNERSHIP}
+                  {ownerOf(w)}
                 </span>,
                 <span key="m" style={{ fontSize: 'var(--text-sm)' }}>{w.manager}</span>,
                 <span key="p" className="mono" style={{ fontSize: 'var(--text-xs)' }}>{w.phone}</span>,
                 <span key="ad" style={{ fontSize: 'var(--text-xs)' }}>{[w.province, w.city, w.district].filter(Boolean).join(' / ') || '—'}</span>,
                 <span key="a" style={{ display: 'inline-flex', alignItems: 'center', gap: 6 }}>
-                  {isPartner ? (
+                  {canConsign ? (
                     <>
                       <SlideSwitch
                         active={!!w.acceptsConsignment}
@@ -456,57 +557,101 @@ export default function InventorySettings() {
               </div>
             </div>
             <div style={{ display: 'flex', gap: 'var(--space-3)', marginBottom: 'var(--space-2)' }}>
-              <div style={{ flex: 1 }}>
+              <div style={{ flex: '0 0 calc((100% - 2 * var(--space-3)) / 3)' }}>
                 <label className="drawer-label">仓库类型</label>
                 <select
                   className="filter-select"
                   style={{ width: '100%' }}
                   disabled={!!editing.id}
-                  value={draft.category === 'partner' ? 'partner' : 'own'}
+                  value={draft.category === 'partner' ? 'partner' : draft.category === 'external' ? 'external' : 'own'}
                   onChange={(e) => {
-                    const isPartner = e.target.value === 'partner';
+                    const nextType = e.target.value as 'own' | 'partner' | 'external';
+                    const isPartner = nextType === 'partner';
+                    const isExternal = nextType === 'external';
                     setDraft({
                       ...draft,
-                      kind: isPartner ? 'supplier' : 'independent',
-                      category: isPartner ? 'partner' : 'independent',
-                      code: isPartner ? peekPartnerWarehouseCode(partnerCodes()) : peekOwnWarehouseCode(ownCodes()),
+                      kind: isPartner ? 'supplier' : isExternal ? undefined : 'independent',
+                      category: isPartner ? 'partner' : isExternal ? 'external' : 'independent',
+                      code: nextType === 'own' ? peekOwnWarehouseCode(ownCodes()) : peekPartnerWarehouseCode(partnerCodes()),
                       acceptsConsignment: true,
-                      ownership: isPartner ? draft.ownership : OWN_OWNERSHIP,
+                      platformId: isPartner ? draft.platformId : undefined,
+                      ownership: isPartner ? draft.ownership : isExternal ? '' : OWN_OWNERSHIP,
                       supplierId: isPartner ? draft.supplierId : undefined,
-                      supplierName: isPartner ? draft.supplierName : undefined,
+                      supplierName: isPartner ? draft.supplierName : isExternal ? '' : undefined,
                     });
                   }}
                 >
                   <option value="own">{CATEGORY_LABELS.own}</option>
                   <option value="partner">{CATEGORY_LABELS.partner}</option>
+                  <option value="external">{CATEGORY_LABELS.external}</option>
                 </select>
               </div>
               <div style={{ flex: 1 }}>
-                <label className="drawer-label">所属公司{draft.category === 'partner' ? ' *' : ''}</label>
+                <label className="drawer-label">所属公司{draft.category === 'partner' || draft.category === 'external' ? ' *' : ''}</label>
                 {draft.category === 'partner' ? (
                   <select
                     className="filter-select"
                     style={{ width: '100%' }}
-                    value={draft.supplierId ?? ''}
+                    value={draft.platformId ? `platform:${draft.platformId}` : (draft.supplierId ?? '')}
                     onChange={(e) => {
-                      const sup = suppliers.find((s) => s.id === e.target.value);
+                      const v = e.target.value;
+                      if (v.startsWith('platform:')) {
+                        const pf = platforms.find((p) => p.id === v.slice('platform:'.length));
+                        setDraft({
+                          ...draft,
+                          platformId: pf?.id,
+                          supplierId: undefined,
+                          supplierName: pf?.name,
+                          ownership: pf ? (pf.shortName?.trim() || pf.name) : '',
+                        });
+                        return;
+                      }
+                      const sup = suppliers.find((s) => s.id === v);
                       setDraft({
                         ...draft,
+                        platformId: undefined,
                         supplierId: sup?.id,
                         supplierName: sup?.name,
                         ownership: sup ? (sup.shortName?.trim() || sup.name) : '',
                       });
                     }}
                   >
-                    <option value="">请选择合作商</option>
-                    {suppliers.map((s) => (
-                      <option key={s.id} value={s.id}>{s.name}（{s.shortName?.trim() || '未设简称'}）</option>
-                    ))}
+                    <option value="">请选择合作商 / 平台客户</option>
+                    <optgroup label="合作商">
+                      {suppliers.map((s) => (
+                        <option key={s.id} value={s.id}>{s.name}（{s.shortName?.trim() || '未设简称'}）</option>
+                      ))}
+                    </optgroup>
+                    <optgroup label="平台客户">
+                      {platforms.map((p) => (
+                        <option key={p.id} value={`platform:${p.id}`}>{p.name}（{p.shortName?.trim() || '未设简称'}）</option>
+                      ))}
+                    </optgroup>
                   </select>
+                ) : draft.category === 'external' ? (
+                  <input
+                    className="filter-input"
+                    style={{ width: '100%' }}
+                    placeholder="请输入所属公司"
+                    value={draft.supplierName ?? ''}
+                    onChange={(e) => setDraft({ ...draft, supplierName: e.target.value })}
+                  />
                 ) : (
                   <input className="filter-input" style={{ width: '100%', background: 'var(--color-neutral-50)' }} readOnly value={OWN_OWNERSHIP} />
                 )}
               </div>
+              {draft.category === 'external' && (
+                <div style={{ flex: 1 }}>
+                  <label className="drawer-label">简称 *</label>
+                  <input
+                    className="filter-input"
+                    style={{ width: '100%' }}
+                    placeholder="请输入简称"
+                    value={draft.ownership ?? ''}
+                    onChange={(e) => setDraft({ ...draft, ownership: e.target.value })}
+                  />
+                </div>
+              )}
             </div>
             <div style={{ display: 'flex', gap: 'var(--space-3)', marginBottom: 'var(--space-2)' }}>
               <div style={{ flex: 1 }}><label className="drawer-label">联系人</label><input className="filter-input" style={{ width: '100%' }} value={draft.manager} onChange={(e) => setDraft({ ...draft, manager: e.target.value })} /></div>
@@ -517,7 +662,7 @@ export default function InventorySettings() {
               <div style={{ display: 'flex', gap: 'var(--space-2)' }}>
                 <select
                   className="filter-select"
-                  style={{ width: 110 }}
+                  style={{ width: 86 }}
                   value={draft.province ?? ''}
                   onChange={(e) => setDraft({ ...draft, province: e.target.value, city: '', district: '' })}
                 >
@@ -526,7 +671,7 @@ export default function InventorySettings() {
                 </select>
                 <select
                   className="filter-select"
-                  style={{ width: 110 }}
+                  style={{ width: 86 }}
                   value={draft.city ?? ''}
                   disabled={!draft.province}
                   onChange={(e) => setDraft({ ...draft, city: e.target.value, district: '' })}
@@ -536,7 +681,7 @@ export default function InventorySettings() {
                 </select>
                 <select
                   className="filter-select"
-                  style={{ width: 110 }}
+                  style={{ width: 86 }}
                   value={draft.district ?? ''}
                   disabled={!draft.city}
                   onChange={(e) => setDraft({ ...draft, district: e.target.value })}
@@ -546,7 +691,7 @@ export default function InventorySettings() {
                 </select>
                 <input
                   className="filter-input"
-                  style={{ flex: 1 }}
+                  style={{ flex: 1, minWidth: 200 }}
                   placeholder="详细地址"
                   value={draft.address}
                   onChange={(e) => setDraft({ ...draft, address: e.target.value })}
@@ -556,19 +701,19 @@ export default function InventorySettings() {
             <div style={{ display: 'flex', alignItems: 'center', gap: 8, marginBottom: 'var(--space-3)' }}>
               <label className="drawer-label" style={{ marginBottom: 0 }}>接受寄存</label>
               <SlideSwitch
-                active={draft.category !== 'partner' ? true : !!draft.acceptsConsignment}
-                disabled={draft.category !== 'partner'}
-                title={draft.category !== 'partner' ? '自有仓均接受寄存，不可修改' : (draft.acceptsConsignment ? '接受寄存：是（点击改为否）' : '接受寄存：否（点击改为是）')}
+                active={draft.category === 'independent' || draft.category === 'store' ? true : !!draft.acceptsConsignment}
+                disabled={draft.category === 'independent' || draft.category === 'store'}
+                title={draft.category === 'independent' || draft.category === 'store' ? '自有仓均接受寄存，不可修改' : (draft.acceptsConsignment ? '接受寄存：是（点击改为否）' : '接受寄存：否（点击改为是）')}
                 onChange={(v) => {
-                  if (draft.category === 'partner' && !v && editing?.id && hasConsignedStock(editing.id)) {
+                  if ((draft.category === 'partner' || draft.category === 'external') && !v && editing?.id && hasConsignedStock(editing.id)) {
                     window.alert(`仓库「${draft.name}」下仍有寄存商品，不允许关闭寄存。`);
                     return;
                   }
                   setDraft({ ...draft, acceptsConsignment: v });
                 }}
               />
-              <span style={{ fontSize: 'var(--text-xs)', fontWeight: 500, color: (draft.category !== 'partner' || draft.acceptsConsignment) ? 'var(--color-module-current-base)' : 'var(--color-neutral-400)' }}>
-                {(draft.category !== 'partner' || draft.acceptsConsignment) ? '是' : '否'}
+              <span style={{ fontSize: 'var(--text-xs)', fontWeight: 500, color: (draft.category === 'independent' || draft.category === 'store' || draft.acceptsConsignment) ? 'var(--color-module-current-base)' : 'var(--color-neutral-400)' }}>
+                {(draft.category === 'independent' || draft.category === 'store' || draft.acceptsConsignment) ? '是' : '否'}
               </span>
             </div>
             {notice && <div style={{ padding: '8px 12px', background: '#FDECEA', color: '#C13A54', borderRadius: 'var(--radius-md)', fontSize: 'var(--text-sm)', marginBottom: 'var(--space-2)' }}>{notice}</div>}

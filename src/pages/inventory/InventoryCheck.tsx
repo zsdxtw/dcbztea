@@ -13,7 +13,7 @@ import type { StocktakeDoc } from '../../types';
 
 export default function InventoryCheck() {
   const stocktakes = useInventoryStore((s) => s.stocktakes);
-  const warehouses = useInventoryStore((s) => s.warehouses).filter((w) => w.category !== 'partner' && w.enabled);
+  const warehouses = useInventoryStore((s) => s.warehouses).filter((w) => (w.category === 'independent' || w.category === 'store') && w.enabled);
   const [tab, setTab] = useState<'counting' | 'pending_review' | 'done'>('counting');
   const [open, setOpen] = useState(false);
   const [whId, setWhId] = useState(warehouses[0]?.id ?? '');

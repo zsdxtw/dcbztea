@@ -24,7 +24,7 @@ export default function SelfOutboundDialog({
   const inv = useInventoryStore.getState();
   /** 可发货的仓：自有仓 + 接受寄存的合作仓 */
   const options = useMemo(
-    () => warehouses.filter((w) => w.enabled && (w.category !== 'partner' || (w.acceptsConsignment ?? true))),
+    () => warehouses.filter((w) => w.enabled && ((w.category === 'independent' || w.category === 'store') || (w.category === 'partner' && (w.acceptsConsignment ?? true)))),
     [warehouses],
   );
   /** key = 商品|仓库 → 本次从该仓发货数量 */
@@ -52,7 +52,7 @@ export default function SelfOutboundDialog({
     const next: Record<string, string> = {};
     for (const l of rows) {
       let left = l.allocatable;
-      for (const w of [...options.filter((x) => x.category !== 'partner'), ...options.filter((x) => x.category === 'partner')]) {
+      for (const w of [...options.filter((x) => x.category === 'independent' || x.category === 'store'), ...options.filter((x) => x.category === 'partner')]) {
         if (left <= 0) break;
         const take = Math.min(left, inv.availableOf(l.productId, w.id));
         if (take <= 0) continue;

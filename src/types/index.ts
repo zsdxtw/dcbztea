@@ -601,8 +601,8 @@ export interface SupplierTerminal {
   accounts?: SupplierTerminalAccount[];
 }
 
-/** 仓库归属类型：独立仓库（自有的纯仓库）/ 门店仓库（自有的在茶叶门店的仓库）/ 合作仓库（供应商的合作仓库） */
-export type WarehouseCategory = 'independent' | 'store' | 'partner';
+/** 仓库归属类型：独立仓库（自有的纯仓库）/ 门店仓库（自有的在茶叶门店的仓库）/ 合作仓库（供应商、平台客户的合作仓库）/ 外部仓库（无供应链关系的纯仓库服务公司） */
+export type WarehouseCategory = 'independent' | 'store' | 'partner' | 'external';
 
 /** 仓库细分类：独立仓 / 门店仓 / 品牌商仓 / 供应商仓 / 服务商仓 */
 export type WarehouseKind = 'independent' | 'store' | 'brand' | 'supplier' | 'service';
@@ -624,15 +624,17 @@ export interface Warehouse {
   category: WarehouseCategory;
   enabled: boolean;
   isDefault: boolean;
-  /** 合作仓库关联的供应商 ID（独立/门店仓库为空） */
+  /** 合作仓库关联的供应商 ID（独立/门店仓库、平台客户仓库、外部仓库为空） */
   supplierId?: string;
-  /** 合作仓库关联的供应商名称（独立/门店仓库为空） */
+  /** 合作仓库关联的供应商名称（独立/门店仓库为空；外部仓库存手动填写的所属公司） */
   supplierName?: string;
+  /** 平台客户仓库关联的平台客户 ID（仅平台客户的合作仓） */
+  platformId?: string;
   /** 仓库细分类 */
   kind?: WarehouseKind;
-  /** 所属（自有仓=淡茶半盏；合作仓=所属合作商简称） */
+  /** 所属（自有仓=淡茶半盏；合作仓=所属合作商/平台客户简称；外部仓=手动填写的简称） */
   ownership?: string;
-  /** 是否接受寄存（自有仓固定接受；合作仓可选） */
+  /** 是否接受寄存（自有仓固定接受；合作仓、外部仓可选） */
   acceptsConsignment?: boolean;
 }
 

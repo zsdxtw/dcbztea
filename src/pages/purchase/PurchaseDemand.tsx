@@ -106,7 +106,7 @@ export default function PurchaseDemand() {
   /** 去向对应的默认收货仓 */
   const warehouseOf = (destination: PurchaseShipmentDestination) =>
     destination === 'own_warehouse'
-      ? warehouses.find((w) => w.category !== 'partner' && w.enabled) ?? warehouses.find((w) => w.category !== 'partner')
+      ? warehouses.find((w) => (w.category === 'independent' || w.category === 'store') && w.enabled) ?? warehouses.find((w) => w.category === 'independent' || w.category === 'store')
       : warehouses.find((w) => w.category === 'partner' && (w.acceptsConsignment ?? true));
 
   /** 点击商品卡片：未添加→加入明细；已添加→从明细删除 */
@@ -143,7 +143,7 @@ export default function PurchaseDemand() {
     setPaymentTerms(presetSupplier ? defaultPaymentTermsOf(presetSupplier) : { method: 'on_delivery' });
     setPrices(Object.fromEntries(a.items.map((it) => [it.productId, String(presetSupplier ? resolveSupplierQuote(presetSupplier, it.productId, it.productName).price : (teaProducts.find((p) => p.id === it.productId)?.marketPrice ?? ''))])));
     setSelected(Object.fromEntries(a.items.map((it) => [it.productId, true])));
-    const own = warehouses.find((w) => w.category !== 'partner' && w.enabled) ?? warehouses.find((w) => w.category !== 'partner');
+    const own = warehouses.find((w) => (w.category === 'independent' || w.category === 'store') && w.enabled) ?? warehouses.find((w) => w.category === 'independent' || w.category === 'store');
     /* 默认去向：申请已带收货仓的沿用，否则入自有仓；数量 = 申请数量，全部计入需求 */
     setRowDrafts(Object.fromEntries(a.items.map((it) => {
       const preset = it.warehouseId ? warehouses.find((w) => w.id === it.warehouseId) : undefined;
@@ -170,7 +170,7 @@ export default function PurchaseDemand() {
       if (extra <= 0) return { ...r, fullCase: true };
       /* 尾货默认去向：供货方接受尾货寄存就寄存供货方仓，否则入自有仓（D3） */
       const consignWh = supplier ? warehouses.find((w) => w.category === 'partner' && w.supplierId === supplier.id && (w.acceptsConsignment ?? true)) : undefined;
-      const own = warehouses.find((w) => w.category !== 'partner' && w.enabled) ?? warehouses.find((w) => w.category !== 'partner');
+      const own = warehouses.find((w) => (w.category === 'independent' || w.category === 'store') && w.enabled) ?? warehouses.find((w) => w.category === 'independent' || w.category === 'store');
       return {
         ...r, fullCase: true,
         allocations: [...r.allocations, newAlloc({ destination: consignWh ? 'consign' : 'own_warehouse', warehouseId: (consignWh ?? own)?.id, qty: extra, counted: false })],
@@ -384,7 +384,7 @@ export default function PurchaseDemand() {
                       <td>
                         <select className="filter-select" style={{ width: '100%', minWidth: 0 }} value={l.warehouseId} onChange={(e) => setLines((ls) => ls.map((x, j) => (j === i ? { ...x, warehouseId: e.target.value } : x)))}>
                           <option value="">{l.destination === 'consign' ? '由合作商选择' : '请选择仓'}</option>
-                          {warehouses.filter((w) => l.destination === 'own_warehouse' ? w.category !== 'partner' : w.category === 'partner' && (w.acceptsConsignment ?? true)).map((w) => <option key={w.id} value={w.id}>{w.name}</option>)}
+                          {warehouses.filter((w) => l.destination === 'own_warehouse' ? (w.category === 'independent' || w.category === 'store') : w.category === 'partner' && (w.acceptsConsignment ?? true)).map((w) => <option key={w.id} value={w.id}>{w.name}</option>)}
                         </select>
                       </td>
                       <td><Button size="sm" variant="ghost" onClick={() => toggleProduct(l.productId)}>删除</Button></td>
@@ -490,7 +490,7 @@ export default function PurchaseDemand() {
                   const counted = countedOf(it.productId);
                   const price = Number(prices[it.productId] ?? 0) || 0;
                   const consignWhs = supplier ? warehouses.filter((w) => w.category === 'partner' && w.supplierId === supplier.id && (w.acceptsConsignment ?? true)) : [];
-                  const ownWhs = warehouses.filter((w) => w.category !== 'partner' && w.enabled);
+                  const ownWhs = warehouses.filter((w) => (w.category === 'independent' || w.category === 'store') && w.enabled);
                   return (
                     <Fragment key={it.productId}>
                       <tr>

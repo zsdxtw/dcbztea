@@ -47,7 +47,7 @@ export default function InventoryConsignStock() {
 
   /** 调拨回自有仓：带入库存调拨（生成待出库的调拨单，到「库存调拨」确认出库、收货入库） */
   const transfer = (r: Row) => {
-    const own = warehouses.find((w) => w.category !== 'partner' && w.enabled) ?? warehouses.find((w) => w.category !== 'partner');
+    const own = warehouses.find((w) => (w.category === 'independent' || w.category === 'store') && w.enabled) ?? warehouses.find((w) => w.category === 'independent' || w.category === 'store');
     if (!own) { alert('没有可用的自有仓'); return; }
     const res = useInventoryStore.getState().createTransfer({ fromWarehouseId: r.warehouseId, toWarehouseId: own.id, items: [{ productId: r.productId, qty: r.qty }], operator: '仓管' });
     alert(res.ok ? `${res.msg}：${r.qty} 件 → ${own.name}，请到「库内作业 → 库存调拨」确认出库并收货入库` : res.msg);

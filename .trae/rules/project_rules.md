@@ -694,24 +694,25 @@ tmallPrice                 vipPrice
 
 ## 仓库档案与仓储规则
 
-### 仓库类型（仅分自有仓 / 合作仓）
+### 仓库类型（自有仓 / 合作仓 / 外部仓）
 
 | 展示文案 | 归属 | 说明 |
 |----------|------|------|
 | 自有仓 | 淡茶半盏 | 内部 `category` 仍保留 `independent` / `store` 以兼容库存数据，UI 不再细分 |
-| 合作仓 | 所属合作商 | 内部 `kind` 仍保留 `brand` / `service` / `supplier`，UI 不再细分 |
+| 合作仓 | 所属合作商或平台客户 | 内部 `kind` 仍保留 `brand` / `service` / `supplier`，UI 不再细分；平台客户仓带 `platformId`、`category: 'partner'` |
+| 外部仓 | 手动填写所属公司 | `category: 'external'`，无供应链关系的纯仓库服务公司，所属公司与简称直接输入 |
 
-- 仓库档案列表「类型」列仅展示「自有仓 / 合作仓」；弹窗类型下拉仅「自有仓 / 合作仓」两项，切换时同步更新 `category / kind / code` 预览。
-- **仓库编号**：自有仓前缀 `CK-ZY`、合作仓前缀 `CK-HZ`，序号**全局依次递增**（不再按类别分别计数）；初始自有仓占 `CK-ZY0001`~`CK-ZY0012`（6 个独立仓 + 6 个门店仓），合作仓从 `CK-HZ0013` 起依次编号并固化在 `SupplierWarehouse.code`，自有仓编号固化在 `inventoryStore`；全局序号持久化在 localStorage（`tea_wh_seq`，函数 `peekOwnWarehouseCode / allocateOwnWarehouseCode / peekPartnerWarehouseCode / allocatePartnerWarehouseCode / reserveWarehouseCode`）。删除前登记 `reserveWarehouseCode`，删除后编号**不收回、不复用**。
-- **所属**（原「货权」）：自有仓固定「淡茶半盏」；合作仓取所属合作商简称 `SupplierItem.shortName`（2-5 字，未设时回退合作商名称）。列表「所属公司」列合作仓只展示括号内简称（`ownership`，未设简称回退合作商名称）；编辑弹窗展示「所属公司」：自有仓只读显示「淡茶半盏」不可改，合作仓为下拉选择合作商（选项 `名称（简称）`）；弹窗「收货地区」下方提供「接受寄存」滑动开关（自有仓固定为是且禁用，合作仓可切换）。
+- 仓库档案列表「类型」列展示「自有仓 / 合作仓 / 外部仓」，类型筛选含「全部类型 / 自有仓 / 合作仓 / 外部仓」；弹窗类型下拉为「自有仓 / 合作仓 / 外部仓」三项，切换时同步更新 `category / kind / code` 预览。外部仓不计入自有仓（默认收发货仓、自有库存口径、采购/出库等自有仓选择器均排除外部仓）。
+- **仓库编号**：自有仓前缀 `CK-ZY`、合作仓与外部仓前缀 `CK-HZ`，序号**全局依次递增**（不再按类别分别计数）；初始自有仓占 `CK-ZY0001`~`CK-ZY0012`（6 个独立仓 + 6 个门店仓），合作仓从 `CK-HZ0013` 起依次编号并固化在 `SupplierWarehouse.code`（平台客户仓、外部仓固化在 `inventoryStore`），自有仓编号固化在 `inventoryStore`；全局序号持久化在 localStorage（`tea_wh_seq`，函数 `peekOwnWarehouseCode / allocateOwnWarehouseCode / peekPartnerWarehouseCode / allocatePartnerWarehouseCode / reserveWarehouseCode`）。删除前登记 `reserveWarehouseCode`，删除后编号**不收回、不复用**。
+- **所属**（原「货权」）：自有仓固定「淡茶半盏」；合作仓取所属合作商简称 `SupplierItem.shortName`（平台客户仓取平台客户简称 `PlatformItem.shortName`，未设时回退名称）；外部仓的所属公司与简称由用户直接输入。列表「所属公司」列合作仓只展示括号内简称（`ownership`，未设简称回退合作商/平台客户名称），外部仓展示手动填写的简称；编辑弹窗展示「所属公司」：自有仓只读显示「淡茶半盏」不可改，合作仓为下拉选择（`optgroup` 分「合作商」「平台客户」，选项 `名称（简称）`），外部仓为文本输入「所属公司」并额外提供「简称」文本输入；弹窗「收货地区」下方提供「接受寄存」滑动开关（自有仓固定为是且禁用，合作仓与外部仓可切换）。
 - **列表列顺序**：`序号、仓库名称、仓库编号、仓库类型、所属公司、联系人、联系电话、仓库地区、接受寄存、状态、操作`（最左为序号列，接受寄存列在状态列前）。
-- **接受寄存 / 状态开关**：左右滑动 `role="switch"` 按钮（38×20，圆角 999，knob 16px；激活背景 `var(--color-module-current-base)` 仓储主色，未激活 `var(--color-neutral-300)`），按钮旁**不显示**「接受/不接受」「启用/停用」等文字，仅用 title 提示（例外：接受寄存开关右侧显示「是 / 否」，是为主色、否为中性灰）；自有仓「接受寄存」列固定显示文字「是」（无开关，主色调）；合作仓在仓库档案下有寄存商品（该仓库存批次 `qty > 0` 或在途 `inTransit > 0`）时**不允许关闭接受寄存**（列表开关、弹窗保存、合作商工作台仓库开关均拦截并提示）；状态列仅合作仓与自有仓均可用开关切换（自有仓行内可切换）。
+- **接受寄存 / 状态开关**：左右滑动 `role="switch"` 按钮（38×20，圆角 999，knob 16px；激活背景 `var(--color-module-current-base)` 仓储主色，未激活 `var(--color-neutral-300)`），按钮旁**不显示**「接受/不接受」「启用/停用」等文字，仅用 title 提示（例外：接受寄存开关右侧显示「是 / 否」，是为主色、否为中性灰）；自有仓「接受寄存」列固定显示文字「是」（无开关，主色调）；合作仓在仓库档案下有寄存商品（该仓库存批次 `qty > 0` 或在途 `inTransit > 0`）时**不允许关闭接受寄存**（列表开关、弹窗保存、合作商工作台仓库开关均拦截并提示）；状态列自有仓、合作仓、外部仓均可用开关切换（自有仓行内可切换）。
 - 编辑弹窗内不提供「状态」修改（状态仅在列表行内切换）；「接受寄存」在弹窗收货地区下方可改（自有仓固定为是不可改）。
-- **删除仓库**：弹窗底部按钮顺序为「关闭 / 保存 / 删除」，「删除」与保存按钮同样式（primary），位于保存按钮右侧，确认后删除该仓库（合作仓同时从合作商档案移除并清台账；自有仓从 `inventoryStore` 移除），确认提示注明编号不收回。
+- **删除仓库**：弹窗底部按钮顺序为「关闭 / 保存 / 删除」，「删除」与保存按钮同样式（primary），位于保存按钮右侧，确认后删除该仓库（合作商合作仓同时从合作商档案移除并清台账；平台客户仓、外部仓与自有仓从 `inventoryStore` 移除），确认提示注明编号不收回。
 - **地址**：参照新建销售单样式，省 / 市 / 区县三级下拉 + 详细地址输入；列表展示收货地区（省市区），详情 / 编辑展示收货地区及详细地址。
 - 已取消「默认收货 / 默认发货」字段（默认仓逻辑取首个启用的自有仓）。
 - 合作商工作台「仓库信息」支持直接新增 / 编辑仓库（免审批，直接保存）；「门店信息」支持勾选「门店地址同时作为仓库地址」并设置是否接受寄存，保存时即时生成 / 更新对应仓库（id 以 `w_store_` 标识），取消勾选或删除门店则移除；门店其余字段仍走修改审批。工作台新增仓库 / 门店同步仓库通过 `allocatePartnerWarehouseCode` 分配 `CK-HZ` 编号并固化到 `code`。
-- 合作仓以 `supplierStore.suppliers[].warehouses` 为唯一数据源，管理后台「仓储 > 仓储设置 > 仓库档案」动态派生展示全部合作商仓库（含工作台新增、门店同步），同时同步写入 `inventoryStore` 以支撑寄存库存去向等逻辑。
+- 合作仓以 `supplierStore.suppliers[].warehouses` 为唯一数据源，管理后台「仓储 > 仓储设置 > 仓库档案」动态派生展示全部合作商仓库（含工作台新增、门店同步），同时同步写入 `inventoryStore` 以支撑寄存库存去向等逻辑；平台客户仓（`platformId`）与外部仓（`category: 'external'`）直接存于 `inventoryStore.warehouses`。
 - **门店同步仓双向联动**：自有门店仓（id `wh-store-{storeId}`，门店数据源 `src/stores/storeStore.ts`，`StoreItem.asWarehouse` 默认 true）与合作商门店同步仓（`w_store_` 前缀，对应 `supplier.stores[].asWarehouse / warehouseId`）在仓库档案中编辑（名称去掉末尾「仓」后回写门店名称、省市区、详细地址、联系人/电话、接受寄存等）会同步更新门店信息；在仓库档案中删除这两类仓库时，会把门店信息中「门店地址作为仓库地址」置为否（`asWarehouse: false`、清空 `warehouseId`），并同步移除台账仓库；反之门店管理中开关「门店地址同时作为仓库地址」也会增删对应仓库。
 - 相关文件：`src/types/index.ts`、`src/data/warehouses.tsx`、`src/data/suppliers.tsx`、`src/stores/inventoryStore.ts`、`src/stores/supplierStore.ts`、`src/pages/inventory/InventorySettings.tsx`、`src/pages/inventory/InventoryOverview.tsx`、`src/pages/partner/PartnerProfile.tsx`、`src/pages/cooperation/CooperationPartners.tsx`、`src/pages/partner/PartnerRegister.tsx`、`src/pages/partner/PartnerLayout.tsx`、`src/components/common/Toggle.tsx`。
 
