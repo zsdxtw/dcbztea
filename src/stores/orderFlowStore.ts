@@ -314,6 +314,8 @@ interface OrderFlowState {
     /** 仓储侧已生成的内部包裹标识（`PKG-...`），缺省时按履约单内序号新取 */
     packageNo?: string;
   }) => { ok: boolean; msg: string };
+  /** 自营履约单轨迹追加一条记录（出库单作废原因等） */
+  logSelfOrder: (id: string, action: string, detail: string) => void;
   /**
    * 转派订单登记发货后回写（合作商工作台「发货」）：写发货时间；
    * 全部数量发出才进入运输中，未发完保持已接单（副标签显示部分发货）。
@@ -1191,6 +1193,10 @@ export const useOrderFlowStore = create<OrderFlowState>((set, get) => {
 
     /** 合作商退回（整单 / 部分未发）：转走部分生成新履约单，剩余沿用原编号 */
     partnerReturnOrder: (id) => get().splitBackOrder(id, undefined, { source: 'partner' }),
+
+    logSelfOrder: (id, action, detail) => {
+      set((s) => ({ orders: s.orders.map((o) => (o.id === id ? { ...o, history: [...o.history, { time: now(), action, detail }] } : o)) }));
+    },
 
     selfOutboundCompleted: (id, outbound) => {
       const order = get().orders.find((o) => o.id === id);

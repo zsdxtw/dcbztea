@@ -12,6 +12,7 @@ import Table from '../../components/common/Table';
 import Button from '../../components/common/Button';
 import StatusTag from '../../components/common/StatusTag';
 import { useSettlementStore, netOf, invoicedOf } from '../../stores/settlementStore';
+import { purchaseNetOf, purchaseInvoicedOf } from '../../types';
 import type { InvoiceFile, PurchaseStatement, SalesStatement } from '../../types';
 
 const money = (n: number) => `¥${n.toLocaleString()}`;
@@ -47,10 +48,10 @@ export default function FinanceInvoice() {
     .filter((s) => s.status === 'confirmed' && invoicedOf(s) < netOf(s) - 0.001)
     .map((s) => ({ stmt: s, net: netOf(s), inv: invoicedOf(s), balance: netOf(s) - invoicedOf(s) })), [salesStatements]);
 
-  /** 进项待收票：已确认采购结算单，未收票（先款后货以预付额度为收票口径上限提示） */
+  /** 进项待收票：已确认采购结算单，收票未覆盖结算金额（收票上限 = 结算金额，已收满的不再列出） */
   const inputPending = useMemo(() => purchaseStatements
-    .filter((s) => s.status === 'confirmed')
-    .map((s) => ({ stmt: s, inv: s.invoices.reduce((acc, i) => acc + i.amount, 0), balance: Math.max(0, s.amount - s.invoices.reduce((acc, i) => acc + i.amount, 0)) })), [purchaseStatements]);
+    .filter((s) => s.status === 'confirmed' && purchaseNetOf(s) - purchaseInvoicedOf(s) > 0.001)
+    .map((s) => ({ stmt: s, inv: purchaseInvoicedOf(s), balance: purchaseNetOf(s) - purchaseInvoicedOf(s) })), [purchaseStatements]);
 
   const rows = useMemo<InvoiceRow[]>(() => {
     const output = salesStatements.flatMap((s) => s.invoices.map((i) => ({
@@ -77,7 +78,7 @@ export default function FinanceInvoice() {
       : purchaseStatements.find((s) => s.id === id);
     if (!stmt) return;
     const party = kind === 'output' ? (stmt as SalesStatement).settleTarget : (stmt as PurchaseStatement).supplierName;
-    const remain = kind === 'output' ? netOf(stmt as SalesStatement) - invoicedOf(stmt as SalesStatement) : (stmt as PurchaseStatement).amount - (stmt as PurchaseStatement).invoices.reduce((acc, i) => acc + i.amount, 0);
+    const remain = kind === 'output' ? netOf(stmt as SalesStatement) - invoicedOf(stmt as SalesStatement) : purchaseNetOf(stmt as PurchaseStatement) - purchaseInvoicedOf(stmt as PurchaseStatement);
     setDialog({ kind, id, code: stmt.code, party, remain });
     setForm({ invoiceNo: '', amount: '', date: new Date().toISOString().slice(0, 10), remark: '' });
     setFile(null);
@@ -225,7 +226,7 @@ export default function FinanceInvoice() {
               {dialog.kind === 'input' && (() => {
                 const s = purchaseStatements.find((x) => x.id === dialog.id)!;
                 const inv = s.invoices.reduce((acc, i) => acc + i.amount, 0);
-                return <> · 结算金额 {money(s.amount)} · 已收票 {money(inv)} · 未收票 <strong className="mono">{money(s.amount - inv)}</strong></>;
+                return <> · 结算金额 {money(purchaseNetOf(s))} · 已收票 {money(inv)} · 未收票 <strong className="mono">{money(Math.max(0, purchaseNetOf(s) - inv))}</strong></>;
               })()}
             </div>
 

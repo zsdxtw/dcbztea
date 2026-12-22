@@ -2,12 +2,13 @@
  * 自营订单商品数量账（自营发货 / 以销定采共用口径）
  *
  * 每个商品一行，四个数量互斥且可累加回订单数量：
- * - 已发货：已完成销售出库（出库单 done → 写入自营包裹）+ 采购直发已登记发货 + 历史包裹
- * - 待出库：已提交出库发货、仓库尚未出库的销售出库单
- * - 采购中：待下单采购申请 + 采购单未到货（入库采购）/ 未发货（直发采购）的数量
- * - 可安排：订单数量 − 已发货 − 待出库 − 采购中
+ * - 已发货：已完成销售出库（出库单 done → 写入自营包裹）+ 采购直发已登记发货（计入需求的部分）+ 历史包裹
+ * - 待出库：已提交出库发货、仓库尚未出库的销售出库单（含到货自动预留生成的出库单）
+ * - 采购中：待下单 / 部分转单采购申请的剩余数量 + 采购单「计入需求且未到货、未发」的数量；
+ *   尾货（不计入需求）不计入采购中
+ * - 待安排：订单数量 − 已发货 − 待出库 − 采购中（入库到货后回到本段）
  */
-import type { ExternalOrder, OutboundDoc, PurchaseApplication, PurchaseDoc } from '../types';
+import type { ExternalOrder, OutboundDoc, PurchaseApplication, PurchaseDoc, PurchaseDocItem, PurchaseShipment } from '../types';
 
 export interface LedgerLine {
   productId: string;
@@ -16,6 +17,7 @@ export interface LedgerLine {
   shipped: number;
   pendingOutbound: number;
   purchasing: number;
+  /** 待安排（订单数量 − 其余三段） */
   allocatable: number;
   /** 入库采购已到仓、待自营再次出库发货的数量 */
   arrivedPending: number;
@@ -36,6 +38,14 @@ export interface SelfLedger {
 const emptyLine = (productId: string, productName: string, ordered: number): LedgerLine => ({
   productId, productName, ordered, shipped: 0, pendingOutbound: 0, purchasing: 0, allocatable: ordered, arrivedPending: 0,
 });
+
+/** 采购单行「计入需求」的数量（无计划分配的旧单按申请数量，超出部分为尾货） */
+export const countedQtyOf = (it: PurchaseDocItem): number =>
+  it.allocations?.length ? it.allocations.filter((a) => a.counted).reduce((s, a) => s + a.qty, 0)
+    : Math.min(it.quantity, it.requestedQty && it.requestedQty > 0 ? it.requestedQty : it.quantity);
+
+/** 发货单行是否计入需求（旧单未标记时按计入处理） */
+const lineCounted = (x: { counted?: boolean }) => x.counted !== false;
 
 export function buildSelfLedger(args: {
   order: ExternalOrder;
@@ -64,33 +74,40 @@ export function buildSelfLedger(args: {
     for (const it of ob.items) lineOf(it.productId, it.productName).pendingOutbound += it.qty;
   }
 
-  /* 采购中：待下单采购申请 */
+  /* 采购中：待下单 / 部分转单的采购申请（已取消的不计） */
   for (const app of applications) {
-    if (app.orderId !== order.id || app.status !== 'pending') continue;
+    if (app.orderId !== order.id || (app.status !== 'pending' && app.status !== 'partial')) continue;
     for (const it of app.items) lineOf(it.productId, it.productName).purchasing += it.qty;
   }
 
-  /* 采购中：已生成采购单未完成部分；直发已发货计入已发货，入库到仓计入到货待出库 */
+  /* 采购中：采购单计入需求且未完成的部分
+     - 直发：已登记发货且计入需求的数量计入已发货，未发的计入采购中
+     - 入自有仓 / 寄存：已到货（合格 / 实存）且计入需求的数量退出采购中（回到待安排，或已被自动预留计入待出库） */
   for (const doc of docs) {
-    if (doc.status === 'cancelled') continue;
+    if (doc.status === 'cancelled' || doc.confirmStatus === 'rejected' || doc.confirmStatus === 'cancelled') continue;
     if (doc.childOrderId !== order.id && doc.orderId !== order.id) continue;
-    const direct = doc.deliveryMode === 'direct';
     for (const it of doc.items) {
       const line = lineOf(it.productId, it.productName);
-      if (direct) {
-        line.shipped += it.shippedQty ?? 0;
-        line.purchasing += Math.max(0, it.quantity - (it.shippedQty ?? 0));
-      } else {
-        const arrived = (it.qualifiedQty ?? 0) + (it.signedQty ?? 0);
-        line.arrivedPending += arrived;
-        line.purchasing += Math.max(0, it.quantity - arrived);
+      const counted = countedQtyOf(it);
+      let directShipped = 0;
+      let arrived = 0;
+      for (const sh of doc.shipments ?? []) {
+        if (sh.status === 'void') continue;
+        for (const x of sh.items) {
+          if (x.productId !== it.productId || !lineCounted(x)) continue;
+          if (sh.destination === 'customer') directShipped += x.qty;
+          else if (sh.destination === 'own_warehouse') arrived += x.qualifiedQty ?? 0;
+          else arrived += x.signedQty ?? 0;
+        }
       }
+      line.shipped += directShipped;
+      line.arrivedPending += arrived;
+      line.purchasing += Math.max(0, counted - directShipped - arrived);
     }
   }
 
   const lines = [...lineMap.values()].map((l) => ({
     ...l,
-    /* 入库到货部分不再计入采购中，自动回到可安排（货已在仓，等自营再次出库发货） */
     allocatable: Math.max(0, l.ordered - l.shipped - l.pendingOutbound - l.purchasing),
   }));
 
@@ -107,4 +124,26 @@ export function buildSelfLedger(args: {
     allocatable: total('allocatable'),
     hasArrivedPending: lines.some((l) => l.arrivedPending > 0),
   };
+}
+
+/** 履约单下到货自动生成、尚未经自营确认的出库单 */
+export function pendingConfirmOutbounds(outbounds: OutboundDoc[], orderId: string): OutboundDoc[] {
+  return outbounds.filter((o) => o.orderId === orderId && o.status === 'pending' && o.auto);
+}
+
+/** 采购单中寄存并代发、尚未到货的数量（提示自营关注代发进度） */
+export function dropshipPendingQty(docs: PurchaseDoc[], orderId: string): number {
+  let qty = 0;
+  for (const doc of docs) {
+    if (doc.orderId !== orderId && doc.childOrderId !== orderId) continue;
+    for (const it of doc.items) {
+      for (const a of it.allocations ?? []) {
+        if (!a.consignDropship) continue;
+        const shipped: number = (doc.shipments ?? []).reduce((s, sh: PurchaseShipment) => s + (sh.status === 'void' ? 0
+          : sh.items.filter((x) => x.productId === it.productId && x.allocationId === a.id && !(sh.destination === 'consign' && sh.status === 'pending_accept')).reduce((b, x) => b + x.qty, 0)), 0);
+        qty += Math.max(0, a.qty - shipped);
+      }
+    }
+  }
+  return qty;
 }

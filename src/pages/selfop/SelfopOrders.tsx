@@ -13,7 +13,8 @@ import { useReturnStore } from '../../stores/returnStore';
 import SelfOrderDetailDrawer from '../../components/selfop/SelfOrderDetailDrawer';
 import SelfOutboundDialog from '../../components/selfop/SelfOutboundDialog';
 import SelfDemandDialog from '../../components/selfop/SelfDemandDialog';
-import { buildSelfLedger } from '../../utils/selfLedger';
+import { buildSelfLedger, pendingConfirmOutbounds } from '../../utils/selfLedger';
+import { fulfillmentNoOf } from '../../utils/orderCodes';
 import { productDisplayName, specOfProductName } from '../../utils/productSpec';
 import { ZoomImage } from '../../components/common/ZoomImage';
 import { teaProducts } from '../../data/teaProducts';
@@ -79,6 +80,8 @@ export default function SelfopOrders() {
   const [selectedId, setSelectedId] = useState<string | null>(null);
   const [outboundId, setOutboundId] = useState<string | null>(null);
   const [demandId, setDemandId] = useState<string | null>(null);
+  /** 到货自动生成的出库单：待自营确认（规则 5） */
+  const [confirmOutboundOf, setConfirmOutboundOf] = useState<string | null>(null);
   const [notice, setNotice] = useState('');
   /** 物流跟踪弹窗（点击包裹物流列打开，同合作商销售订单列表） */
   const [logView, setLogView] = useState<LogisticsView | null>(null);
@@ -180,6 +183,7 @@ export default function SelfopOrders() {
               const isStay = r.rowKind === 'stay';
               const canArrange = isStay && r.status === 'accepted' && lg.allocatable > 0;
               const canAccept = isStay && r.status === 'pending_accept';
+              const autoPending = pendingConfirmOutbounds(outbounds, o.id);
               return [
                 <span key="no" className="mono cell-muted">{(page - 1) * pageSize + idx + 1}</span>,
                 <span key="c" className="cell-mono-emph" style={{ whiteSpace: 'nowrap' }}>{r.fulfillmentCode}</span>,
@@ -218,6 +222,7 @@ export default function SelfopOrders() {
                   {canAccept && <Button size="sm" onClick={() => { setNotice(''); setAcceptOf({ order: o, fulfillmentCode: r.fulfillmentCode }); }}>接单</Button>}
                   {canArrange && <Button size="sm" variant="ghost" onClick={() => { setNotice(''); setDemandId(o.id); }}>以销定采</Button>}
                   {canArrange && <Button size="sm" onClick={() => { setNotice(''); setOutboundId(o.id); }}>出库发货</Button>}
+                  {autoPending.length > 0 && <Button size="sm" variant="ghost" style={{ color: '#9A7A1C' }} onClick={() => setConfirmOutboundOf(o.id)}>待确认出库 {autoPending.length}</Button>}
                   {g.packages.some((p) => p.status === 'shipped') && (
                     <Button size="sm" variant="ghost" onClick={() => deliverAllPackages(o, g)}>妥投</Button>
                   )}
@@ -255,6 +260,44 @@ export default function SelfopOrders() {
           onDone={(msg) => { setOutboundId(null); setNotice(msg); }}
         />
       )}
+      {/* 到货自动预留的出库单：自营确认后仓库即可出库，不用再填一次出库弹窗 */}
+      {confirmOutboundOf && (() => {
+        const list = pendingConfirmOutbounds(outbounds, confirmOutboundOf);
+        const order = orders.find((o) => o.id === confirmOutboundOf);
+        return (
+          <div className="category-dialog-overlay" onClick={() => setConfirmOutboundOf(null)}>
+            <div className="category-dialog" onClick={(e) => e.stopPropagation()} style={{ width: 720, maxWidth: '94vw' }}>
+              <div style={{ fontSize: 'var(--text-lg)', fontWeight: 'var(--font-semibold)', marginBottom: 4 }}>待确认出库 · {order ? fulfillmentNoOf(order.code, order.parentCode) : ''}</div>
+              <div style={{ fontSize: 'var(--text-sm)', color: 'var(--color-neutral-500)', marginBottom: 'var(--space-3)', lineHeight: 1.7 }}>
+                以销定采的货到货后，系统已按「计入需求」的数量为该履约单预留库存并生成出库单（多采的尾货留在可用）。确认后仓库或合作商即可出库；不需要的可作废，数量回到待安排。
+              </div>
+              <table className="detail-inline-table" style={{ marginBottom: 'var(--space-3)' }}>
+                <thead><tr><th>出库单号</th><th>发货仓</th><th>商品 / 数量</th><th>操作</th></tr></thead>
+                <tbody>
+                  {list.map((ob) => (
+                    <tr key={ob.id}>
+                      <td className="mono" style={{ fontWeight: 500 }}>{ob.code}</td>
+                      <td style={{ fontSize: 'var(--text-sm)' }}>{ob.warehouseName}{ob.consign ? '（寄存）' : ''}</td>
+                      <td style={{ fontSize: 'var(--text-sm)' }}>{ob.items.map((x) => `${productDisplayName(x.productName, x.productId)}×${x.qty}`).join('、')}</td>
+                      <td><div className="row-actions">
+                        <Button size="sm" onClick={() => { const r = useInventoryStore.getState().confirmAutoOutbound(ob.id); if (r.ok) { useOrderFlowStore.getState().logSelfOrder(confirmOutboundOf, '确认出库', `${ob.code} · ${ob.warehouseName}，已通知仓库出库`); setNotice(r.msg); } }}>确认出库</Button>
+                        <Button size="sm" variant="ghost" onClick={() => { const reason = window.prompt('作废原因（写进履约单轨迹）'); if (!reason) return; const r = useInventoryStore.getState().voidOutbound(ob.id, reason); if (r.ok) { useOrderFlowStore.getState().logSelfOrder(confirmOutboundOf, '出库单作废', `${ob.code} · ${ob.warehouseName} · 原因：${reason}；预留已释放，数量回到待安排`); setNotice(r.msg); } }}>作废</Button>
+                      </div></td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+              <div style={{ display: 'flex', justifyContent: 'flex-end', gap: 'var(--space-3)' }}>
+                <Button variant="ghost" onClick={() => setConfirmOutboundOf(null)}>关闭</Button>
+                <Button onClick={() => {
+                  list.forEach((ob) => { if (useInventoryStore.getState().confirmAutoOutbound(ob.id).ok) useOrderFlowStore.getState().logSelfOrder(confirmOutboundOf, '确认出库', `${ob.code} · ${ob.warehouseName}，已通知仓库出库`); });
+                  setConfirmOutboundOf(null); setNotice('已全部确认出库，仓库可以出库');
+                }}>全部确认出库</Button>
+              </div>
+            </div>
+          </div>
+        );
+      })()}
       {dialogOrder && demandId && (
         <SelfDemandDialog
           order={dialogOrder}

@@ -8,6 +8,7 @@ import Card from '../../components/common/Card';
 import Table from '../../components/common/Table';
 import Button from '../../components/common/Button';
 import { usePurchaseStore } from '../../stores/purchaseStore';
+import { shipPurchaseReturn } from '../../utils/outboundFlow';
 import { useInventoryStore } from '../../stores/inventoryStore';
 import { productDisplayName } from '../../utils/productSpec';
 
@@ -23,7 +24,7 @@ export default function InventoryPurchaseReturnOutbound() {
 
   const submit = () => {
     if (!shipping) return;
-    const r = usePurchaseStore.getState().markReturnShipped(shipping, { logisticsCompany: company, trackingNo: tracking, operator: '仓管' });
+    const r = shipPurchaseReturn(shipping, { logisticsCompany: company, trackingNo: tracking, operator: '仓管' });
     if (!r.ok) { setNotice(r.msg); return; }
     setShipping(null); setNotice('');
   };

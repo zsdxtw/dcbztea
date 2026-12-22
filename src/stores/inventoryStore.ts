@@ -23,6 +23,7 @@ const pad2 = (n: number) => String(n).padStart(2, '0');
 /** 库存规则持久化键：安全库存（按商品）、临期预警天数 */
 const SAFETY_KEY = 'tea_inventory_safety';
 const EXPIRY_KEY = 'tea_inventory_expiry_days';
+const CONSIGN_AGE_KEY = 'tea_inventory_consign_age_days';
 /** 受限环境（沙箱 iframe / 内部预览器）访问 localStorage 会抛 SecurityError，统一兜底 */
 const readStorage = (key: string): string | null => {
   try { return localStorage.getItem(key); } catch { return null; }
@@ -34,6 +35,7 @@ const loadSafetyStock = (): Record<string, number> => {
   try { const raw = readStorage(SAFETY_KEY); if (raw) return JSON.parse(raw) as Record<string, number>; } catch { /* ignore */ }
   return {};
 };
+const loadConsignAgeDays = (): number => Number(readStorage(CONSIGN_AGE_KEY)) || 90;
 const loadExpiryDays = (): number => {
   const n = Number(readStorage(EXPIRY_KEY));
   return Number.isFinite(n) && n > 0 ? n : 90;
@@ -400,9 +402,11 @@ interface InventoryState {
   safetyStock: Record<string, number>;
   /** 库存规则：临期预警天数 */
   expiryDays: number;
+  /** 库存规则：寄存库存库龄提醒天数 */
+  consignAgeDays: number;
 
   /* ── 库存规则 ── */
-  saveInventoryRules: (input: { safetyStock: Record<string, number>; expiryDays: number }) => void;
+  saveInventoryRules: (input: { safetyStock: Record<string, number>; expiryDays: number; consignAgeDays?: number }) => void;
 
   /* ── 仓库档案 ── */
   addWarehouse: (input: Omit<Warehouse, 'id'> & { id?: string }) => void;
@@ -427,6 +431,8 @@ interface InventoryState {
   warehouseSummary: (warehouseId: string) => { available: number; reserved: number; inTransit: number; value: number };
   expiringBatches: (days?: number) => (StockBatch & { daysLeft: number; shelfLife: number })[];
   lowStockRows: (safetyOf: (productId: string) => number) => { productId: string; productName: string; available: number; safety: number; suggest: number }[];
+  /** 寄存库存台账：合作仓 × 商品 × 批次（含库龄与金额） */
+  consignStockRows: () => (StockBatch & { supplierName: string; age: number; value: number })[];
 
   /* ── 在途 / 入库 ── */
   addInTransit: (warehouseId: string, productId: string, productName: string, qty: number) => void;
@@ -442,13 +448,19 @@ interface InventoryState {
 
   /* ── 预留 / 销售出库 ── */
   reserve: (input: { orderId: string; orderCode: string; customerName?: string; warehouseId: string; items: { productId: string; qty: number }[]; outboundId?: string }) => { ok: boolean; msg: string };
+  /** 释放一组预留记录（按锁定批次回退） */
+  releaseRecords: (targets: ReservationRecord[]) => void;
   releaseByOrder: (orderId: string) => void;
+  /** 释放某张出库单的预留 */
+  releaseByOutbound: (outboundId: string) => void;
   createSalesOutbound: (input: {
     orderId: string; orderCode: string; customerName?: string; warehouseId: string;
     items: { productId: string; qty: number }[]; operator?: string; reserve?: boolean;
   }) => { ok: boolean; msg: string; doc?: OutboundDoc };
-  pickOutbound: (id: string, input: { logisticsCompany: string; trackingNo: string; operator?: string; picks?: { productId: string; qty: number; batchNo?: string; reason?: string }[] }) => { ok: boolean; msg: string };
-  voidOutbound: (id: string) => void;
+  pickOutbound: (id: string, input: { logisticsCompany: string; trackingNo: string; operator?: string; picks?: { productId: string; qty: number; batchNo?: string }[]; shortReason?: string; mergePackageCode?: string }) => { ok: boolean; msg: string; lines?: { productId: string; productName: string; qty: number }[] };
+  voidOutbound: (id: string, reason?: string) => { ok: boolean; msg: string };
+  /** 自营确认到货自动生成的出库单 */
+  confirmAutoOutbound: (id: string) => { ok: boolean; msg: string };
 
   /* ── 调拨 ── */
   createTransfer: (input: { fromWarehouseId: string; toWarehouseId: string; items: { productId: string; qty: number }[]; operator?: string }) => { ok: boolean; msg: string; doc?: TransferDoc };
@@ -509,10 +521,6 @@ export const useInventoryStore = create<InventoryState>((set, get) => {
     return { ok: true as const, allocations };
   };
 
-  const recalcOutboundReservation = (orderId: string, outboundId: string) => {
-    set((s) => ({ reservations: s.reservations.map((r) => (r.orderId === orderId && r.status === 'active' && (!r.outboundId || r.outboundId === outboundId) ? { ...r, status: 'done' as const } : r)) }));
-  };
-
   return {
     warehouses, batches, reservations,
     movements: seedDocs.movements,
@@ -524,13 +532,29 @@ export const useInventoryStore = create<InventoryState>((set, get) => {
     salesShipments: seedDocs.salesShipments,
     safetyStock: loadSafetyStock(),
     expiryDays: loadExpiryDays(),
+    consignAgeDays: loadConsignAgeDays(),
 
     addWarehouse: (input) => set((s) => ({ warehouses: [...s.warehouses, { ...input, id: input.id || `wh_${Date.now()}` }] })),
     updateWarehouse: (id, patch) => set((s) => ({ warehouses: s.warehouses.map((w) => (w.id === id ? { ...w, ...patch } : w)) })),
-    saveInventoryRules: ({ safetyStock, expiryDays }) => {
+    saveInventoryRules: ({ safetyStock, expiryDays, consignAgeDays }) => {
       writeStorage(SAFETY_KEY, JSON.stringify(safetyStock));
       writeStorage(EXPIRY_KEY, String(expiryDays));
-      set({ safetyStock, expiryDays });
+      const nextAge = consignAgeDays ?? get().consignAgeDays;
+      writeStorage(CONSIGN_AGE_KEY, String(nextAge));
+      set({ safetyStock, expiryDays, consignAgeDays: nextAge });
+    },
+    /** 寄存库存台账：合作仓 × 商品 × 批次（含库龄与金额） */
+    consignStockRows: () => {
+      const inv = get();
+      const todayTs = Date.now();
+      return inv.batches
+        .filter((b) => b.qty > 0 && inv.warehouses.find((w) => w.id === b.warehouseId)?.category === 'partner')
+        .map((b) => {
+          const wh = inv.warehouses.find((w) => w.id === b.warehouseId);
+          const age = Math.max(0, Math.floor((todayTs - new Date(b.inboundTime.replace(' ', 'T')).getTime()) / 86400000));
+          return { ...b, supplierName: wh?.ownership ?? wh?.supplierName ?? '—', age, value: b.qty * b.cost };
+        })
+        .sort((a, b) => b.age - a.age);
     },
     defaultInboundWarehouse: () => get().warehouses.find((w) => w.category !== 'partner' && w.enabled),
     defaultOutboundWarehouse: () => get().warehouses.find((w) => w.category !== 'partner' && w.enabled),
@@ -697,7 +721,7 @@ export const useInventoryStore = create<InventoryState>((set, get) => {
               productId: it.productId, productName: p?.name ?? it.productId, spec: p?.spec,
               warehouseId, warehouseName: doc.warehouseName, batchNo: it.batchNo,
               productionDate: it.productionDate, inboundTime: nowMin(),
-              qty: it.qualifiedQty, reserved: 0, unavailable: it.unqualifiedQty ?? 0, inTransit: 0,
+              qty: it.qualifiedQty, reserved: 0, unavailable: 0, inTransit: 0,
               cost: it.cost, location: it.location,
             });
           }
@@ -716,6 +740,7 @@ export const useInventoryStore = create<InventoryState>((set, get) => {
       return doc;
     },
 
+    /* 预留按批次锁定：每条预留记录对应一个批次，并归属到具体出库单 */
     reserve: ({ orderId, orderCode, customerName, warehouseId, items, outboundId }) => {
       const w = get().warehouses.find((x) => x.id === warehouseId);
       for (const it of items) {
@@ -734,102 +759,193 @@ export const useInventoryStore = create<InventoryState>((set, get) => {
             const take = Math.min(free, left);
             if (take <= 0) continue;
             batches = batches.map((x) => (x.id === b.id ? { ...x, reserved: x.reserved + take } : x));
+            records.push({
+              id: `rsv_${Date.now()}_${Math.floor(Math.random() * 1000)}`,
+              orderId, orderCode, customerName, warehouseId, warehouseName: w?.name ?? warehouseId,
+              productId: it.productId, productName: productOf(it.productId)?.name ?? it.productId,
+              qty: take, outboundId, batchId: b.id, batchNo: b.batchNo, status: 'active', createTime: nowMin(),
+            });
             left -= take;
           }
-          records.push({
-            id: `rsv_${Date.now()}_${Math.floor(Math.random() * 1000)}`,
-            orderId, orderCode, customerName, warehouseId, warehouseName: w?.name ?? warehouseId,
-            productId: it.productId, productName: productOf(it.productId)?.name ?? it.productId,
-            qty: it.qty, outboundId, status: 'active', createTime: nowMin(),
-          });
         }
         return { batches, reservations: [...records, ...s.reservations] };
       });
       return { ok: true, msg: '预留成功' };
     },
-    releaseByOrder: (orderId) => set((s) => {
-      const active = s.reservations.filter((r) => r.orderId === orderId && r.status === 'active');
-      if (active.length === 0) return {};
-      let batches = [...s.batches];
-      for (const r of active) {
-        let left = r.qty;
-        for (const b of batches.filter((x) => x.warehouseId === r.warehouseId && x.productId === r.productId).sort((a, b2) => a.inboundTime.localeCompare(b2.inboundTime))) {
-          if (left <= 0) break;
-          const take = Math.min(b.reserved, left);
-          if (take <= 0) continue;
-          batches = batches.map((x) => (x.id === b.id ? { ...x, reserved: x.reserved - take } : x));
-          left -= take;
+    /** 释放某条预留记录：按锁定批次回退 */
+    releaseRecords: (targets: ReservationRecord[]) => {
+      if (targets.length === 0) return {};
+      const ids = new Set(targets.map((r) => r.id));
+      set((s) => {
+        let batches = [...s.batches];
+        for (const r of targets) {
+          let left = r.qty;
+          const rows = r.batchId
+            ? batches.filter((x) => x.id === r.batchId)
+            : batches.filter((x) => x.warehouseId === r.warehouseId && x.productId === r.productId).sort((a, b2) => a.inboundTime.localeCompare(b2.inboundTime));
+          for (const b of rows) {
+            if (left <= 0) break;
+            const take = Math.min(b.reserved, left);
+            if (take <= 0) continue;
+            batches = batches.map((x) => (x.id === b.id ? { ...x, reserved: x.reserved - take } : x));
+            left -= take;
+          }
         }
-      }
-      return {
-        batches,
-        reservations: s.reservations.map((r) => (r.orderId === orderId && r.status === 'active' ? { ...r, status: 'released' as const } : r)),
-      };
-    }),
+        return { batches, reservations: s.reservations.map((r) => (ids.has(r.id) ? { ...r, status: 'released' as const } : r)) };
+      });
+    },
+    releaseByOrder: (orderId) => { get().releaseRecords(get().reservations.filter((r) => r.orderId === orderId && r.status === 'active')); },
+    /** 释放某张出库单的预留（多张出库单时只释放本单，不动其他出库单的预留） */
+    releaseByOutbound: (outboundId) => { get().releaseRecords(get().reservations.filter((r) => r.status === 'active' && r.outboundId === outboundId)); },
+    /** 自营确认到货自动生成的出库单：确认后仓库才能出库 */
+    confirmAutoOutbound: (id) => {
+      const doc = get().outbounds.find((x) => x.id === id);
+      if (!doc || !doc.auto || doc.status !== 'pending') return { ok: false, msg: '出库单不存在或已处理' };
+      set((s) => ({ outbounds: s.outbounds.map((x) => (x.id === id ? { ...x, auto: false } : x)) }));
+      return { ok: true, msg: `出库单 ${doc.code} 已确认，仓库可以出库` };
+    },
     createSalesOutbound: ({ orderId, orderCode, customerName, warehouseId, items, operator = '系统', reserve = true }) => {
       const w = get().warehouses.find((x) => x.id === warehouseId);
       if (!w) return { ok: false, msg: '发货仓不存在' };
+      /* 先按仓汇总校验可用，再一次性写入预留与出库单 */
+      const merged = new Map<string, number>();
+      for (const it of items) merged.set(it.productId, (merged.get(it.productId) ?? 0) + it.qty);
+      const lines = [...merged].map(([productId, qty]) => ({ productId, qty })).filter((x) => x.qty > 0);
       if (reserve) {
-        const r = get().reserve({ orderId, orderCode, customerName, warehouseId, items });
-        if (!r.ok) return r;
+        for (const it of lines) {
+          const available = get().availableOf(it.productId, warehouseId);
+          if (available < it.qty) return { ok: false, msg: `${productOf(it.productId)?.name ?? it.productId} 在 ${w.name} 的可用库存不足（可用 ${available}）` };
+        }
       }
       const code = `${orderCode}CK${String(get().outbounds.filter((x) => x.orderCode === orderCode).length + 1).padStart(2, '0')}`;
       const doc: OutboundDoc = {
-        id: `out_${Date.now()}`, code, type: 'sales', sourceCode: orderCode, orderId, orderCode, customerName,
+        id: `out_${Date.now()}_${Math.floor(Math.random() * 1000)}`, code, type: 'sales', sourceCode: orderCode, orderId, orderCode, customerName,
         warehouseId, warehouseName: w.name, consign: w.category === 'partner',
-        items: items.map((it) => ({ productId: it.productId, productName: productOf(it.productId)?.name ?? it.productId, qty: it.qty })),
+        items: lines.map((it) => ({ productId: it.productId, productName: productOf(it.productId)?.name ?? it.productId, qty: it.qty })),
         status: 'pending', createTime: nowMin(), operator,
       };
+      if (reserve) {
+        const r = get().reserve({ orderId, orderCode, customerName, warehouseId, items: lines, outboundId: doc.id });
+        if (!r.ok) return r;
+      }
       set((s) => ({ outbounds: [doc, ...s.outbounds] }));
       return { ok: true, msg: '出库单已生成', doc };
     },
-    pickOutbound: (id, { logisticsCompany, trackingNo, operator = '仓管', picks }) => {
+    /**
+     * 拣货出库：按「先全部校验、再一次性写入」执行。
+     * - 批次可改：picks 带批次号时按指定批次扣减（可用 = 可用 + 本出库单锁定的预留）
+     * - 实拣：默认等于应拣；小于应拣必须填原因，差额回到履约单「待安排」，预留释放，出库单按实拣完成
+     */
+    pickOutbound: (id, { logisticsCompany, trackingNo, operator = '仓管', picks, shortReason, mergePackageCode }) => {
       const doc = get().outbounds.find((x) => x.id === id);
       if (!doc || doc.status !== 'pending') return { ok: false, msg: '出库单不存在或已处理' };
+      if (doc.auto) return { ok: false, msg: '该出库单为到货自动生成，需自营运营在自营订单中确认出库后，仓库才能出库' };
       if (!logisticsCompany.trim() || !trackingNo.trim()) return { ok: false, msg: '请填写快递公司和单号' };
-      const merged: { productId: string; qty: number }[] = [];
+      if (mergePackageCode && !get().salesShipments.some((x) => x.code === mergePackageCode)) return { ok: false, msg: '要合并的包裹不存在' };
+      const ownReserved = (batchId: string, productId: string) => get().reservations
+        .filter((r) => r.outboundId === id && r.status === 'active' && r.productId === productId && r.batchId === batchId)
+        .reduce((s, r) => s + r.qty, 0);
+      type Part = { batch: StockBatch; qty: number };
+      const plan: { productId: string; qty: number; parts: Part[] }[] = [];
       for (const it of doc.items) {
-        const picked = picks?.filter((p) => p.productId === it.productId).reduce((s, p) => s + p.qty, 0);
-        merged.push({ productId: it.productId, qty: picked ?? it.qty });
+        const picked = picks?.filter((p) => p.productId === it.productId) ?? [];
+        const pickQty = picks ? picked.reduce((s, p) => s + p.qty, 0) : it.qty;
+        if (pickQty > it.qty) return { ok: false, msg: `${productOf(it.productId)?.name ?? it.productId} 实拣数量不能超过应拣数量（${it.qty}）` };
+        if (pickQty < it.qty && !shortReason?.trim()) return { ok: false, msg: `${productOf(it.productId)?.name ?? it.productId} 实拣少于应拣，请填写短拣原因` };
+        const parts: Part[] = [];
+        let assigned = 0;
+        /* 改选批次：逐条校验批次存在、可用充足 */
+        for (const p of picked.filter((x) => x.batchNo)) {
+          const batch = get().batches.find((b) => b.warehouseId === doc.warehouseId && b.productId === it.productId && b.batchNo === p.batchNo && b.qty > 0);
+          if (!batch) return { ok: false, msg: `${productOf(it.productId)?.name ?? it.productId} 在本仓没有批次 ${p.batchNo}` };
+          const usable = Math.max(0, batch.qty - batch.unavailable - batch.reserved) + ownReserved(batch.id, it.productId);
+          const used = parts.filter((x) => x.batch.id === batch.id).reduce((s, x) => s + x.qty, 0);
+          if (p.qty > usable - used + 0.001) return { ok: false, msg: `${productOf(it.productId)?.name ?? it.productId} 批次 ${p.batchNo} 可出库数量不足（${Math.max(0, usable - used)}）` };
+          parts.push({ batch, qty: p.qty });
+          assigned += p.qty;
+        }
+        /* 未指定批次的部分：先进先出，优先消耗本出库单锁定的批次 */
+        let left = pickQty - assigned;
+        const rows = get().batches.filter((b) => b.warehouseId === doc.warehouseId && b.productId === it.productId && b.qty > 0)
+          .sort((a, b) => Number(ownReserved(b.id, it.productId) > 0) - Number(ownReserved(a.id, it.productId) > 0) || a.inboundTime.localeCompare(b.inboundTime));
+        for (const b of rows) {
+          if (left <= 0) break;
+          const used = parts.filter((x) => x.batch.id === b.id).reduce((s, x) => s + x.qty, 0);
+          const usable = Math.max(0, b.qty - b.unavailable - b.reserved) + ownReserved(b.id, it.productId);
+          const take = Math.min(usable - used, left);
+          if (take <= 0) continue;
+          const exist = parts.find((x) => x.batch.id === b.id);
+          if (exist) exist.qty += take; else parts.push({ batch: b, qty: take });
+          left -= take;
+        }
+        if (left > 0.001) return { ok: false, msg: `${productOf(it.productId)?.name ?? it.productId} 出库数量超过可用库存` };
+        plan.push({ productId: it.productId, qty: pickQty, parts });
       }
-      for (const it of merged) {
-        const res = consumeFifo(doc.warehouseId, it.productId, it.qty, { reduceReserved: true, includeReserved: true });
-        if (!res.ok) return { ok: false, msg: `${productOf(it.productId)?.name ?? it.productId} 出库数量超过可用库存` };
-        for (const a of res.allocations) {
+      /* ── 一次性写入 ── */
+      set((s) => ({
+        batches: s.batches.map((b) => {
+          const takes = plan.flatMap((p) => p.parts.filter((x) => x.batch.id === b.id).map((x) => x.qty));
+          if (takes.length === 0) return b;
+          const take = takes.reduce((a, x) => a + x, 0);
+          const own = plan.reduce((s, p) => s + p.parts.filter((x) => x.batch.id === b.id).reduce((u, x) => u + Math.min(x.qty, ownReserved(b.id, p.productId)), 0), 0);
+          return { ...b, qty: b.qty - take, reserved: Math.max(0, b.reserved - own) };
+        }),
+        reservations: s.reservations.map((r) => {
+          if (r.outboundId !== id || r.status !== 'active') return r;
+          const pickedAll = plan.find((p) => p.productId === r.productId);
+          return pickedAll && pickedAll.qty >= (doc.items.find((x) => x.productId === r.productId)?.qty ?? 0) ? { ...r, status: 'done' as const } : { ...r, status: 'short' as ReservationRecord['status'] };
+        }),
+      }));
+      /* 短拣：本出库单剩余的预留释放，差额回到履约单「待安排」 */
+      const shortLeft = get().reservations.filter((r) => r.outboundId === id && r.status === 'short');
+      if (shortLeft.length > 0) get().releaseRecords(shortLeft);
+      for (const p of plan) {
+        for (const a of p.parts) {
           const after = get().batches.find((b) => b.id === a.batch.id)?.qty ?? 0;
           pushMovement({
             bizType: '销售出库', docCode: doc.code, warehouseId: doc.warehouseId, warehouseName: doc.warehouseName,
-            productId: it.productId, productName: productOf(it.productId)?.name ?? it.productId,
+            productId: p.productId, productName: productOf(p.productId)?.name ?? p.productId,
             batchNo: a.batch.batchNo, changeQty: -a.qty, afterQty: after, operator,
+            remark: p.qty < (doc.items.find((x) => x.productId === p.productId)?.qty ?? 0) ? `短拣 · ${shortReason?.trim()}` : undefined,
           });
         }
       }
-      set((s) => ({
-        outbounds: s.outbounds.map((x) => (x.id === id ? {
-          ...x, status: 'done' as const, logisticsCompany: logisticsCompany.trim(), trackingNo: trackingNo.trim(),
-          items: x.items.map((it) => {
-            const alloc = get().batches.filter((b) => b.warehouseId === x.warehouseId && b.productId === it.productId && (b.qty > 0 || b.batchNo === '在途'));
-            return { ...it, batchNo: alloc[0]?.batchNo, cost: alloc[0]?.cost };
-          }),
-        } : x)),
-      }));
-      recalcOutboundReservation(doc.orderId ?? '', id);
-      const fulCode = doc.orderCode ? fulfillmentNoOf(doc.orderCode) : '';
-      get().addSalesShipment({
-        code: `PKG-${doc.code}`,
-        orderCode: fulCode, outboundCode: doc.code,
-        logisticsCompany: logisticsCompany.trim(), trackingNo: trackingNo.trim(),
-        items: doc.items.map((it) => ({ productId: it.productId, productName: it.productName, qty: it.qty })),
+      const realItems = plan.map((p) => {
+        const it = doc.items.find((x) => x.productId === p.productId)!;
+        return {
+          productId: p.productId, productName: it.productName, qty: p.qty,
+          batchNo: p.parts.length === 1 ? p.parts[0].batch.batchNo : undefined,
+          cost: p.parts.reduce((s, x) => s + x.qty * x.batch.cost, 0) / Math.max(1, p.qty),
+          reason: p.qty < it.qty ? shortReason?.trim() : undefined,
+        };
       });
-      return { ok: true, msg: `出库完成（${doc.code}），履约单 ${fulCode} 已记录内部包裹` };
+      set((s) => ({
+        outbounds: s.outbounds.map((x) => (x.id === id
+          ? { ...x, status: 'done' as const, logisticsCompany: logisticsCompany.trim(), trackingNo: trackingNo.trim(), items: realItems, shortReason: shortReason?.trim() || undefined }
+          : x)),
+      }));
+      const fulCode = doc.orderCode ? fulfillmentNoOf(doc.orderCode) : '';
+      const shipItems = realItems.map((it) => ({ productId: it.productId, productName: it.productName, qty: it.qty }));
+      /* 同一客户的多张出库单可合并成一个包裹 */
+      if (mergePackageCode) {
+        set((s) => ({ salesShipments: s.salesShipments.map((x) => (x.code === mergePackageCode ? { ...x, items: [...x.items, ...shipItems] } : x)) }));
+      } else {
+        get().addSalesShipment({ code: `PKG-${doc.code}`, orderCode: fulCode, outboundCode: doc.code, logisticsCompany: logisticsCompany.trim(), trackingNo: trackingNo.trim(), items: shipItems });
+      }
+      const short = realItems.some((it) => it.qty < (doc.items.find((x) => x.productId === it.productId)?.qty ?? 0));
+      return { ok: true, msg: `出库完成（${doc.code}）${short ? ' · 按实拣数量完成，差额已回到待安排' : ''}`, lines: realItems.map((it) => ({ productId: it.productId, productName: it.productName, qty: it.qty })) };
     },
-    voidOutbound: (id) => {
+    /** 作废出库单：释放本单预留，记录作废原因 */
+    voidOutbound: (id, reason = '') => {
       const doc = get().outbounds.find((x) => x.id === id);
-      if (!doc || doc.status !== 'pending') return;
-      set((s) => ({ outbounds: s.outbounds.map((x) => (x.id === id ? { ...x, status: 'void' as const } : x)) }));
-      if (doc.orderId) get().releaseByOrder(doc.orderId);
+      if (!doc || doc.status !== 'pending') return { ok: false, msg: '出库单不存在或已处理' };
+      get().releaseByOutbound(id);
+      /* 旧数据：预留未归属到出库单时按履约单释放 */
+      const legacy = get().reservations.filter((r) => r.orderId === doc.orderId && r.status === 'active' && !r.outboundId);
+      if (legacy.length > 0) get().releaseRecords(legacy);
+      set((s) => ({ outbounds: s.outbounds.map((x) => (x.id === id ? { ...x, status: 'void' as const, voidReason: reason.trim() || '未填写原因' } : x)) }));
+      return { ok: true, msg: `出库单 ${doc.code} 已作废，预留已释放` };
     },
-
     createTransfer: ({ fromWarehouseId, toWarehouseId, items, operator = '仓管' }) => {
       const from = get().warehouses.find((w) => w.id === fromWarehouseId);
       const to = get().warehouses.find((w) => w.id === toWarehouseId);

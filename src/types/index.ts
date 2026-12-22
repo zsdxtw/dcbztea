@@ -1044,6 +1044,8 @@ export interface SupplierItem {
   shippingFee?: number;
   shippingRemark?: string;
   supportDropship: boolean;
+  /** 是否允许拆箱（不允许时整箱采购只能整箱入自有仓） */
+  allowSplit?: boolean;
   qualificationStatus: 'qualified' | 'pending' | 'expired';
   paymentTerms: string;
   deliveryCycle: string;
@@ -2204,12 +2206,30 @@ export interface CustomerWallet {
   txns: WalletTxn[];
 }
 
-/** 采购结算单明细行：纳入的采购单 */
+/** 采购结算单明细行：纳入的采购单（amount = 已确认应付，已预付部分包含在内） */
 export interface PurchaseStatementLine {
   poId: string;
   poCode: string;
   orderCode: string;
   amount: number;
+}
+
+/** 采购结算单调整行（退货冲减、异议修正；冲减为负数） */
+export interface PurchaseStatementAdjustment {
+  id: string;
+  amount: number;
+  reason: string;
+  refCode?: string;
+  date: string;
+}
+
+/** 采购结算单办结后退货：供货方退款待处理 / 已登记 */
+export interface PurchaseRefundRecord {
+  id: string;
+  amount: number;
+  refCode: string;
+  /** 未登记供货方退款前为空 */
+  receivedAt?: string;
 }
 
 /** 采购结算单进项发票记录（收票登记） */
@@ -2233,7 +2253,42 @@ export interface PurchasePayment {
   payerAccount?: BankAccountInfo;
   /** 收款账户（合作商，来自合作商档案结算账户；手填新增回写合作商档案） */
   payeeAccount?: BankAccountInfo;
+  /** 付款方式：银行转账 / 承兑 / 现金 / 其他 */
+  method?: string;
+  /** 凭证附件名称（演示：记录上传文件名） */
+  voucher?: string;
 }
+
+/** 采购预付款（直接挂采购单，不经结算单；到货确认应付时自动冲抵） */
+export interface PurchasePrepayment {
+  id: string;
+  amount: number;
+  date: string;
+  method?: string;
+  voucher?: string;
+  operator?: string;
+  remark?: string;
+}
+
+/** 付款方式：先款后货 / 货到付款 / 账期结算 */
+export type PurchasePayMethod = 'prepay' | 'on_delivery' | 'credit';
+
+/** 付款条件三要素（默认取合作商档案的结算方式，采购单上可改） */
+export interface PurchasePaymentTerms {
+  method: PurchasePayMethod;
+  /** 预付比例（%），先款后货时有效 */
+  prepaidRatio?: number;
+  /** 账期天数，货到付款 / 账期结算时有效 */
+  creditDays?: number;
+  /** 次月几日前付款（月结、季结类），与账期天数二选一 */
+  creditDayOfMonth?: number;
+}
+
+export const PURCHASE_PAY_METHOD_LABELS: Record<PurchasePayMethod, string> = {
+  prepay: '先款后货',
+  on_delivery: '货到付款',
+  credit: '账期结算',
+};
 
 /** 采购结算单付款节点：prepaid=发货前（先款后货）/ after_receipt=签收后（月结等） */
 export type PurchasePaymentStage = 'prepaid' | 'after_receipt';
@@ -2253,10 +2308,22 @@ export interface PurchaseStatement {
   amount: number;
   /** 付款节点：prepaid=发货前（先款后货）/ after_receipt=签收后 */
   paymentStage: PurchasePaymentStage;
-  /** 发货前应付金额（= amount × 预付比例；仅 paymentStage='prepaid' 时使用） */
+  /** 旧字段：发货前应付金额（预付款已改为直接挂采购单，新结算单不再使用） */
   prepaidAmount?: number;
   invoices: PurchaseIncomingInvoice[];
   payments: PurchasePayment[];
+  /** 调整行（退货冲减 / 异议修正，冲减为负数） */
+  adjustments: PurchaseStatementAdjustment[];
+  /** 已预付：纳入结算单的采购单在到货前已付的预付款，生成时自动带入 */
+  carriedPrepaid: number;
+  /** 付款到期日 = 确认日 + 账期 */
+  dueDate?: string;
+  /** 无票办结：已付款但未收票，勾选后办结并留痕 */
+  noInvoiceClose?: { reason: string; operator: string; time: string };
+  /** 办结后发生退货：供货方退款待处理 */
+  refunds: PurchaseRefundRecord[];
+  /** 办结后退货提醒 */
+  closedReturnNotice?: string;
   status: 'pending' | 'confirmed' | 'disputed' | 'closed';
   /** 确认对账信息（确认人 / 时间；后台代确认时 operator 标注） */
   confirmedBy?: string;
@@ -2268,6 +2335,13 @@ export interface PurchaseStatement {
   /** 操作记录（阶段显性化） */
   ops: { time: string; operator: string; action: string; detail?: string }[];
 }
+
+/** 结算净额 = 结算金额 + 调整行（冲减为负） */
+export const purchaseNetOf = (s: PurchaseStatement): number => s.adjustments.reduce((acc, a) => acc + a.amount, s.amount);
+export const purchaseInvoicedOf = (s: PurchaseStatement): number => s.invoices.reduce((acc, i) => acc + i.amount, 0);
+export const purchasePaidOf = (s: PurchaseStatement): number => s.payments.reduce((acc, p) => acc + p.amount, 0);
+/** 待付款 = 结算净额 − 已预付 − 本次结算已付 */
+export const purchaseUnpaidOf = (s: PurchaseStatement): number => Math.max(0, purchaseNetOf(s) - s.carriedPrepaid - purchasePaidOf(s));
 
 /** 订单流转设置 */
 export interface FlowSettings {
@@ -2442,6 +2516,10 @@ export interface PurchaseDocItem {
   /** 计划收货仓（入自有仓 / 寄存合作仓） */
   warehouseId?: string;
   warehouseName?: string;
+  /** 整箱采购：采购数量按箱规取整 */
+  fullCase?: boolean;
+  /** 计划分配（去向行）：合计 = 采购数量；计入需求合计不超过需求数量 */
+  allocations?: PurchaseAllocation[];
 }
 
 /** 包裹 / 发货单（每次发货登记生成一条；物流信息唯一挂载点） */
@@ -2524,6 +2602,18 @@ export interface PurchaseDoc {
   requestedAmount?: number;
   /** 已确认应付金额（扣除退货冲减） */
   payableAmount?: number;
+  /** 付款条件三要素（采购单上可改） */
+  paymentTerms?: PurchasePaymentTerms;
+  /** 业务类型组合（由行去向派生）：同时含直发、入库、寄存 */
+  businessTypes?: PurchaseBusinessType[];
+  /** 预付款（直接挂采购单） */
+  prepayments?: PurchasePrepayment[];
+  /** 退款方案的采购退货累计冲减金额 */
+  returnDeduction?: number;
+  /** 已冲减过应付的退货单 */
+  deductedReturns?: string[];
+  /** 结算单调整后仍有的待处理退款（结算单已办结时挂在结算单上） */
+  refundPending?: { amount: number; refCode: string }[];
   /** 处理记录 */
   history?: { time: string; action: string; detail?: string }[];
 }
@@ -2566,6 +2656,20 @@ export type PurchaseSettleStatus = 'none' | 'pending_prepay' | 'prepaid' | 'pend
 /** 采购发货单去向：直发客户 / 入自有仓 / 寄存合作仓 */
 export type PurchaseShipmentDestination = 'customer' | 'own_warehouse' | 'consign';
 
+/** 采购单行的计划分配（采购单记计划，发货单记实际） */
+export interface PurchaseAllocation {
+  id: string;
+  destination: PurchaseShipmentDestination;
+  /** 入自有仓 / 寄存合作仓的收货仓 */
+  warehouseId?: string;
+  warehouseName?: string;
+  qty: number;
+  /** 是否计入需求（尾货不计入履约单的采购中） */
+  counted: boolean;
+  /** 寄存并代发：寄存入库确认后自动为履约单预留并生成出库单 */
+  consignDropship?: boolean;
+}
+
 /** 采购发货单状态（按去向不同链路） */
 export type PurchaseShipmentStatus =
   | 'in_transit'            // 入自有仓：在途
@@ -2586,6 +2690,12 @@ export interface PurchaseShipmentItem {
   qualifiedQty?: number;
   unqualifiedQty?: number;
   signedQty?: number;
+  /** 对应的采购单计划分配行 */
+  allocationId?: string;
+  /** 是否计入需求（尾货为 false） */
+  counted?: boolean;
+  /** 不合格数量的处理方案 */
+  rejectScheme?: 'replace' | 'refund';
 }
 
 /** 采购发货单：采购单下的一张发货单据，一次发货登记一条，去向可各不相同 */
@@ -2618,13 +2728,18 @@ export interface PurchaseShipment {
   inboundCode?: string;
   createTime: string;
   operator?: string;
+  /** 寄存并代发：入库确认后已自动生成出库单 */
+  autoOutboundCode?: string;
+  /** 差异待处理：收货不合格（换货 / 退款方案）尚未处理完 */
+  rejectPendingQty?: number;
+  rejectScheme?: 'replace' | 'refund';
 }
 
 /** 采购申请来源 */
 export type PurchaseApplicationSource = 'manual' | 'warning' | 'shortage' | 'selfop';
 
-/** 采购申请状态：待下单 / 已转采购单 / 已取消 */
-export type PurchaseApplicationStatus = 'pending' | 'ordered' | 'cancelled';
+/** 采购申请状态：待下单 / 部分转单 / 已转采购单 / 已取消 */
+export type PurchaseApplicationStatus = 'pending' | 'partial' | 'ordered' | 'cancelled';
 
 export interface PurchaseApplicationItem {
   productId: string;
@@ -2661,6 +2776,8 @@ export interface PurchaseApplication {
   remark?: string;
   /** 已生成的采购单号 */
   docCode?: string;
+  /** 采购单被拒绝或取消后回到待下单，并标记「需重下」 */
+  needRedo?: boolean;
 }
 
 /** 采购退货来源 */
@@ -2798,7 +2915,11 @@ export interface ReservationRecord {
   productName: string;
   qty: number;
   outboundId?: string;
-  status: 'active' | 'released' | 'done';
+  /** 预留锁定的批次（按先进先出锁定，仓管按批次拣货，也可改选） */
+  batchId?: string;
+  batchNo?: string;
+  /** short = 本次短拣未发出的预留（随即释放） */
+  status: 'active' | 'released' | 'done' | 'short';
   createTime: string;
 }
 
@@ -2852,6 +2973,12 @@ export interface OutboundDoc {
   status: 'pending' | 'done' | 'void';
   createTime: string;
   operator: string;
+  /** 到货自动生成（待自营确认出库）：确认前仓库不能出库 */
+  auto?: boolean;
+  /** 短拣原因（实拣小于应拣时必填） */
+  shortReason?: string;
+  /** 作废原因 */
+  voidReason?: string;
 }
 
 /** 调拨单 */

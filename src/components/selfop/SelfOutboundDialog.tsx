@@ -1,15 +1,16 @@
 /**
- * 自营订单 · 出库发货弹窗
- * 选择仓库 → 按商品填本次发货数量 → 生成销售出库单（待出库），
- * 由管理后台「仓储 → 出入库作业 → 销售出库」拣货出库并填物流单号，出库完成回写已发货数量。
+ * 自营订单 · 出库发货弹窗（评审报告 2.3 / 规则 1）
+ * 支持跨仓分配：「各仓可用」可展开（自有仓合计 + 每个合作仓的寄存可用），点某个仓的可用数即把数量填到该仓；
+ * 「自动分配」自有仓优先、再寄存仓，一次把待安排数量分完。提交后按仓各生成一张销售出库单（待出库），库存按批次锁定预留；
+ * 由「仓储 → 出入库作业 → 销售出库」拣货出库并填物流，出库完成回写已发货数量。
  */
 import { useMemo, useState } from 'react';
 import Button from '../common/Button';
-import { specOfProduct, productDisplayName } from '../../utils/productSpec';
+import { productDisplayName } from '../../utils/productSpec';
 import { useInventoryStore } from '../../stores/inventoryStore';
 import { useOrderFlowStore } from '../../stores/orderFlowStore';
 import type { SelfLedger } from '../../utils/selfLedger';
-import type { ExternalOrder } from '../../types';
+import type { ExternalOrder, Warehouse } from '../../types';
 
 export default function SelfOutboundDialog({
   order, ledger, onClose, onDone,
@@ -21,139 +22,146 @@ export default function SelfOutboundDialog({
 }) {
   const warehouses = useInventoryStore((s) => s.warehouses);
   const inv = useInventoryStore.getState();
+  /** 可发货的仓：自有仓 + 接受寄存的合作仓 */
   const options = useMemo(
     () => warehouses.filter((w) => w.enabled && (w.category !== 'partner' || (w.acceptsConsignment ?? true))),
     [warehouses],
   );
-  const [warehouseId, setWarehouseId] = useState(
-    () => (inv.defaultOutboundWarehouse() ?? options.find((w) => w.category !== 'partner') ?? options[0])?.id ?? '',
-  );
-  const [qty, setQty] = useState<Record<string, string>>(() => {
-    const init: Record<string, string> = {};
-    for (const l of ledger.lines) {
-      if (l.allocatable <= 0) continue;
-      const avail = inv.availableOf(l.productId, (inv.defaultOutboundWarehouse() ?? options.find((w) => w.category !== 'partner') ?? options[0])?.id ?? '');
-      const use = Math.min(l.allocatable, avail);
-      init[l.productId] = use > 0 ? String(use) : '';
-    }
-    return init;
-  });
+  /** key = 商品|仓库 → 本次从该仓发货数量 */
+  const [alloc, setAlloc] = useState<Record<string, string>>({});
+  const [expanded, setExpanded] = useState<Record<string, boolean>>({});
   const [notice, setNotice] = useState('');
 
-  const wh = options.find((w) => w.id === warehouseId);
-  const rows = ledger.lines.filter((l) => l.ordered > 0 || l.allocatable > 0);
-
-  /** 切换仓库：按该仓可用库存重算建议数量 */
-  const switchWarehouse = (id: string) => {
-    setWarehouseId(id);
+  const keyOf = (productId: string, warehouseId: string) => `${productId}|${warehouseId}`;
+  const rows = ledger.lines.filter((l) => l.allocatable > 0);
+  const allocatedOf = (productId: string) => options.reduce((s, w) => s + (Number(alloc[keyOf(productId, w.id)] ?? 0) || 0), 0);
+  const setQty = (productId: string, warehouseId: string, value: number) =>
+    setAlloc((m) => ({ ...m, [keyOf(productId, warehouseId)]: String(Math.max(0, value)) }));
+  /** 点某个仓的可用数：把数量填到该仓（不超过剩余待安排） */
+  const fillFrom = (productId: string, w: Warehouse) => {
+    const line = ledger.byProduct[productId];
+    if (!line) return;
+    /* 填入量 = min(该仓可用, 剩余待安排)；各仓库存相互独立，可用按仓取 */
+    const room = line.allocatable - allocatedOf(productId) + (Number(alloc[keyOf(productId, w.id)] ?? 0) || 0);
+    const take = Math.max(0, Math.min(room, inv.availableOf(productId, w.id)));
+    setQty(productId, w.id, take);
+    setNotice('');
+  };
+  /** 自动分配：自有仓优先，再寄存仓，一次把待安排数量分完 */
+  const autoAllocate = () => {
     const next: Record<string, string> = {};
-    for (const l of ledger.lines) {
-      const use = Math.min(l.allocatable, inv.availableOf(l.productId, id));
-      next[l.productId] = use > 0 ? String(use) : '';
+    for (const l of rows) {
+      let left = l.allocatable;
+      for (const w of [...options.filter((x) => x.category !== 'partner'), ...options.filter((x) => x.category === 'partner')]) {
+        if (left <= 0) break;
+        const take = Math.min(left, inv.availableOf(l.productId, w.id));
+        if (take <= 0) continue;
+        next[keyOf(l.productId, w.id)] = String(take);
+        left -= take;
+      }
     }
-    setQty(next);
+    setAlloc(next);
     setNotice('');
   };
 
-  const submit = () => {
-    if (!wh) { setNotice('请选择发货仓库'); return; }
-    const lines = ledger.lines
-      .map((l) => ({ line: l, value: Number(qty[l.productId] ?? 0) || 0 }))
-      .filter((x) => x.value > 0);
-    if (lines.length === 0) { setNotice('请填写本次发货数量（留空表示该商品暂不发货）'); return; }
-    for (const { line, value } of lines) {
-      if (value > line.allocatable) { setNotice(`「${productDisplayName(line.productName, line.productId)}」超出可安排数量（${line.allocatable}）`); return; }
-      const avail = inv.availableOf(line.productId, wh.id);
-      if (value > avail) { setNotice(`「${productDisplayName(line.productName, line.productId)}」在 ${wh.name} 可用库存不足（${avail}）`); return; }
-    }
-    const r = inv.createSalesOutbound({
-      orderId: order.id,
-      orderCode: order.code,
-      customerName: order.customerName,
-      warehouseId: wh.id,
-      items: lines.map(({ line, value }) => ({ productId: line.productId, qty: value })),
-      operator: '自营运营',
-      reserve: true,
-    });
-    if (!r.ok) { setNotice(r.msg); return; }
-    useOrderFlowStore.getState().noteSelfAction(
-      order.id,
-      '提交出库发货',
-      `${r.doc?.code ?? ''} · ${wh.name} · ${lines.map(({ line, value }) => `${productDisplayName(line.productName, line.productId)}×${value}`).join('、')} → 待仓库出库（仓储 → 销售出库）`,
-    );
-    onDone(`已生成出库单 ${r.doc?.code ?? ''}，请到「仓储 → 出入库作业 → 销售出库」拣货出库并填物流单号`);
-  };
+  /** 按仓汇总：将生成几张出库单 */
+  const plan = options.map((w) => ({
+    w,
+    items: rows.map((l) => ({ l, qty: Number(alloc[keyOf(l.productId, w.id)] ?? 0) || 0 })).filter((x) => x.qty > 0),
+  })).filter((x) => x.items.length > 0);
+  const total = rows.reduce((s, l) => s + allocatedOf(l.productId), 0);
 
-  const total = ledger.lines.reduce((s, l) => s + (Number(qty[l.productId] ?? 0) || 0), 0);
+  const submit = () => {
+    if (plan.length === 0) { setNotice('请填写本次发货数量（可点「各仓可用」里的数量或「自动分配」）'); return; }
+    for (const l of rows) {
+      const sum = allocatedOf(l.productId);
+      if (sum > l.allocatable) { setNotice(`「${productDisplayName(l.productName, l.productId)}」各仓合计超出待安排数量（${l.allocatable}）`); return; }
+    }
+    for (const p of plan) {
+      for (const { l, qty } of p.items) {
+        const avail = inv.availableOf(l.productId, p.w.id);
+        if (qty > avail) { setNotice(`「${productDisplayName(l.productName, l.productId)}」在 ${p.w.name} 可用库存不足（${avail}）`); return; }
+      }
+    }
+    const codes: string[] = [];
+    for (const p of plan) {
+      const r = inv.createSalesOutbound({
+        orderId: order.id, orderCode: order.code, customerName: order.customerName, warehouseId: p.w.id,
+        items: p.items.map(({ l, qty }) => ({ productId: l.productId, qty })), operator: '自营运营', reserve: true,
+      });
+      if (!r.ok) { setNotice(r.msg); return; }
+      codes.push(r.doc!.code);
+      useOrderFlowStore.getState().noteSelfAction(
+        order.id, '提交出库发货',
+        `${r.doc!.code} · ${p.w.name} · ${p.items.map(({ l, qty }) => `${productDisplayName(l.productName, l.productId)}×${qty}`).join('、')} → 待仓库出库（仓储 → 销售出库）`,
+      );
+    }
+    onDone(`已生成 ${codes.length} 张出库单（${codes.join('、')}），请到「仓储 → 出入库作业 → 销售出库」拣货出库并填物流单号`);
+  };
 
   return (
     <div className="category-dialog-overlay" onClick={onClose}>
-      <div className="category-dialog" onClick={(e) => e.stopPropagation()} style={{ width: 900, maxWidth: '96vw', maxHeight: 'calc(100vh - 48px)', overflowY: 'auto' }}>
-        <div style={{ fontSize: 'var(--text-lg)', fontWeight: 'var(--font-semibold)', marginBottom: 4 }}>出库发货 · {order.code}</div>
-        <div style={{ fontSize: 'var(--text-sm)', color: 'var(--color-neutral-500)', marginBottom: 'var(--space-3)', lineHeight: 1.7 }}>
-          选择仓库与商品数量后生成<strong>销售出库单</strong>，进入「仓储 → 销售出库」由仓管拣货出库并填写物流；出库完成后订单的<strong>已发货数量</strong>自动更新。
-          留空的商品不处理，可在下次继续发货。
+      <div className="category-dialog" onClick={(e) => e.stopPropagation()} style={{ width: 980, maxWidth: '96vw', maxHeight: 'calc(100vh - 48px)', overflowY: 'auto' }}>
+        <div style={{ display: 'flex', alignItems: 'center', gap: 'var(--space-3)' }}>
+          <div style={{ fontSize: 'var(--text-lg)', fontWeight: 'var(--font-semibold)', flex: 1 }}>出库发货 · {order.code}</div>
+          <Button size="sm" variant="ghost" onClick={autoAllocate}>自动分配</Button>
         </div>
-
-        <div style={{ display: 'flex', gap: 'var(--space-3)', alignItems: 'flex-end', marginBottom: 'var(--space-3)', flexWrap: 'wrap' }}>
-          <div>
-            <label className="drawer-label">发货仓库 *</label>
-            <select className="filter-select" style={{ minWidth: 220 }} value={warehouseId} onChange={(e) => switchWarehouse(e.target.value)}>
-              {options.map((w) => (
-                <option key={w.id} value={w.id}>{w.name}{w.category === 'partner' ? '（合作仓 · 寄存）' : ''}</option>
-              ))}
-            </select>
-          </div>
-          <span style={{ fontSize: 'var(--text-xs)', color: 'var(--color-neutral-400)' }}>
-            订单可安排 {ledger.allocatable} 件 · 待出库 {ledger.pendingOutbound} 件 · 采购中 {ledger.purchasing} 件
-          </span>
+        <div style={{ fontSize: 'var(--text-sm)', color: 'var(--color-neutral-500)', margin: '4px 0 var(--space-3)', lineHeight: 1.7 }}>
+          支持跨仓发货：展开「各仓可用」查看自有仓合计与每个合作仓的寄存可用，点某个仓的可用数即把数量填到该仓；也可用「自动分配」一次把待安排数量分完。提交后按仓各生成一张销售出库单。
+          订单待安排 <strong className="mono">{ledger.allocatable}</strong> 件 · 待出库 {ledger.pendingOutbound} 件 · 采购中 {ledger.purchasing} 件
         </div>
 
         <table className="detail-inline-table" style={{ marginBottom: 'var(--space-3)' }}>
           <thead>
-            <tr>
-              <th>商品</th><th>规格</th><th>订单数量</th><th>已发货</th><th>待出库</th><th>采购中</th><th>可安排</th><th>该仓可用</th><th style={{ width: 110 }}>本次发货</th>
-            </tr>
+            <tr><th>商品</th><th>待安排</th><th>本次合计</th><th>各仓可用（点击数量填入该仓）</th></tr>
           </thead>
           <tbody>
             {rows.map((l) => {
-              const avail = inv.availableOf(l.productId, warehouseId);
+              const open = !!expanded[l.productId];
               return (
                 <tr key={l.productId}>
-                  <td style={{ fontWeight: 'var(--font-medium)' }}>{productDisplayName(l.productName, l.productId)}</td>
-                  <td style={{ fontSize: 'var(--text-sm)' }}>{specOfProduct(l.productId, order.items.find((x) => x.productId === l.productId)?.spec)}</td>
-                  <td className="mono">{l.ordered}</td>
-                  <td className="mono" style={{ color: l.shipped > 0 ? '#01795D' : 'var(--color-neutral-400)' }}>{l.shipped}</td>
-                  <td className="mono" style={{ color: l.pendingOutbound > 0 ? '#B26A00' : 'var(--color-neutral-400)' }}>{l.pendingOutbound}</td>
-                  <td className="mono" style={{ color: l.purchasing > 0 ? '#0F64B5' : 'var(--color-neutral-400)' }}>{l.purchasing}</td>
-                  <td className="mono" style={{ fontWeight: 500 }}>{l.allocatable}</td>
-                  <td className="mono" style={{ color: avail > 0 ? '#01795D' : '#C13A54' }}>{avail}</td>
-                  <td>
-                    <input
-                      className="filter-input mono"
-                      type="number" min={0} max={l.allocatable}
-                      disabled={l.allocatable <= 0}
-                      placeholder={l.allocatable <= 0 ? '已安排完' : '0'}
-                      value={qty[l.productId] ?? ''}
-                      onChange={(e) => setQty((m) => ({ ...m, [l.productId]: e.target.value }))}
-                      style={{ width: 90, minWidth: 0 }}
-                    />
+                  <td style={{ fontWeight: 500 }}>{productDisplayName(l.productName, l.productId)}</td>
+                  <td className="mono">{l.allocatable}</td>
+                  <td className="mono" style={{ fontWeight: 600, color: allocatedOf(l.productId) > l.allocatable ? '#C13A54' : 'var(--color-module-current-base)' }}>{allocatedOf(l.productId)}</td>
+                  <td style={{ fontSize: 'var(--text-sm)' }}>
+                    <button type="button" className="btn btn-ghost btn-sm" onClick={() => setExpanded((m) => ({ ...m, [l.productId]: !open }))}>
+                      各仓可用 {open ? '▲' : '▼'}
+                    </button>
+                    {open && (
+                      <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap', marginTop: 6 }}>
+                        {options.map((w) => {
+                          const avail = inv.availableOf(l.productId, w.id);
+                          const cur = Number(alloc[keyOf(l.productId, w.id)] ?? 0) || 0;
+                          return (
+                            <span key={w.id} title={`${w.name}：可用 ${avail}，点击填入该仓`}
+                              onClick={() => avail > 0 && fillFrom(l.productId, w)}
+                              style={{ display: 'inline-flex', alignItems: 'center', gap: 6, padding: '3px 10px', borderRadius: 999, cursor: avail > 0 ? 'pointer' : 'default',
+                                border: `1px solid ${cur > 0 ? 'var(--color-module-current-base)' : 'var(--color-neutral-200)'}`, background: cur > 0 ? 'var(--color-module-current-lightest)' : 'var(--color-neutral-0)',
+                                fontSize: 'var(--text-xs)', color: avail > 0 ? 'var(--color-neutral-700)' : 'var(--color-neutral-400)' }}>
+                              {w.name}{w.category === 'partner' ? '（寄存）' : ''} · 可用 <span className="mono" style={{ fontWeight: 600 }}>{avail}</span>
+                              <input className="filter-input mono" style={{ width: 56, padding: '0 4px', height: 22 }} type="number" min={0} max={avail}
+                                value={alloc[keyOf(l.productId, w.id)] ?? ''} placeholder="0"
+                                onClick={(e) => e.stopPropagation()}
+                                onChange={(e) => setQty(l.productId, w.id, Math.min(Number(e.target.value) || 0, avail))} />
+                            </span>
+                          );
+                        })}
+                      </div>
+                    )}
                   </td>
                 </tr>
               );
             })}
-            {rows.length === 0 && (
-              <tr><td colSpan={9} style={{ textAlign: 'center', color: 'var(--color-neutral-400)', padding: 'var(--space-3)' }}>订单商品已全部发货或已安排</td></tr>
-            )}
           </tbody>
         </table>
 
+        <div style={{ fontSize: 'var(--text-sm)', color: 'var(--color-neutral-500)', borderTop: '1px solid var(--color-neutral-100)', paddingTop: 'var(--space-3)', marginBottom: 'var(--space-2)' }}>
+          本次合计 <strong className="mono" style={{ color: 'var(--color-module-current-base)' }}>{total}</strong> 件 · 将生成 <strong className="mono">{plan.length}</strong> 张出库单
+          {plan.length > 0 && <span style={{ marginLeft: 8 }}>{plan.map((p) => `${p.w.name} ${p.items.reduce((s, x) => s + x.qty, 0)} 件`).join('、')}</span>}
+        </div>
         {notice && <div style={{ padding: '8px 12px', background: '#FDECEA', color: '#C13A54', borderRadius: 'var(--radius-md)', fontSize: 'var(--text-sm)', marginBottom: 'var(--space-2)' }}>{notice}</div>}
-        <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'flex-end', gap: 'var(--space-3)' }}>
-          <span style={{ marginRight: 'auto', fontSize: 'var(--text-sm)', color: 'var(--color-neutral-500)' }}>
-            本次发货合计 <strong className="mono" style={{ color: 'var(--color-module-current-base)' }}>{total}</strong> 件
-          </span>
-          <Button variant="ghost" onClick={onClose}>取消</Button>
+        <div style={{ display: 'flex', justifyContent: 'flex-end', gap: 'var(--space-3)' }}>
+          <Button variant="ghost" onClick={onClose}>关闭</Button>
           <Button onClick={submit}>生成出库单</Button>
         </div>
       </div>

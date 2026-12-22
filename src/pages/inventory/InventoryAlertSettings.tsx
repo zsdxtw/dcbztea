@@ -18,12 +18,13 @@ export default function InventoryAlertSettings() {
   const saveRules = useInventoryStore((s) => s.saveInventoryRules);
   const [safety, setSafety] = useState<Record<string, number>>(savedSafety);
   const [expiryDays, setExpiryDays] = useState<number>(savedExpiryDays);
+  const [consignAgeDays, setConsignAgeDays] = useState<number>(useInventoryStore.getState().consignAgeDays);
   const [notice, setNotice] = useState('');
 
   const products = useMemo(() => teaProducts.map((p) => ({ id: p.id, name: p.name, available: useInventoryStore.getState().platformAvailableOf(p.id) })), [batches]);
 
   const save = () => {
-    saveRules({ safetyStock: safety, expiryDays });
+    saveRules({ safetyStock: safety, expiryDays, consignAgeDays });
     setNotice('库存规则已保存，库存预警的预警数量与建议补货量已按新规则计算');
     setTimeout(() => setNotice(''), 3000);
   };
@@ -42,6 +43,13 @@ export default function InventoryAlertSettings() {
             <span style={{ fontSize: 'var(--text-sm)' }}>提前预警天数</span>
             <input className="filter-input mono" style={{ width: 120 }} type="number" min={1} value={expiryDays} onChange={(e) => setExpiryDays(Number(e.target.value) || 90)} />
             <span style={{ fontSize: 'var(--text-xs)', color: 'var(--color-neutral-400)' }}>按生产日期 + 商品保质期计算</span>
+          </div>
+        </Card>
+        <Card title="寄存库存库龄提醒" style={{ marginBottom: 'var(--space-4)' }}>
+          <div style={{ display: 'flex', alignItems: 'center', gap: 'var(--space-3)' }}>
+            <span style={{ fontSize: 'var(--text-sm)' }}>库龄提醒天数</span>
+            <input className="filter-input mono" style={{ width: 120 }} type="number" min={1} value={consignAgeDays} onChange={(e) => setConsignAgeDays(Number(e.target.value) || 90)} />
+            <span style={{ fontSize: 'var(--text-xs)', color: 'var(--color-neutral-400)' }}>寄存库存页按入库日期计算库龄，超过该天数的批次进入提醒；处置走调拨回自有仓、退回供货方或继续待售</span>
           </div>
         </Card>
         <Card title="安全库存（按商品）" style={{ padding: 0 }}>

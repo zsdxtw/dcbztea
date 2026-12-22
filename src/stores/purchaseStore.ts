@@ -10,10 +10,11 @@
 import { create } from 'zustand';
 import { createJSONStorage, persist } from 'zustand/middleware';
 import type {
-  ExternalOrder, PurchaseApplication, PurchaseApplicationItem, PurchaseConfirmStatus, PurchaseDoc, PurchaseDocItem,
-  PurchaseDocSource, PurchaseDocType, PurchaseExecStatus, PurchasePriceMode, PurchaseReturnDoc, PurchaseReturnSource, PurchaseSettleStatus,
+  ExternalOrder, PurchaseAllocation, PurchaseApplication, PurchaseApplicationItem, PurchaseBusinessType, PurchaseConfirmStatus, PurchaseDoc, PurchaseDocItem,
+  PurchaseDocSource, PurchaseDocType, PurchaseExecStatus, PurchasePaymentTerms, PurchasePriceMode, PurchaseReturnDoc, PurchaseReturnSource, PurchaseSettleStatus,
   PurchaseShipment, PurchaseShipmentDestination, PurchaseShipmentItem, ShipmentPackage,
 } from '../types';
+import { PURCHASE_DESTINATION_LABELS } from '../types';
 import { externalOrderSeeds } from '../data/externalOrders';
 import { useSupplierStore } from './supplierStore';
 import { orderPlatformRate } from './customerStore';
@@ -21,6 +22,9 @@ import { useInventoryStore, genDailyCode, productNameOf, productSpecOf } from '.
 import type { SupplyPlanLine } from '../types';
 import { soRootOf, fulfillmentNoOf } from '../utils/orderCodes';
 import { commissionPriceOf, dachaRateOf, resolveSupplierQuote } from '../utils/purchasePricing';
+import { teaProducts } from '../data/teaProducts';
+import { buildSelfLedger } from '../utils/selfLedger';
+import { useOrderFlowStore } from './orderFlowStore';
 
 const now = () => new Date().toISOString().slice(0, 10);
 const nowMin = () => new Date().toISOString().slice(0, 16).replace('T', ' ');
@@ -97,11 +101,19 @@ function recalcDoc(input: PurchaseDoc): PurchaseDoc {
         : active.every(shipmentFinal) ? 'completed' : 'fully_ship';
 
   const allPayable = active.length > 0 && active.every((s) => s.payableConfirmed);
+  const amount = items.reduce((s, i) => s + i.price * i.quantity, 0);
+  /* 结算状态六个值全部有写入路径：待预付 → 已预付 →（到货）待对账 → 对账中 → 结算中 → 已结算 */
+  const prepayDue = input.paymentTerms?.method === 'prepay' || (!input.paymentTerms && input.paymentStage === 'prepay')
+    ? Math.round(amount * (input.paymentTerms?.prepaidRatio ?? 100) / 100) : 0;
+  const prepaid = prepaidOf(input);
+  const inStatement = input.settleStatus === 'reconciling' || input.settleStatus === 'settling';
   const settleStatus: PurchaseSettleStatus = input.status === 'settled' || input.settleStatus === 'settled'
     ? 'settled'
     : allPayable
-      ? (input.settleStatus && input.settleStatus !== 'none' ? input.settleStatus : 'pending_reconcile')
-      : (input.settleStatus ?? 'none');
+      ? (inStatement ? input.settleStatus! : 'pending_reconcile')
+      : prepayDue > 0
+        ? (prepaid >= prepayDue - 0.001 ? 'prepaid' : 'pending_prepay')
+        : (input.settleStatus === 'pending_prepay' || input.settleStatus === 'prepaid' || inStatement ? 'none' : (input.settleStatus ?? 'none'));
 
   const status = confirmStatus === 'cancelled' ? 'cancelled' as const
     : confirmStatus === 'rejected' ? 'rejected' as const
@@ -131,6 +143,11 @@ function recalcDoc(input: PurchaseDoc): PurchaseDoc {
     ? (destinations.has('own_warehouse') || destinations.has('consign') ? 'warehouse' : 'direct')
     : (input.deliveryMode ?? (destinations.has('own_warehouse') || destinations.has('consign') ? 'warehouse' : 'direct'));
   const payableAmount = active.reduce((s, sh) => s + (sh.payableConfirmed ? sh.payableAmount : 0), 0);
+  /* 业务类型下沉到行：一张采购单可同时含直发、入库、寄存，列表显示组合 */
+  const businessTypes: PurchaseBusinessType[] = input.type === 'transfer'
+    ? ['transfer']
+    : [...new Set(items.flatMap((it) => (it.allocations?.length ? it.allocations : it.destination ? [{ destination: it.destination }] : [])
+      .map((a) => (a.destination === 'customer' ? 'direct' : 'inbound'))))];
 
   return {
     ...input,
@@ -142,8 +159,98 @@ function recalcDoc(input: PurchaseDoc): PurchaseDoc {
     settleStatus,
     status,
     deliveryMode,
-    amount: items.reduce((s, i) => s + i.price * i.quantity, 0),
-    payableAmount,
+    businessTypes,
+    amount,
+    payableAmount: Math.max(0, payableAmount - (input.returnDeduction ?? 0)),
+  };
+}
+
+/** 采购单业务类型组合文案，如「直发 + 入库」 */
+export function businessTypeLabelOf(doc: PurchaseDoc): string {
+  const list = doc.businessTypes ?? (doc.deliveryMode === 'direct' ? ['direct'] : ['inbound']);
+  if (list.includes('transfer')) return '转派采购';
+  return list.map((t) => (t === 'direct' ? '直发' : '入库')).join(' + ');
+}
+
+/** 付款条件文案 */
+export function paymentTermsLabel(t?: PurchasePaymentTerms): string {
+  if (!t) return '货到付款';
+  if (t.method === 'prepay') return `先款后货 · 预付 ${t.prepaidRatio ?? 100}%`;
+  if (t.method === 'on_delivery') return `货到付款${t.creditDays ? ` · ${t.creditDays} 天` : ''}`;
+  return `账期结算${t.creditDayOfMonth ? ` · 次月 ${t.creditDayOfMonth} 日前` : t.creditDays ? ` · ${t.creditDays} 天` : ''}`;
+}
+
+/** 付款到期日 = 确认日 + 账期（次月 N 日前：确认日的次月 N 日） */
+export function dueDateOf(terms: PurchasePaymentTerms | undefined, from: string): string | undefined {
+  const base = new Date(`${from.slice(0, 10)}T00:00:00`);
+  if (Number.isNaN(base.getTime())) return undefined;
+  if (terms?.method === 'credit' && terms.creditDayOfMonth) {
+    const d = new Date(base.getFullYear(), base.getMonth() + 1, Math.min(terms.creditDayOfMonth, 28));
+    return d.toISOString().slice(0, 10);
+  }
+  const days = terms?.creditDays ?? 0;
+  if (!days) return undefined;
+  base.setDate(base.getDate() + days);
+  return base.toISOString().slice(0, 10);
+}
+
+/** 短少核减：按未计入需求的分配先减、再减计入需求的分配，保持合计 = 采购数量 */
+export function cutPlan(it: PurchaseDocItem, qty: number): PurchaseDocItem {
+  let left = qty;
+  const order = [...(it.allocations ?? [])].sort((a, b) => Number(a.counted) - Number(b.counted));
+  const allocations = order.map((a) => {
+    if (left <= 0) return a;
+    const cut = Math.min(a.qty, left);
+    left -= cut;
+    return cut > 0 ? { ...a, qty: a.qty - cut } : a;
+  }).filter((a) => a.qty > 0);
+  return { ...it, quantity: Math.max(0, it.quantity - qty), surplusQty: Math.max(0, (it.surplusQty ?? 0) - (qty - left)), allocations: allocations.length ? allocations : undefined };
+}
+
+/** 到货自动预留（规则 5）：以销定采的货过账时，按计入需求且履约单尚未发出的数量预留并生成待出库单 */
+function autoReserve(doc: PurchaseDoc, items: { productId: string; qty: number }[], warehouseId: string): { ok: boolean; msg: string; codes: string[] } {
+  const order = useOrderFlowStore.getState().orders.find((o) => o.id === doc.orderId);
+  if (!order) return { ok: false, msg: '', codes: [] };
+  const inv = useInventoryStore.getState();
+  /* 其他采购单的在途数量仍占用需求；本单本次到货的数量按履约单剩余待发数量预留，尾货留可用 */
+  const ledger = buildSelfLedger({
+    order, outbounds: inv.outbounds,
+    applications: usePurchaseStore.getState().applications,
+    docs: usePurchaseStore.getState().docs.filter((d) => d.id !== doc.id),
+  });
+  const codes: string[] = [];
+  for (const x of items) {
+    const line = ledger.byProduct[x.productId];
+    const need = Math.min(x.qty, line ? line.allocatable : 0);
+    if (need <= 0) continue;
+    const r = inv.createSalesOutbound({
+      orderId: order.id, orderCode: order.code, customerName: order.customerName, warehouseId,
+      items: [{ productId: x.productId, qty: need }], operator: '系统自动预留',
+    });
+    if (r.ok && r.doc) {
+      useInventoryStore.setState((s) => ({ outbounds: s.outbounds.map((o) => (o.id === r.doc!.id ? { ...o, auto: true } : o)) }));
+      codes.push(r.doc.code);
+    }
+  }
+  return { ok: codes.length > 0, msg: '', codes };
+}
+
+
+/** 退货冲减应付（只记一次）：换货不冲减；退款冲减采购单应付，已预付多出的部分标记退款待处理 */
+export function deductReturn(doc: PurchaseDoc, ret: PurchaseReturnDoc): PurchaseDoc {
+  const items = doc.items.map((it) => {
+    const line = ret.items.find((x) => x.productId === it.productId);
+    return line ? { ...it, returnedQty: (it.returnedQty ?? 0) + line.qty } : it;
+  });
+  if (ret.scheme !== 'refund' || (doc.deductedReturns ?? []).includes(ret.id)) return { ...doc, items };
+  const payableAfter = Math.max(0, (doc.payableAmount ?? 0) - ret.amount);
+  const over = Math.max(0, prepaidOf(doc) - payableAfter);
+  return {
+    ...doc,
+    items,
+    returnDeduction: (doc.returnDeduction ?? 0) + ret.amount,
+    deductedReturns: [...(doc.deductedReturns ?? []), ret.id],
+    refundPending: over > 0.001 ? [...(doc.refundPending ?? []), { amount: over, refCode: ret.code }] : doc.refundPending,
   };
 }
 
@@ -372,14 +479,31 @@ function seedDocs(): PurchaseDoc[] {
     docs.push(recalcDoc(settled));
   }
 
+  /* 先款后货（预付 30%）：预付款未足额 → 待预付，供货方暂不能发货 */
   const prepay = mkStockDoc('po_seed_prepay_1', '3', '30', 15, '2026-12-16 10:20', {
-    paymentStage: 'prepay', settleStatus: 'pending_prepay',
+    paymentStage: 'prepay', paymentTerms: { method: 'prepay', prepaidRatio: 30 },
+    prepayments: [{ id: 'ppay_seed_prepay_1', amount: 150, date: '2026-12-17 10:00', method: '银行转账', voucher: '预付款回单.jpg', operator: '财务', remark: '首批预付款（未足额）' }],
     history: [
-      { time: '2026-12-16 10:20', action: '新建采购单', detail: '备货采购 · 八马茶业股份有限公司' },
+      { time: '2026-12-16 10:20', action: '新建采购单', detail: '备货采购 · 八马茶业股份有限公司 · 先款后货 · 预付 30%' },
       { time: '2026-12-16 11:00', action: '供货方确认', detail: '已确认，等待预付货款' },
+      { time: '2026-12-17 10:00', action: '预付款到账', detail: '¥150 · 未达到发货前应付，暂不能发货' },
     ],
   });
   if (prepay) docs.push(recalcDoc(prepay));
+  /* 先款后货（预付 30%）：预付款已足额 → 已预付，可以发货 */
+  const prepaidDoc = mkStockDoc('po_seed_prepay_2', '2', '5', 20, '2026-12-17 09:30', {
+    paymentStage: 'prepay', paymentTerms: { method: 'prepay', prepaidRatio: 30 },
+    history: [
+      { time: '2026-12-17 09:30', action: '新建采购单', detail: '备货采购 · 福建正山堂茶业有限责任公司 · 先款后货 · 预付 30%' },
+      { time: '2026-12-17 10:10', action: '供货方确认', detail: '已确认，等待预付货款' },
+      { time: '2026-12-18 09:00', action: '预付款到账', detail: '已达到发货前应付，可以发货' },
+    ],
+  });
+  if (prepaidDoc) {
+    const due = Math.round(prepaidDoc.items[0].price * prepaidDoc.items[0].quantity * 30 / 100);
+    prepaidDoc.prepayments = [{ id: 'ppay_seed_prepay_2', amount: due, date: '2026-12-18 09:00', method: '银行转账', operator: '财务', remark: '发货前预付 30%' }];
+    docs.push(recalcDoc(prepaidDoc));
+  }
 
   return docs;
 }
@@ -457,6 +581,8 @@ export interface NewPurchaseOrderInput {
   supplierId: string;
   supplierName: string;
   paymentStage?: 'prepay' | 'after_receipt';
+  /** 付款条件三要素 */
+  paymentTerms?: PurchasePaymentTerms;
   applicationId?: string;
   order?: ExternalOrder;
   /** 采购申请转单时直接带入的履约单信息（无需再传整单对象） */
@@ -480,8 +606,56 @@ export interface NewPurchaseOrderInput {
     destination: PurchaseShipmentDestination;
     warehouseId?: string;
     warehouseName?: string;
+    /** 整箱采购开关 */
+    fullCase?: boolean;
+    /** 计划分配（去向行） */
+    allocations?: PurchaseAllocation[];
   }[];
 }
+
+/** 生成采购单弹窗的一行输入 */
+export interface ApplicationDocItemInput {
+  productId: string;
+  price: number;
+  /** 采购数量 */
+  quantity: number;
+  /** 整箱采购 */
+  fullCase?: boolean;
+  /** 计划分配：合计 = 采购数量；计入需求合计 ≤ 申请数量 */
+  allocations: { destination: PurchaseShipmentDestination; warehouseId?: string; qty: number; counted: boolean; consignDropship?: boolean }[];
+}
+
+/** 付款条件默认值：取合作商档案的结算方式（先款结 → 先款后货；见票结 → 货到付款；其余 → 账期结算） */
+export function defaultPaymentTermsOf(supplierId: string): PurchasePaymentTerms {
+  const s = useSupplierStore.getState().suppliers.find((x) => x.id === supplierId);
+  const m = s?.settlementMethod;
+  if (m === 'prepaid') return { method: 'prepay', prepaidRatio: 30 };
+  if (m === 'invoice') return { method: 'on_delivery', creditDays: 15 };
+  const days = Number((s?.paymentTerms ?? '').match(/(\d+)\s*天/)?.[1]);
+  return { method: 'credit', creditDays: days > 0 ? days : 30 };
+}
+
+/** 先款后货：发货前应付 = 采购金额 × 预付比例 */
+export function prepayDueOf(doc: PurchaseDoc): number {
+  const method = doc.paymentTerms?.method ?? (doc.paymentStage === 'prepay' ? 'prepay' : 'after_receipt');
+  if (method !== 'prepay') return 0;
+  const ratio = doc.paymentTerms?.prepaidRatio ?? 100;
+  return Math.round(doc.amount * ratio / 100);
+}
+/** 采购单已到账预付款 */
+export const prepaidOf = (doc: PurchaseDoc): number => (doc.prepayments ?? []).reduce((s, p) => s + p.amount, 0);
+/** 预付款是否到账（发货拦截用） */
+export const isPrepaidEnough = (doc: PurchaseDoc): boolean => prepaidOf(doc) >= prepayDueOf(doc) - 0.001;
+
+/** 一行的「计入需求」数量（无计划分配的旧单：入库按采购数量，直发按采购数量，尾货 = 采购数量 − 申请数量不计入） */
+export function countedQtyOf(it: PurchaseDocItem): number {
+  if (it.allocations?.length) return it.allocations.filter((a) => a.counted).reduce((s, a) => s + a.qty, 0);
+  return Math.min(it.quantity, it.requestedQty && it.requestedQty > 0 ? it.requestedQty : it.quantity);
+}
+
+/** 合作商档案：是否允许拆箱（未维护默认允许） */
+export const supplierAllowsSplit = (supplierId: string): boolean =>
+  useSupplierStore.getState().suppliers.find((x) => x.id === supplierId)?.allowSplit !== false;
 
 interface PurchaseState {
   docs: PurchaseDoc[];
@@ -519,28 +693,12 @@ interface PurchaseState {
     warehouseName?: string;
   }[], remark?: string) => PurchaseApplication | null;
   cancelApplication: (id: string) => void;
+  /** 采购申请 → 采购单：同一供货方的需求合成一张采购单；只转勾选的商品行，其余留在申请里（部分转单） */
   createDocFromApplication: (id: string, input: {
     supplierId: string;
     supplierName: string;
-    items?: {
-      productId: string;
-      price: number;
-      quantity?: number;
-      mode?: 'warehouse' | 'direct';
-      /** 按商品拆分的直发数量（直发客户） */
-      directQty?: number;
-      /** 按商品拆分的入库数量（入库采购） */
-      warehouseQty?: number;
-    }[];
-    paymentStage?: 'prepay' | 'after_receipt';
-    /** 统一发货方式（未按商品指定 mode 时使用） */
-    deliveryMode?: 'warehouse' | 'direct';
-    /** 先入仓时的入仓仓 */
-    warehouseId?: string;
-    warehouseDestination?: 'own_warehouse' | 'consign';
-    /** 实际采购数量大于申请数量时，多余数量的去向 */
-    surplusDestination?: 'own_warehouse' | 'consign';
-    surplusWarehouseId?: string;
+    paymentTerms: PurchasePaymentTerms;
+    items: ApplicationDocItemInput[];
   }) => { ok: boolean; msg: string; doc?: PurchaseDoc; docs?: PurchaseDoc[] };
 
   /* ── 采购单 ── */
@@ -550,21 +708,31 @@ interface PurchaseState {
   confirmDoc: (docId: string) => { ok: boolean; msg: string };
   rejectDoc: (docId: string, reason?: string) => void;
   cancelDoc: (docId: string) => { ok: boolean; msg: string };
-  /** 代登记发货 → 采购发货单 */
+  /** 代登记发货 → 采购发货单（可按计划分配行发货） */
   registerShipmentByDoc: (docId: string, input: {
     destination: PurchaseShipmentDestination;
     warehouseId?: string;
-    items: { productId: string; qty: number; batchNo?: string; productionDate?: string }[];
+    items: { productId: string; qty: number; batchNo?: string; productionDate?: string; allocationId?: string }[];
     logisticsCompany?: string;
     trackingNo?: string;
     expectedArrival?: string;
     operator?: string;
+  }) => { ok: boolean; msg: string; shipment?: PurchaseShipment };
+  /** 原地寄存一步入库：登记寄存发货并直接确认寄存入库（货本来就在供货方自己仓里） */
+  registerConsignInbound: (docId: string, input: {
+    warehouseId: string;
+    items: { productId: string; qty: number; allocationId?: string; batchNo: string; productionDate?: string }[];
+    operator?: string;
   }) => { ok: boolean; msg: string };
-  /** 寄存入库确认（合作商 / 采购员代操作） */
+  /** 按计划一键生成发货单：入库 / 寄存的未发分配各生成一张发货单；直发需填物流，返回需手工登记的直发数量 */
+  shipByPlan: (docId: string, operator?: string) => { ok: boolean; msg: string; made: number };
+  /** 寄存入库确认（合作商 / 采购员代操作）；实存不能超过发货数量；寄存并代发自动预留并生成出库单 */
   confirmConsignInbound: (docId: string, shipmentId: string, input: {
     items: { productId: string; qty: number; batchNo: string; productionDate?: string }[];
     operator?: string;
   }) => { ok: boolean; msg: string };
+  /** 到货自动预留：按「计入需求」的数量为履约单预留并生成待出库单（自营确认后仓库出库） */
+  autoReserveByShipment: (docId: string, shipmentId: string, items: { productId: string; qty: number; counted?: boolean }[]) => { ok: boolean; msg: string; codes: string[] };
   /** 确认交付 → 确认应付 */
   confirmPayable: (docId: string, shipmentId: string, input?: {
     items?: { productId: string; signedQty: number }[];
@@ -572,10 +740,16 @@ interface PurchaseState {
     diffNote?: string;
     operator?: string;
   }) => { ok: boolean; msg: string };
-  /** 关闭短少部分，让发货单完结 */
-  closeShortage: (docId: string, shipmentId: string) => { ok: boolean; msg: string };
+  /** 关闭短少部分：核减采购单该行数量，发货单按实到完结 */
+  closeShortage: (docId: string, shipmentId: string, input?: { items: { productId: string; signedQty: number }[] }) => { ok: boolean; msg: string };
   /** 标记采购单已结算（由采购结算单办结联动） */
   settleDoc: (docId: string) => void;
+  /** 回写采购单结算状态（结算单生成 / 确认 / 办结联动） */
+  patchSettle: (docId: string, status: PurchaseSettleStatus) => void;
+  /** 预付款登记（直接挂采购单；到账金额达到发货前应付 → 已预付） */
+  registerPrepayment: (docId: string, input: { amount: number; date: string; method?: string; voucher?: string; operator?: string; remark?: string }) => { ok: boolean; msg: string };
+  /** 修改采购单付款条件（未到货确认应付前可改） */
+  updatePaymentTerms: (docId: string, terms: PurchasePaymentTerms) => { ok: boolean; msg: string };
 
   /* ── 采购退货 ── */
   createReturn: (input: {
@@ -642,9 +816,13 @@ export const usePurchaseStore = create<PurchaseState>()(persist((set, get) => {
           destination: it.destination,
           warehouseId: it.warehouseId,
           warehouseName: it.warehouseName,
+          fullCase: it.fullCase,
+          allocations: it.allocations,
         };
       });
     void supplier;
+    const terms: PurchasePaymentTerms = input.paymentTerms
+      ?? { method: input.paymentStage === 'prepay' ? 'prepay' : 'on_delivery' };
     return recalcDoc({
       id: `po_${Date.now()}_${Math.floor(Math.random() * 10000)}`,
       code: genPurchaseCode(get().docs),
@@ -660,13 +838,14 @@ export const usePurchaseStore = create<PurchaseState>()(persist((set, get) => {
       amount: items.reduce((s, it) => s + it.price * it.quantity, 0),
       status: 'pending',
       confirmStatus: 'pending',
-      settleStatus: input.paymentStage === 'prepay' ? 'pending_prepay' : 'none',
+      settleStatus: terms.method === 'prepay' ? 'pending_prepay' : 'none',
       createTime: nowMin(),
       packages: [],
       shipments: [],
       orderId: input.order?.id ?? input.orderId,
       applicationId: input.applicationId,
-      paymentStage: input.paymentStage ?? 'after_receipt',
+      paymentStage: terms.method === 'prepay' ? 'prepay' : 'after_receipt',
+      paymentTerms: terms,
       surplusDestination: input.surplusDestination,
       surplusWarehouseId: input.surplusWarehouseId,
       surplusWarehouseName: input.surplusWarehouseName,
@@ -704,6 +883,68 @@ export const usePurchaseStore = create<PurchaseState>()(persist((set, get) => {
       expectedDate: '2026-12-12', applicant: '采购员小陈', createTime: '2026-12-02 09:40', status: 'cancelled',
       remark: '备货计划调整，申请已取消',
     },
+    {
+      /* 以销定采 · 待下单 · 允许直发客户（关联自营待接单订单 XS-2612190001） */
+      id: 'pa_seed_4', code: 'CGSQ-2612190001', source: 'shortage', kind: 'sales', allowDirect: true,
+      orderId: 'eo_self_pending_1', orderCode: 'XS-2612190001',
+      items: [
+        { productId: '1', productName: productNameOf('1'), spec: productSpecOf('1'), qty: 20, destination: 'customer' },
+      ],
+      expectedDate: '2026-12-23', applicant: '自营运营', createTime: '2026-12-19 09:35', status: 'pending',
+      remark: '以销定采 · XS-2612190001 · 允许直发客户',
+    },
+    {
+      /* 以销定采 · 待下单 · 不允许直发（仅入库采购，到货后回自营订单出库发货） */
+      id: 'pa_seed_5', code: 'CGSQ-2612190002', source: 'shortage', kind: 'sales', allowDirect: false,
+      orderId: 'eo_self_pending_2', orderCode: 'XS-2612190002',
+      items: [
+        { productId: '2', productName: productNameOf('2'), spec: productSpecOf('2'), qty: 30, destination: 'own_warehouse', warehouseId: 'wh-ind-01', warehouseName: '杭州总仓' },
+        { productId: '5', productName: productNameOf('5'), spec: productSpecOf('5'), qty: 10, destination: 'own_warehouse', warehouseId: 'wh-ind-01', warehouseName: '杭州总仓' },
+      ],
+      expectedDate: '2026-12-25', applicant: '自营运营', createTime: '2026-12-19 10:15', status: 'pending',
+      remark: '以销定采 · XS-2612190002 · 仅入库采购',
+    },
+    {
+      /* 自营补货 · 待下单 · 入库到寄存合作仓 */
+      id: 'pa_seed_6', code: 'CGSQ-2612170001', source: 'selfop', kind: 'stock',
+      items: [
+        { productId: '15', productName: productNameOf('15'), spec: productSpecOf('15'), qty: 50, destination: 'consign', warehouseId: 'wh-pt-11-pw1', warehouseName: '云茶滨江中心仓' },
+      ],
+      expectedDate: '2026-12-21', applicant: '自营运营', createTime: '2026-12-17 14:20', status: 'pending',
+      remark: '自营履约发起备货采购 · 寄存合作仓',
+    },
+    {
+      /* 自营补货 · 已转采购单 · 多商品多去向（入自有仓 + 寄存合作仓），关联种子采购单 po_seed_stock_1 */
+      id: 'pa_seed_7', code: 'CGSQ-2612160001', source: 'selfop', kind: 'stock',
+      items: (() => {
+        const stockDoc = seed.find((d) => d.id === 'po_seed_stock_1');
+        if (stockDoc) {
+          return stockDoc.items.map((it) => ({
+            productId: it.productId, productName: it.productName, spec: it.spec, qty: it.quantity,
+            destination: it.destination ?? ('own_warehouse' as const),
+            warehouseId: it.warehouseId, warehouseName: it.warehouseName,
+          }));
+        }
+        return [
+          { productId: '2', productName: productNameOf('2'), spec: productSpecOf('2'), qty: 120, destination: 'own_warehouse' as const, warehouseId: 'wh-ind-01', warehouseName: '杭州总仓' },
+          { productId: '15', productName: productNameOf('15'), spec: productSpecOf('15'), qty: 50, destination: 'consign' as const, warehouseId: 'wh-pt-11-pw1', warehouseName: '云茶滨江中心仓' },
+        ];
+      })(),
+      expectedDate: '2026-12-20', applicant: '自营运营', createTime: '2026-12-16 09:20', status: 'ordered',
+      docCode: seed.find((d) => d.id === 'po_seed_stock_1')?.code,
+      remark: '自营补货申请已转采购单（入自有仓 + 寄存合作仓）',
+    },
+    {
+      /* 以销定采 · 已取消（订单改由平台仓发货） */
+      id: 'pa_seed_8', code: 'CGSQ-2612150001', source: 'shortage', kind: 'sales', allowDirect: true,
+      orderId: 'eo_self_confirmed_2', orderCode: 'XS-2612150002',
+      items: [
+        { productId: '1', productName: productNameOf('1'), spec: productSpecOf('1'), qty: 12, destination: 'customer' },
+        { productId: '13', productName: productNameOf('13'), spec: productSpecOf('13'), qty: 6, destination: 'customer' },
+      ],
+      expectedDate: '2026-12-18', applicant: '自营运营', createTime: '2026-12-15 10:10', status: 'cancelled',
+      remark: '订单改由平台仓发货，以销定采申请取消',
+    },
   ];
   /** 种子采购退货：基于真实种子采购单派生，覆盖待确认 / 已确认 / 待出库 / 退货中 / 待供货方 / 已完成 / 已取消 */
   const seedReturns: PurchaseReturnDoc[] = (() => {
@@ -734,6 +975,117 @@ export const usePurchaseStore = create<PurchaseState>()(persist((set, get) => {
     mk('pr_seed_7', 'CGTH-2612150002', 'po_seed_stock_1', '2', 1, 'cancelled', 'refund', false, '误操作发起，已撤回', '2026-12-15 10:10');
     return list;
   })();
+
+
+  /** 发货前校验：采购单已确认、先款后货须预付到账 */
+  const canShipCheck = (doc: PurchaseDoc): string | null => {
+    if (doc.confirmStatus !== 'confirmed') return '采购单尚未确认，不能发货';
+    if (prepayDueOf(doc) > 0 && !isPrepaidEnough(doc)) {
+      return `先款后货：预付款未到账，不能发货（已到账 ¥${prepaidOf(doc).toLocaleString()} / 发货前应付 ¥${prepayDueOf(doc).toLocaleString()}）`;
+    }
+    return null;
+  };
+  /** 一行按计划分配的剩余可发数量（无分配行的旧单按商品行剩余） */
+  const remainingOf = (doc: PurchaseDoc, productId: string, allocationId?: string) => {
+    const it = doc.items.find((x) => x.productId === productId);
+    if (!it) return 0;
+    if (!allocationId || !it.allocations?.length) return it.quantity - it.shippedQty;
+    const alloc = it.allocations.find((a) => a.id === allocationId);
+    if (!alloc) return 0;
+    const shipped = (doc.shipments ?? []).filter((s) => s.status !== 'void')
+      .reduce((s, sh) => s + sh.items.filter((x) => x.productId === productId && x.allocationId === allocationId).reduce((a, x) => a + x.qty, 0), 0);
+    return alloc.qty - shipped;
+  };
+  type ShipLine = { productId: string; qty: number; batchNo?: string; productionDate?: string; allocationId?: string };
+  const buildShipmentLines = (doc: PurchaseDoc, input: { items: ShipLine[] }) => {
+    const lines = input.items.filter((x) => x.qty > 0);
+    if (lines.length === 0) return { msg: '请填写本次发货数量', lines: [] as ShipLine[] };
+    for (const line of lines) {
+      const left = remainingOf(doc, line.productId, line.allocationId);
+      const name = productNameOf(line.productId);
+      if (left <= 0) return { msg: `${name} 该去向已无剩余可发数量`, lines: [] as ShipLine[] };
+      if (line.qty > left) return { msg: line.allocationId ? `${name} 本次发货数量超出该去向剩余可发（${left}）` : `${name} 本次发货数量超出剩余可发（${left}）`, lines: [] as ShipLine[] };
+    }
+    return { msg: '', lines };
+  };
+  /** 新建一张采购发货单并写入采购单（入仓 / 寄存加在途） */
+  const appendShipment = (doc: PurchaseDoc, shipment: PurchaseShipment, detail: string) => {
+    if (shipment.destination !== 'customer' && shipment.warehouseId) {
+      for (const l of shipment.items) useInventoryStore.getState().addInTransit(shipment.warehouseId!, l.productId, productNameOf(l.productId), l.qty);
+    }
+    patchDoc(doc.id, (d) => ({
+      ...d,
+      shipments: [...(d.shipments ?? []), shipment],
+      history: [...(d.history ?? []), { time: nowMin(), action: '登记发货', detail: `${shipment.code} · ${detail}` }],
+    }));
+  };
+  /** 寄存并代发的到货数量：发货单行对应「寄存并代发」的分配行 */
+  const dropshipLines = (doc: PurchaseDoc, shipment: PurchaseShipment, items: { productId: string; qty: number; allocationId?: string }[]) =>
+    items.filter((x) => {
+      const line = shipment.items.find((s) => s.productId === x.productId && (!x.allocationId || s.allocationId === x.allocationId || !s.allocationId));
+      const alloc = doc.items.find((i) => i.productId === x.productId)?.allocations?.find((a) => a.id === line?.allocationId);
+      return !!alloc?.consignDropship;
+    });
+  /** 寄存入库确认的落账：实存封顶、库存增加、应付确认、寄存并代发自动预留 */
+  const finishConsign = (doc: PurchaseDoc, shipment: PurchaseShipment, input: { items: { productId: string; qty: number; batchNo: string; productionDate?: string; allocationId?: string }[]; operator?: string }) => {
+    if (shipment.destination !== 'consign' || shipment.status !== 'pending_consign') return { ok: false, msg: '该发货单不在待寄存入库状态' };
+    if (!shipment.warehouseId) return { ok: false, msg: '缺少寄存合作仓' };
+    const items = input.items.filter((x) => x.qty > 0);
+    if (items.length === 0) return { ok: false, msg: '请填写实存数量' };
+    /* 同一商品可拆多条去向行：带分配行时按「商品 + 分配行」匹配发货单行 */
+    for (const x of items) {
+      const line = shipment.items.find((s) => s.productId === x.productId && (!x.allocationId || s.allocationId === x.allocationId || !s.allocationId));
+      if (!line) return { ok: false, msg: `${productNameOf(x.productId)} 不在本发货单内` };
+      if (line.qty - (line.signedQty ?? 0) <= 0) return { ok: false, msg: `${productNameOf(x.productId)} 已完成寄存入库` };
+      if (x.qty > line.qty) return { ok: false, msg: `${productNameOf(x.productId)} 实存数量（${x.qty}）不能超过发货数量（${line.qty}）` };
+      if (!x.batchNo?.trim()) return { ok: false, msg: `请填写${productNameOf(x.productId)}的实物批次号` };
+    }
+    const inbound = useInventoryStore.getState().postInbound({
+      type: 'consign', sourceCode: shipment.code, warehouseId: shipment.warehouseId,
+      operator: input.operator ?? doc.supplierName,
+      items: items.map((x) => ({
+        productId: x.productId, qty: x.qty, qualifiedQty: x.qty,
+        batchNo: x.batchNo, productionDate: x.productionDate,
+        cost: doc.items.find((i) => i.productId === x.productId)?.price ?? 0,
+      })),
+    });
+    for (const x of items) useInventoryStore.getState().reduceInTransit(shipment.warehouseId!, x.productId, x.qty);
+    /* 寄存并代发：入库确认即为履约单预留并生成待出库单 */
+    const drop = dropshipLines(doc, shipment, items);
+    const auto = drop.length > 0 ? autoReserve(doc, drop, shipment.warehouseId!) : { ok: false, msg: '', codes: [] as string[] };
+    patchDoc(doc.id, (d) => ({
+      ...d,
+      shipments: (d.shipments ?? []).map((s) => (s.id === shipment.id
+        ? {
+            ...s, status: 'pending_accept' as const, inboundCode: inbound.code,
+            ...(auto.codes.length > 0 ? { autoOutboundCode: auto.codes.join('、') } : {}),
+            items: s.items.map((x) => {
+              const got = items.find((y) => y.productId === x.productId && (!y.allocationId || y.allocationId === x.allocationId || !x.allocationId));
+              return got ? { ...x, batchNo: got.batchNo, productionDate: got.productionDate, arrivalQty: got.qty, qualifiedQty: got.qty, signedQty: got.qty } : x;
+            }),
+          }
+        : s)),
+      history: [...(d.history ?? []), { time: nowMin(), action: '确认寄存入库', detail: `${shipment.code} → ${inbound.code} · ${shipment.warehouseName}${auto.codes.length > 0 ? ` · 已自动生成出库单 ${auto.codes.join('、')}` : ''}` }],
+    }));
+    return { ok: true, msg: `寄存入库完成（${inbound.code}），寄存库存已增加${auto.codes.length > 0 ? `；已为履约单预留并生成出库单 ${auto.codes.join('、')}` : ''}` };
+  };
+
+
+  /** 采购单被拒绝 / 取消：申请回到待下单并标记「需重下」，对应数量回到履约单的待安排 */
+  const backToApplication = (docId: string, reason: string) => {
+    const doc = get().docs.find((d) => d.id === docId);
+    if (!doc?.applicationId) return;
+    set((s) => ({
+      applications: s.applications.map((a) => {
+        if (a.id !== doc.applicationId || a.status === 'cancelled') return a;
+        const items = doc.items.reduce((list, it) => {
+          const back = countedQtyOf(it);
+          return back > 0 ? list.map((x) => (x.productId === it.productId ? { ...x, qty: x.qty + back } : x)) : list;
+        }, a.items);
+        return { ...a, items, status: 'pending' as const, needRedo: true, remark: [a.remark, reason].filter(Boolean).join('；') };
+      }),
+    }));
+  };
 
   return {
     docs: seed,
@@ -785,108 +1137,92 @@ export const usePurchaseStore = create<PurchaseState>()(persist((set, get) => {
     createDocFromApplication: (id, input) => {
       const app = get().applications.find((a) => a.id === id);
       if (!app) return { ok: false, msg: '采购申请不存在' };
-      if (app.status !== 'pending') return { ok: false, msg: '该申请已处理' };
+      if (app.status !== 'pending' && app.status !== 'partial') return { ok: false, msg: '该申请已处理' };
       const isSales = app.kind === 'sales';
       const allowDirect = app.allowDirect ?? true;
-      /** 统一发货方式：申请已定类型时以此为准，否则用弹窗选择 */
-      const fallbackMode: 'warehouse' | 'direct' =
-        app.purchaseType === 'direct' ? 'direct' : app.purchaseType === 'inbound' ? 'warehouse' : (input.deliveryMode ?? 'warehouse');
-
-      /** 每行按「直发数量 / 入库数量」拆分（同一商品可同时直发与入库） */
-      const rows = app.items.map((it) => {
-        const override = input.items?.find((x) => x.productId === it.productId);
-        const price = override?.price || resolveSupplierQuote(input.supplierId, it.productId, it.productName).price;
-        let directQty = 0;
-        let warehouseQty = 0;
-        if (!isSales) {
-          warehouseQty = it.qty;
-        } else if (override && (override.directQty !== undefined || override.warehouseQty !== undefined)) {
-          directQty = Number(override.directQty ?? 0) || 0;
-          warehouseQty = Number(override.warehouseQty ?? 0) || 0;
-        } else {
-          const q = override?.quantity ?? it.qty;
-          const mode = override?.mode ?? fallbackMode;
-          if (mode === 'direct') directQty = q; else warehouseQty = q;
-        }
-        return { it, price, directQty, warehouseQty, totalQty: directQty + warehouseQty };
-      });
+      const inv = useInventoryStore.getState();
+      const allowSplit = supplierAllowsSplit(input.supplierId);
+      if (input.items.length === 0) return { ok: false, msg: '请至少勾选一个商品行' };
+      const nameOf = (productId: string) => productNameOf(productId);
 
       /* ── 校验（全部通过后再建单，避免只建成一半） ── */
-      if (rows.some((r) => !(r.price > 0))) {
-        return { ok: false, msg: `${productNameOf(rows.find((r) => !(r.price > 0))!.it.productId)} 缺少采购价（无报价时请手工填写）` };
-      }
-      if (isSales) {
-        if (rows.every((r) => r.totalQty <= 0)) return { ok: false, msg: '请填写本次采购数量' };
-        if (!allowDirect && rows.some((r) => r.directQty > 0)) return { ok: false, msg: '该申请不允许直发客户，请改为入库采购' };
-        if (rows.some((r) => r.totalQty < r.it.qty)) {
-          const bad = rows.find((r) => r.totalQty < r.it.qty)!;
-          return { ok: false, msg: `${bad.it.productName} 实际采购数量不能小于申请数量（${bad.it.qty}）` };
+      for (const row of input.items) {
+        const appItem = app.items.find((x) => x.productId === row.productId);
+        if (!appItem) return { ok: false, msg: `${nameOf(row.productId)} 不在采购申请内` };
+        if (!(row.price > 0)) return { ok: false, msg: `${nameOf(row.productId)} 缺少采购价（无报价时请手工填写）` };
+        if (!(row.quantity > 0)) return { ok: false, msg: `${nameOf(row.productId)} 采购数量必须大于 0` };
+        const caseQty = teaProducts.find((p) => p.id === row.productId)?.perBoxSpec?.quantity ?? 0;
+        if (row.fullCase && caseQty > 0 && row.quantity % caseQty !== 0) {
+          return { ok: false, msg: `${nameOf(row.productId)} 整箱采购数量必须是箱规（${caseQty}）的整数倍` };
         }
-        if (rows.some((r) => r.warehouseQty > 0) && !input.warehouseId && !app.items.some((it) => it.warehouseId)) {
-          return { ok: false, msg: '请选择入库采购的入仓仓' };
+        const allocs = row.allocations ?? [];
+        if (allocs.length === 0 || allocs.some((a) => !(a.qty > 0))) return { ok: false, msg: `请为 ${nameOf(row.productId)} 设置去向数量` };
+        const allocSum = allocs.reduce((s, a) => s + a.qty, 0);
+        if (allocSum !== row.quantity) return { ok: false, msg: `${nameOf(row.productId)} 去向数量合计（${allocSum}）必须等于采购数量（${row.quantity}）` };
+        const counted = allocs.filter((a) => a.counted).reduce((s, a) => s + a.qty, 0);
+        if (isSales && counted > appItem.qty) return { ok: false, msg: `${nameOf(row.productId)} 计入需求的数量（${counted}）不能超过申请数量（${appItem.qty}）` };
+        if (isSales && !allowSplit && row.fullCase && allocs.some((a) => a.destination === 'customer') && counted < row.quantity) {
+          return { ok: false, msg: `供货方不允许拆箱，${nameOf(row.productId)} 整箱采购只能整箱直发或整箱入自有仓` };
         }
-        if (rows.some((r) => r.totalQty > r.it.qty) && !input.surplusWarehouseId) {
-          return { ok: false, msg: '实际采购数量大于申请数量，请选择多余数量的收货仓' };
+        for (const a of allocs) {
+          if (a.destination !== 'customer' && !a.warehouseId) return { ok: false, msg: `请为 ${nameOf(row.productId)} 选择收货仓` };
+          if (a.consignDropship && a.destination !== 'consign') return { ok: false, msg: `${nameOf(row.productId)} 只有寄存去向可以寄存并代发` };
+          if (a.consignDropship && !a.counted) return { ok: false, msg: `${nameOf(row.productId)} 寄存并代发的数量必须计入需求` };
+          const wh = a.warehouseId ? inv.warehouses.find((w) => w.id === a.warehouseId) : undefined;
+          if (a.destination === 'consign') {
+            if (!wh || wh.category !== 'partner') return { ok: false, msg: `${nameOf(row.productId)} 寄存只能选择合作仓` };
+            if (wh.supplierId !== input.supplierId) return { ok: false, msg: `${nameOf(row.productId)} 寄存只能选择供货方 ${input.supplierName} 名下的仓` };
+            if (wh.acceptsConsignment === false) return { ok: false, msg: `${wh.name} 已关闭接受寄存，不能作为寄存仓` };
+          }
+          if (a.destination === 'own_warehouse' && (!wh || wh.category === 'partner')) {
+            return { ok: false, msg: `${nameOf(row.productId)} 入自有仓只能选择自有仓` };
+          }
+          if (isSales && !allowDirect && a.destination === 'customer') return { ok: false, msg: '该申请不允许直发客户，请改为入库或寄存' };
         }
       }
 
-      /** 拆成发货方式维度的采购行：同一商品直发 + 入库各生成一行 */
-      const pieces = rows.flatMap((r) => {
-        const surplus = Math.max(0, r.totalQty - r.it.qty);
-        const list: { it: PurchaseApplicationItem; price: number; mode: 'direct' | 'warehouse'; quantity: number; surplusQty: number }[] = [];
-        if (r.directQty > 0) list.push({ it: r.it, price: r.price, mode: 'direct', quantity: r.directQty, surplusQty: r.warehouseQty > 0 ? 0 : surplus });
-        if (r.warehouseQty > 0) list.push({ it: r.it, price: r.price, mode: 'warehouse', quantity: r.warehouseQty, surplusQty: surplus });
-        return list;
+      /* ── 建单：一张申请生成一张采购单（同一供货方），业务类型由行去向决定 ── */
+      const stamp = Date.now();
+      const items = input.items.map((row, idx) => {
+        const appItem = app.items.find((x) => x.productId === row.productId)!;
+        const caseQty = teaProducts.find((p) => p.id === row.productId)?.perBoxSpec?.quantity;
+        const counted = row.allocations.filter((a) => a.counted).reduce((s, a) => s + a.qty, 0);
+        const allocations: PurchaseAllocation[] = row.allocations.map((a, i) => ({
+          id: `al_${stamp}_${idx}_${i}`, destination: a.destination, qty: a.qty, counted: a.counted, consignDropship: a.consignDropship,
+          warehouseId: a.warehouseId, warehouseName: a.warehouseId ? inv.warehouses.find((w) => w.id === a.warehouseId)?.name : undefined,
+        }));
+        return {
+          productId: row.productId, productName: productNameOf(row.productId), spec: productSpecOf(row.productId),
+          quantity: row.quantity, shippedQty: 0, price: row.price, quotePrice: row.price, priceMode: 'quote' as PurchasePriceMode,
+          requestedQty: appItem.qty, caseQty, fullCase: !!row.fullCase,
+          surplusQty: Math.max(0, row.quantity - counted),
+          destination: allocations[0].destination, warehouseId: allocations[0].warehouseId, warehouseName: allocations[0].warehouseName,
+          allocations,
+        };
       });
-
-
-      const inv = useInventoryStore.getState();
-      const surplusWh = input.surplusWarehouseId ? inv.warehouses.find((w) => w.id === input.surplusWarehouseId) : undefined;
-      const made: PurchaseDoc[] = [];
-      for (const mode of ['direct', 'warehouse'] as const) {
-        const group = pieces.filter((r) => r.mode === mode);
-        if (group.length === 0) continue;
-        const items = group.map((r) => {
-          const whId = input.warehouseId ?? r.it.warehouseId;
-          const deliveryWarehouse = mode === 'direct' ? undefined : inv.warehouses.find((w) => w.id === whId);
-          return {
-            productId: r.it.productId,
-            quantity: r.quantity,
-            price: r.price,
-            requestedQty: r.it.qty,
-            destination: (mode === 'direct'
-              ? 'customer'
-              : (input.warehouseDestination ?? r.it.destination ?? 'own_warehouse') === 'consign' ? 'consign' : 'own_warehouse') as PurchaseShipmentDestination,
-            warehouseId: deliveryWarehouse?.id,
-            warehouseName: deliveryWarehouse?.name,
-            ...(r.surplusQty > 0 ? {
-              surplusQty: r.surplusQty,
-              surplusDestination: input.surplusDestination,
-              surplusWarehouseId: input.surplusWarehouseId,
-              surplusWarehouseName: surplusWh?.name,
-            } : {}),
-          };
-        });
-        const r = get().createDoc({
-          type: isSales ? 'sales' : 'stock',
-          source: isSales ? 'self' : 'manual',
-          supplierId: input.supplierId, supplierName: input.supplierName,
-          paymentStage: input.paymentStage ?? 'after_receipt', applicationId: id,
-          orderId: app.orderId, orderCode: app.orderCode, motherCode: app.orderCode,
-          deliveryMode: mode === 'direct' ? 'direct' : 'warehouse',
-          surplusDestination: isSales ? input.surplusDestination : undefined,
-          surplusWarehouseId: surplusWh?.id, surplusWarehouseName: surplusWh?.name,
-          requestedAmount: app.items.reduce((s, it) => s + it.qty, 0),
-          items,
-        });
-        if (!r.ok) return r;
-        if (r.doc) made.push(r.doc);
-      }
-      const codeText = made.map((d) => d.code).join('、');
-      set((s) => ({ applications: s.applications.map((a) => (a.id === id ? { ...a, status: 'ordered' as const, docCode: codeText } : a)) }));
-      return { ok: true, msg: `已生成采购单 ${codeText}`, doc: made[0], docs: made };
+      const r = get().createDoc({
+        type: isSales ? 'sales' : 'stock',
+        source: isSales ? 'self' : 'manual',
+        supplierId: input.supplierId, supplierName: input.supplierName,
+        paymentTerms: input.paymentTerms, applicationId: id,
+        orderId: app.orderId, orderCode: app.orderCode, motherCode: app.orderCode,
+        requestedAmount: app.items.reduce((s, it) => s + it.qty, 0),
+        items,
+      });
+      if (!r.ok) return r;
+      /* 未转出的商品行留在申请里 → 部分转单；全部转出 → 已转采购单 */
+      const converted = new Map(input.items.map((x) => [x.productId, x.allocations.filter((a) => a.counted).reduce((s, a) => s + a.qty, 0)]));
+      const rest = app.items
+        .map((it) => ({ ...it, qty: Math.max(0, it.qty - (converted.get(it.productId) ?? 0)) }))
+        .filter((it) => it.qty > 0);
+      const docCode = [app.docCode, r.doc!.code].filter(Boolean).join('、');
+      set((s) => ({
+        applications: s.applications.map((a) => (a.id === id
+          ? { ...a, items: rest, status: (rest.length > 0 ? 'partial' : 'ordered') as PurchaseApplication['status'], docCode, needRedo: false }
+          : a)),
+      }));
+      return { ok: true, msg: `已生成采购单 ${r.doc!.code}${rest.length > 0 ? `，申请剩余 ${rest.length} 个商品行待下单` : ''}`, doc: r.doc, docs: [r.doc!] };
     },
-
 
     /* ── 采购单 ── */
     createDoc: (input) => {
@@ -959,36 +1295,37 @@ export const usePurchaseStore = create<PurchaseState>()(persist((set, get) => {
       patchDoc(docId, (d) => ({ ...d, confirmStatus: 'confirmed', history: [...(d.history ?? []), { time: nowMin(), action: '合作商接单', detail: '采购单已确认' }] }));
       return { ok: true, msg: '采购单已确认' };
     },
-    rejectDoc: (docId, reason) => patchDoc(docId, (d) => ({
-      ...d, confirmStatus: 'rejected',
-      history: [...(d.history ?? []), { time: nowMin(), action: '拒绝接单', detail: reason || '供货方拒绝接单' }],
-    })),
+    rejectDoc: (docId, reason) => {
+      patchDoc(docId, (d) => ({
+        ...d, confirmStatus: 'rejected',
+        history: [...(d.history ?? []), { time: nowMin(), action: '拒绝接单', detail: reason || '供货方拒绝接单' }],
+      }));
+      backToApplication(docId, '供货方拒绝接单，需重新下单');
+    },
     cancelDoc: (docId) => {
       const doc = get().docs.find((d) => d.id === docId);
       if (!doc) return { ok: false, msg: '采购单不存在' };
       if (doc.items.some((it) => (it.shippedQty ?? 0) > 0)) return { ok: false, msg: '已发货的采购单不能取消，请走采购退货' };
+      if (prepaidOf(doc) > 0) return { ok: false, msg: '已有预付款到账，请先与供货方处理退款再取消采购单' };
       patchDoc(docId, (d) => ({
         ...d, confirmStatus: 'cancelled',
         history: [...(d.history ?? []), { time: nowMin(), action: '取消采购单', detail: '未发货，取消采购单' }],
       }));
+      backToApplication(docId, '采购单已取消，需重新下单');
       return { ok: true, msg: '采购单已取消' };
     },
 
     registerShipmentByDoc: (docId, input) => {
       const doc = get().docs.find((d) => d.id === docId);
       if (!doc) return { ok: false, msg: '采购单不存在' };
-      if (doc.confirmStatus !== 'confirmed') return { ok: false, msg: '采购单尚未确认，不能发货' };
-      if (!['own_warehouse', 'consign'].includes(input.destination) && (!input.logisticsCompany?.trim() || !input.trackingNo?.trim())) {
+      const blocked = canShipCheck(doc);
+      if (blocked) return { ok: false, msg: blocked };
+      if (input.destination !== 'customer' && !input.warehouseId) return { ok: false, msg: '请选择收货仓' };
+      if (input.destination === 'customer' && (!input.logisticsCompany?.trim() || !input.trackingNo?.trim())) {
         return { ok: false, msg: '直发客户请填写物流公司与物流单号' };
       }
-      if (input.destination !== 'customer' && !input.warehouseId) return { ok: false, msg: '请选择收货仓' };
-      const lines = input.items.filter((x) => x.qty > 0);
-      if (lines.length === 0) return { ok: false, msg: '请填写本次发货数量' };
-      for (const line of lines) {
-        const it = doc.items.find((x) => x.productId === line.productId);
-        if (!it) return { ok: false, msg: '商品不在采购单内' };
-        if (line.qty > it.quantity - it.shippedQty) return { ok: false, msg: `${it.productName} 本次发货数量超出剩余可发（${it.quantity - it.shippedQty}）` };
-      }
+      const { msg, lines } = buildShipmentLines(doc, input);
+      if (msg) return { ok: false, msg };
       const wh = input.warehouseId ? useInventoryStore.getState().warehouses.find((w) => w.id === input.warehouseId) : undefined;
       const seq = (doc.shipments?.length ?? 0) + 1;
       const shipment: PurchaseShipment = {
@@ -999,9 +1336,11 @@ export const usePurchaseStore = create<PurchaseState>()(persist((set, get) => {
         receiverName: input.destination === 'customer' ? '客户收货人' : undefined,
         items: lines.map((l) => {
           const it = doc.items.find((x) => x.productId === l.productId)!;
+          const alloc = it.allocations?.find((a) => a.id === l.allocationId);
           return {
             productId: l.productId, productName: it.productName, spec: it.spec, qty: l.qty,
             batchNo: l.batchNo, productionDate: l.productionDate,
+            allocationId: l.allocationId, counted: alloc ? alloc.counted : undefined,
             arrivalQty: 0, qualifiedQty: 0, signedQty: 0,
           };
         }),
@@ -1012,59 +1351,95 @@ export const usePurchaseStore = create<PurchaseState>()(persist((set, get) => {
         payableConfirmed: false, payableAmount: 0,
         createTime: nowMin(), operator: input.operator ?? '采购员',
       };
-      if (input.destination !== 'customer') {
-        for (const l of lines) useInventoryStore.getState().addInTransit(wh!.id, l.productId, productNameOf(l.productId), l.qty);
-      } else if (doc.childOrderCode && doc.childOrderCode !== '—') {
+      if (input.destination === 'customer' && doc.childOrderCode && doc.childOrderCode !== '—') {
         /* 底层发货单据（内部 ID，一个发货单据可贯穿采购与销售）对外统一按履约单号关联 */
         const fulCode = fulfillmentNoOf(doc.childOrderCode);
         useInventoryStore.getState().addSalesShipment({
           code: shipment.code,
           orderCode: fulCode, purchaseShipmentCode: shipment.code,
           logisticsCompany: shipment.logisticsCompany ?? '—', trackingNo: shipment.trackingNo ?? '—',
-          items: shipment.items.map((x) => ({ productId: x.productId, productName: x.productName, qty: x.qty })),
+          items: shipment.items.filter((x) => x.counted !== false).map((x) => ({ productId: x.productId, productName: x.productName, qty: x.qty })),
         });
         shipment.salesFulfillmentCode = fulCode;
       }
-      patchDoc(docId, (d) => ({
-        ...d,
-        shipments: [...(d.shipments ?? []), shipment],
-        history: [...(d.history ?? []), { time: nowMin(), action: '登记发货', detail: `${shipment.code} · ${input.destination === 'customer' ? '直发客户' : input.destination === 'consign' ? '寄存合作仓' : '入自有仓'} · ${lines.reduce((s, x) => s + x.qty, 0)} 件` }],
-      }));
-      return { ok: true, msg: `采购发货单 ${shipment.code} 已生成` };
+      appendShipment(doc, shipment, `${PURCHASE_DESTINATION_LABELS[input.destination]} · ${lines.reduce((s, x) => s + x.qty, 0)} 件`);
+      return { ok: true, msg: `采购发货单 ${shipment.code} 已生成`, shipment };
+    },
+
+    /** 原地寄存：登记寄存发货与确认寄存入库合成一步 */
+    registerConsignInbound: (docId, input) => {
+      const doc = get().docs.find((d) => d.id === docId);
+      if (!doc) return { ok: false, msg: '采购单不存在' };
+      const blocked = canShipCheck(doc);
+      if (blocked) return { ok: false, msg: blocked };
+      if (input.items.some((l) => !l.batchNo?.trim())) return { ok: false, msg: '请填写实物批次号' };
+      const r = get().registerShipmentByDoc(docId, { destination: 'consign', warehouseId: input.warehouseId, items: input.items, operator: input.operator });
+      if (!r.ok || !r.shipment) return r;
+      const fresh = get().docs.find((d) => d.id === docId)!;
+      const shipment = fresh.shipments!.find((s) => s.id === r.shipment!.id)!;
+      const c = finishConsign(fresh, shipment, input);
+      if (!c.ok) {
+        /* 入库失败则作废刚登记的发货单，回退在途 */
+        patchDoc(docId, (d) => ({
+          ...d,
+          shipments: (d.shipments ?? []).map((s) => (s.id === r.shipment!.id ? { ...s, status: 'void' as const } : s)),
+        }));
+        for (const l of r.shipment!.items) useInventoryStore.getState().reduceInTransit(r.shipment!.warehouseId!, l.productId, l.qty);
+      }
+      return c;
+    },
+
+    /** 按计划一键发货：入库 / 寄存的未发分配按去向 + 收货仓各生成一张发货单；直发需填物流，返回待手工登记的直发数量 */
+    shipByPlan: (docId, operator) => {
+      const doc = get().docs.find((d) => d.id === docId);
+      if (!doc) return { ok: false, msg: '采购单不存在', made: 0 };
+      const blocked = canShipCheck(doc);
+      if (blocked) return { ok: false, msg: blocked, made: 0 };
+      const groups = new Map<string, { destination: PurchaseShipmentDestination; warehouseId?: string; items: { productId: string; qty: number; allocationId: string }[] }>();
+      for (const it of doc.items) {
+        for (const a of it.allocations ?? []) {
+          const left = remainingOf(doc, it.productId, a.id);
+          if (left <= 0 || a.destination === 'customer') continue;
+          const key = `${a.destination}|${a.warehouseId ?? ''}`;
+          const g = groups.get(key) ?? { destination: a.destination, warehouseId: a.warehouseId, items: [] };
+          g.items.push({ productId: it.productId, qty: left, allocationId: a.id });
+          groups.set(key, g);
+        }
+      }
+      let made = 0;
+      const stamp = nowMin().replace(/[-: ]/g, '').slice(2, 12);
+      for (const g of groups.values()) {
+        if (g.destination === 'consign') {
+          /* 原地寄存一步完成 */
+          const r = get().registerConsignInbound(docId, {
+            warehouseId: g.warehouseId!, operator,
+            items: g.items.map((x) => ({ productId: x.productId, qty: x.qty, allocationId: x.allocationId, batchNo: `B${stamp}` })),
+          });
+          if (r.ok) made += 1;
+        } else {
+          const r = get().registerShipmentByDoc(docId, {
+            destination: 'own_warehouse', warehouseId: g.warehouseId, operator, items: g.items,
+            logisticsCompany: '供货方发货', trackingNo: `AUTO-${stamp}-${made + 1}`,
+          });
+          if (r.ok) made += 1;
+        }
+      }
+      const directLeft = doc.items.reduce((s, it) => s + (it.allocations ?? []).filter((a) => a.destination === 'customer').reduce((a, x) => a + remainingOf(doc, it.productId, x.id), 0), 0);
+      return { ok: true, msg: `已按计划生成 ${made} 张发货单${directLeft > 0 ? `；直发 ${directLeft} 件需填写物流后登记发货` : ''}`, made };
     },
 
     confirmConsignInbound: (docId, shipmentId, input) => {
       const doc = get().docs.find((d) => d.id === docId);
       const shipment = doc?.shipments?.find((x) => x.id === shipmentId);
       if (!doc || !shipment) return { ok: false, msg: '采购发货单不存在' };
-      if (shipment.destination !== 'consign' || shipment.status !== 'pending_consign') return { ok: false, msg: '该发货单不在待寄存入库状态' };
-      if (!shipment.warehouseId) return { ok: false, msg: '缺少寄存合作仓' };
-      const items = input.items.filter((x) => x.qty > 0);
-      if (items.length === 0) return { ok: false, msg: '请填写实存数量' };
-      const inbound = useInventoryStore.getState().postInbound({
-        type: 'consign', sourceCode: shipment.code, warehouseId: shipment.warehouseId,
-        operator: input.operator ?? doc.supplierName,
-        items: items.map((x) => ({
-          productId: x.productId, qty: x.qty, qualifiedQty: x.qty,
-          batchNo: x.batchNo, productionDate: x.productionDate,
-          cost: doc.items.find((i) => i.productId === x.productId)?.price ?? 0,
-        })),
-      });
-      for (const x of items) useInventoryStore.getState().reduceInTransit(shipment.warehouseId!, x.productId, x.qty);
-      patchDoc(docId, (d) => ({
-        ...d,
-        shipments: (d.shipments ?? []).map((s) => (s.id === shipmentId
-          ? {
-              ...s, status: 'pending_accept', inboundCode: inbound.code,
-              items: s.items.map((x) => {
-                const got = items.find((y) => y.productId === x.productId);
-                return got ? { ...x, batchNo: got.batchNo, productionDate: got.productionDate, arrivalQty: got.qty, qualifiedQty: got.qty, signedQty: got.qty } : x;
-              }),
-            }
-          : s)),
-        history: [...(d.history ?? []), { time: nowMin(), action: '确认寄存入库', detail: `${shipment.code} → ${inbound.code} · ${shipment.warehouseName}` }],
-      }));
-      return { ok: true, msg: `寄存入库完成（${inbound.code}），寄存库存已增加` };
+      return finishConsign(doc, shipment, input);
+    },
+
+    autoReserveByShipment: (docId, shipmentId, items) => {
+      const doc = get().docs.find((d) => d.id === docId);
+      const shipment = doc?.shipments?.find((x) => x.id === shipmentId);
+      if (!doc || !shipment || !shipment.warehouseId) return { ok: false, msg: '采购发货单不存在', codes: [] };
+      return autoReserve(doc, items.filter((x) => x.counted !== false), shipment.warehouseId);
     },
 
     confirmPayable: (docId, shipmentId, input) => {
@@ -1096,24 +1471,69 @@ export const usePurchaseStore = create<PurchaseState>()(persist((set, get) => {
       return { ok: true, msg: `应付已确认（¥${payableAmount.toLocaleString()}）` };
     },
 
-    closeShortage: (docId, shipmentId) => {
+    /** 关闭短少：核减采购单该行数量，发货单按实到完结；履约单的采购中随之回到待安排。传入实到数量时可在未确认应付前直接关闭 */
+    closeShortage: (docId, shipmentId, input) => {
       const doc = get().docs.find((d) => d.id === docId);
       const shipment = doc?.shipments?.find((x) => x.id === shipmentId);
       if (!doc || !shipment) return { ok: false, msg: '采购发货单不存在' };
+      if (shipment.payableConfirmed && !input) return { ok: false, msg: '该发货单已确认应付' };
       const priceOf = (productId: string) => doc.items.find((i) => i.productId === productId)?.price ?? 0;
+      const receivedOf = (x: PurchaseShipmentItem) => input?.items.find((y) => y.productId === x.productId)?.signedQty
+        ?? (shipment.destination === 'own_warehouse' ? (x.qualifiedQty ?? 0) : (x.signedQty ?? 0));
       const items = shipment.items.map((x) => ({
-        ...x,
-        signedQty: shipment.destination === 'own_warehouse' ? (x.qualifiedQty ?? 0) : (x.signedQty ?? 0),
+        ...x, signedQty: receivedOf(x),
+        ...(shipment.destination === 'own_warehouse' ? { arrivalQty: x.arrivalQty || receivedOf(x), qualifiedQty: receivedOf(x) } : {}),
       }));
       const payableAmount = items.reduce((s, x) => s + (x.signedQty ?? 0) * priceOf(x.productId), 0);
       patchDoc(docId, (d) => ({
         ...d,
-        shipments: (d.shipments ?? []).map((s) => (s.id === shipmentId ? { ...s, status: 'accepted', payableConfirmed: true, payableAmount, items, diffNote: '已关闭短少部分' } : s)),
+        items: d.items.map((it) => {
+          const line = items.find((x) => x.productId === it.productId);
+          const shortage = line ? Math.max(0, line.qty - (line.signedQty ?? 0)) : 0;
+          return shortage > 0 ? cutPlan(it, shortage) : it;
+        }),
+        shipments: (d.shipments ?? []).map((s) => (s.id === shipmentId ? { ...s, status: 'accepted' as const, payableConfirmed: true, payableAmount, items, diffNote: '已关闭短少部分，采购数量按实到核减' } : s)),
+        history: [...(d.history ?? []), { time: nowMin(), action: '关闭短少', detail: `${shipment.code} 按实到数量完结，差额不补发` }],
       }));
       return { ok: true, msg: '已关闭短少部分，发货单完结' };
     },
 
     settleDoc: (docId) => patchDoc(docId, (d) => ({ ...d, settleStatus: 'settled', status: 'settled' })),
+    patchSettle: (docId, status) => patchDoc(docId, (d) => ({ ...d, settleStatus: status })),
+
+    registerPrepayment: (docId, input) => {
+      const doc = get().docs.find((d) => d.id === docId);
+      if (!doc) return { ok: false, msg: '采购单不存在' };
+      const due = prepayDueOf(doc);
+      if (due <= 0) return { ok: false, msg: '该采购单不是先款后货，无需登记预付款' };
+      const paid = prepaidOf(doc);
+      if (!(input.amount > 0)) return { ok: false, msg: '预付款金额须大于 0' };
+      if (paid + input.amount > due + 0.001) return { ok: false, msg: `预付款超出发货前应付（剩余 ¥${(due - paid).toLocaleString()}）` };
+      const pay = { id: `ppay_${Date.now()}`, amount: input.amount, date: input.date, method: input.method, voucher: input.voucher, operator: input.operator, remark: input.remark };
+      const enough = paid + input.amount >= due - 0.001;
+      patchDoc(docId, (d) => ({
+        ...d,
+        prepayments: [...(d.prepayments ?? []), pay],
+        history: [...(d.history ?? []), { time: nowMin(), action: '预付款到账', detail: `¥${input.amount.toLocaleString()}${enough ? ' · 已达到发货前应付，可以发货' : ''}` }],
+      }));
+      return { ok: true, msg: `预付款 ¥${input.amount.toLocaleString()} 已登记${enough ? '，采购单已预付，可以发货' : `（累计 ¥${(paid + input.amount).toLocaleString()} / 发货前应付 ¥${due.toLocaleString()}）`}` };
+    },
+
+    updatePaymentTerms: (docId, terms) => {
+      const doc = get().docs.find((d) => d.id === docId);
+      if (!doc) return { ok: false, msg: '采购单不存在' };
+      if ((doc.shipments ?? []).some((s) => s.payableConfirmed)) return { ok: false, msg: '已有确认应付的发货单，付款条件不能再改' };
+      if (prepaidOf(doc) > 0 && terms.method !== 'prepay') return { ok: false, msg: '已有预付款到账，不能改为后付款' };
+      const ratio = Math.round(doc.amount * (terms.prepaidRatio ?? 100) / 100);
+      if (terms.method === 'prepay' && prepaidOf(doc) > ratio + 0.001) return { ok: false, msg: '预付比例调低后已付预付款超过发货前应付，请先处理多付部分' };
+      patchDoc(docId, (d) => ({
+        ...d,
+        paymentTerms: terms, paymentStage: terms.method === 'prepay' ? 'prepay' : 'after_receipt',
+        history: [...(d.history ?? []), { time: nowMin(), action: '修改付款条件', detail: paymentTermsLabel(terms) }],
+      }));
+      return { ok: true, msg: '付款条件已更新' };
+    },
+
 
     /* ── 采购退货 ── */
     createReturn: ({ docId, shipmentId, items, reason, scheme = 'refund', source = 'manual', operator }) => {
@@ -1171,17 +1591,8 @@ export const usePurchaseStore = create<PurchaseState>()(persist((set, get) => {
         const r = useInventoryStore.getState().approveOtherIo(created.id);
         if (!r.ok) return r;
       }
-      // 冲减采购单行已退数量
-      if (doc) {
-        patchDoc(doc.id, (d) => ({
-          ...d,
-          items: d.items.map((it) => {
-            const line = ret.items.find((x) => x.productId === it.productId);
-            return line ? { ...it, returnedQty: (it.returnedQty ?? 0) + line.qty } : it;
-          }),
-          history: [...(d.history ?? []), { time: nowMin(), action: '采购退货出库', detail: `${ret.code} · ${input.logisticsCompany} ${input.trackingNo}` }],
-        }));
-      }
+      // 退款方案冲减应付（三级：未进结算单冲采购单；进了结算单由结算单联动加负数调整行）
+      if (doc) patchDoc(doc.id, (d) => deductReturn(d, ret));
       set((s) => ({ returns: s.returns.map((r) => (r.id === id ? { ...r, status: 'returning' as const } : r)) }));
       return { ok: true, msg: '退货出库完成，库存已减少，等待供货方确认收货' };
     },
@@ -1208,20 +1619,15 @@ export const usePurchaseStore = create<PurchaseState>()(persist((set, get) => {
           }
         }
       }
+      /* 已退数量只在冲减时记一次（出库时已记过的不再重复） */
       if (doc) {
-        patchDoc(doc.id, (d) => ({
-          ...d,
-          returnedQty: d.items.reduce((s, it) => s + (it.returnedQty ?? 0), 0),
-          payableAmount: Math.max(0, (d.payableAmount ?? 0) - ret.amount),
-          history: [...(d.history ?? []), { time: nowMin(), action: '采购退货完成', detail: `${ret.code} 冲减应付 ¥${ret.amount.toLocaleString()}` }],
-          items: d.items.map((it) => {
-            const line = ret.items.find((x) => x.productId === it.productId);
-            return line ? { ...it, returnedQty: (it.returnedQty ?? 0) + line.qty } : it;
-          }),
-        }));
+        patchDoc(doc.id, (d) => {
+          const next = deductReturn(d, ret);
+          return { ...next, history: [...(d.history ?? []), { time: nowMin(), action: '采购退货完成', detail: `${ret.code}${ret.scheme === 'refund' ? ` 冲减应付 ¥${ret.amount.toLocaleString()}` : ' · 换货方案不冲减应付'}` }] };
+        });
       }
       set((s) => ({ returns: s.returns.map((r) => (r.id === id ? { ...r, status: 'done' as const } : r)) }));
-      return { ok: true, msg: `退货完成，应付已冲减 ¥${ret.amount.toLocaleString()}` };
+      return { ok: true, msg: ret.scheme === 'refund' ? `退货完成，应付已冲减 ¥${ret.amount.toLocaleString()}` : '退货完成（换货方案，不冲减应付）' };
     },
     cancelReturn: (id) => set((s) => ({ returns: s.returns.map((r) => (r.id === id && r.status === 'pending' ? { ...r, status: 'cancelled' as const } : r)) })),
 
@@ -1423,7 +1829,8 @@ export const usePurchaseStore = create<PurchaseState>()(persist((set, get) => {
   /* 采购单需跨工作台标签页共享：管理后台新建后，合作商工作台新标签页可直接看到 */
   name: 'dacha-purchase-store',
   storage: createJSONStorage(() => localStorage),
-  version: 2,
+  /* 升级版本号以重置旧缓存：付款条件、计划分配、预付款等新字段按新口径重新生成示例数据 */
+  version: 4,
   partialize: (s) => ({ docs: s.docs, applications: s.applications, returns: s.returns }),
 }));
 

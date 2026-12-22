@@ -47,7 +47,7 @@ export default function PurchaseOverview() {
       <div className="content-body">
         <div style={{ display: 'flex', gap: 'var(--space-3)', flexWrap: 'wrap', marginBottom: 'var(--space-4)' }}>
           {card('待确认采购单', String(stats.pending), '等待供货方接单 / 采购员代确认', () => navigate('/purchase/purchase-orders'))}
-          {card('待对账', String(stats.reconcile), '应付已确认，等待生成采购结算单', () => navigate('/purchase/purchase-order-settlement'))}
+          {card('待对账', String(stats.reconcile), '应付已确认，等待生成采购结算单', () => navigate('/purchase/purchase-statements?view=po'))}
           {card('在途采购金额', money(stats.amount), '已确认 / 待确认采购单合计', () => navigate('/purchase/purchase-orders'))}
           {card('待收货发货单', String(stats.pendingReceipt), '入自有仓、还在途', () => navigate('/inventory/inventory-purchase-receipt'))}
           {card('待确认应付', String(stats.pendingPayable), '直发 / 寄存发货单待交付确认', () => navigate('/purchase/direct-delivery-confirm'))}

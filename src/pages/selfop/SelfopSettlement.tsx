@@ -86,7 +86,7 @@ export default function SelfopSettlement() {
               <span key="t" className="cell-muted" style={{ fontSize: 'var(--text-sm)', whiteSpace: 'nowrap' }}>{doneAt}</span>,
               <div key="act" className="row-actions">
                 {pos.length > 0 && !allSettled && (
-                  <Button size="sm" variant="ghost" onClick={() => navigate("/purchase/purchase-order-settlement")}>去采购单结算 →</Button>
+                  <Button size="sm" variant="ghost" onClick={() => navigate("/purchase/purchase-statements?view=po")}>去采购单结算 →</Button>
                 )}
                 {allSettled && <span style={{ fontSize: 'var(--text-xs)', color: 'var(--color-neutral-400)' }}>已完结</span>}
               </div>,

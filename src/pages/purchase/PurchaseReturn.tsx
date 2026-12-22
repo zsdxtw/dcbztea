@@ -9,6 +9,7 @@ import Card from '../../components/common/Card';
 import Table from '../../components/common/Table';
 import Button from '../../components/common/Button';
 import { usePurchaseStore } from '../../stores/purchaseStore';
+import { completePurchaseReturn } from '../../utils/outboundFlow';
 import { productDisplayName } from '../../utils/productSpec';
 
 const money = (n: number) => `¥${Math.round(n).toLocaleString()}`;
@@ -82,7 +83,7 @@ export default function PurchaseReturn() {
                   {r.status === 'pending' && <Button size="sm" onClick={() => { const x = usePurchaseStore.getState().confirmReturn(r.id); if (!x.ok) alert(x.msg); }}>确认</Button>}
                   {r.status === 'pending' && <Button size="sm" variant="ghost" onClick={() => usePurchaseStore.getState().cancelReturn(r.id)}>取消</Button>}
                   {r.status === 'pending_outbound' && <Button size="sm" onClick={() => navigate('/inventory/inventory-purchase-return-outbound')}>去出库</Button>}
-                  {['returning', 'pending_supplier'].includes(r.status) && <Button size="sm" onClick={() => { const x = usePurchaseStore.getState().completeReturn(r.id); if (!x.ok) alert(x.msg); }}>代确认收货</Button>}
+                  {['returning', 'pending_supplier'].includes(r.status) && <Button size="sm" onClick={() => { const x = completePurchaseReturn(r.id); if (!x.ok) alert(x.msg); else alert(x.msg); }}>代确认收货</Button>}
                 </div>,
               ];
             })}

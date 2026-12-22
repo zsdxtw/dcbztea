@@ -17,6 +17,7 @@ import { useSettlementStore } from '../../stores/settlementStore';
 import { useSupplierStore } from '../../stores/supplierStore';
 import { TRANSFER_SOURCE_LABELS } from '../../data/externalOrders';
 import { PARTNER_ORDER_STATUS_LABELS } from '../../data/partner';
+import { purchaseNetOf, purchasePaidOf, purchaseUnpaidOf } from '../../types';
 import type { PurchaseStatement } from '../../types';
 
 const PS_STATUS_LABELS: Record<string, string> = { pending: '待确认', confirmed: '对账中', disputed: '有异议', closed: '已办结' };
@@ -82,7 +83,7 @@ export default function PartnerSettlement() {
   /** 汇总（对账单口径：待付 = 在途对账单未付余额 + 未入对账单的已签收采购单） */
   const openUnpaid = myStatements
     .filter((s) => s.status !== 'closed')
-    .reduce((sum, s) => sum + Math.max(0, s.amount - s.payments.reduce((acc, p) => acc + p.amount, 0)), 0);
+    .reduce((sum, s) => sum + purchaseUnpaidOf(s), 0);
   const eligibleAmount = eligiblePos.reduce((sum, d) => sum + d.amount, 0);
   const totalSettle = openUnpaid + eligibleAmount;
   const settledAmount = myStatements.filter((s) => s.status === 'closed').reduce((sum, s) => sum + s.amount, 0);
@@ -90,6 +91,16 @@ export default function PartnerSettlement() {
   const confirmStatement = (id: string) => {
     const res = store.getState().confirmPurchaseStatement(id);
     flash(res.msg);
+  };
+  /** 提出异议：平台调整明细后可再次确认 */
+  const [disputeTarget, setDisputeTarget] = useState<PurchaseStatement | null>(null);
+  const [disputeReason, setDisputeReason] = useState('');
+  const submitDispute = () => {
+    if (!disputeTarget) return;
+    if (!disputeReason.trim()) { flash('请填写异议原因'); return; }
+    const res = store.getState().disputePurchaseStatement(disputeTarget.id, disputeReason, disputeTarget.supplierName);
+    flash(res.msg);
+    if (res.ok) setDisputeTarget(null);
   };
 
   return (
@@ -137,19 +148,20 @@ export default function PartnerSettlement() {
 
       <div className="pk-table-panel">
         <Table
-          headers={['对账单号', '账期', '采购单数', '应付金额', '已付款', '未付余额', '状态', '操作']}
+          headers={['对账单号', '账期', '采购单数', '结算金额', '已预付 + 已付', '待付款', '状态', '操作']}
           rows={pagedStatements.map((s) => {
-            const paid = s.payments.reduce((acc, p) => acc + p.amount, 0);
+            const paid = purchasePaidOf(s);
             return [
               <span key="code" className="cell-mono-emph">{s.code}</span>,
               <span key="period" className="cell-emph">{s.period}</span>,
               <span key="cnt" className="mono">{s.lines.length} 张</span>,
-              <span key="oa" className="mono">¥{s.amount.toLocaleString()}</span>,
-              <span key="pd" className="mono" style={{ color: '#01795D' }}>¥{paid.toLocaleString()}</span>,
-              <span key="ub" className="mono" style={{ fontWeight: 'var(--font-semibold)', color: s.amount - paid > 0 ? '#B26A00' : 'var(--pk-accent)' }}>¥{Math.max(0, s.amount - paid).toLocaleString()}</span>,
+              <span key="oa" className="mono">¥{purchaseNetOf(s).toLocaleString()}</span>,
+              <span key="pd" className="mono" style={{ color: '#01795D' }}>¥{(s.carriedPrepaid + paid).toLocaleString()}</span>,
+              <span key="ub" className="mono" style={{ fontWeight: 'var(--font-semibold)', color: purchaseUnpaidOf(s) > 0 ? '#B26A00' : 'var(--pk-accent)' }}>¥{purchaseUnpaidOf(s).toLocaleString()}</span>,
               <Pill key="st" tone={PS_STATUS_TONE[s.status]}>{PS_STATUS_LABELS[s.status]}</Pill>,
               <div key="act" className="row-actions">
-                {s.status === 'pending' && <Button size="sm" onClick={() => confirmStatement(s.id)}>确认对账</Button>}
+                {(s.status === 'pending' || s.status === 'disputed') && <Button size="sm" onClick={() => confirmStatement(s.id)}>{s.status === 'disputed' ? '再次确认对账' : '确认对账'}</Button>}
+                {(s.status === 'pending' || s.status === 'disputed') && <Button size="sm" variant="ghost" onClick={() => { setDisputeTarget(s); setDisputeReason(''); }}>提出异议</Button>}
                 <Button size="sm" variant="ghost" onClick={() => setSelected(s)}>查看</Button>
               </div>,
             ];
@@ -162,6 +174,23 @@ export default function PartnerSettlement() {
         )}
         <Pagination total={filtered.length} page={currentPage} pageSize={pageSize} onPage={setCurrentPage} onPageSize={setPageSize} label="张对账单" />
       </div>
+
+      {/* 提出异议：平台调整明细后可再次确认 */}
+      {disputeTarget && (
+        <div className="category-dialog-overlay" onClick={() => setDisputeTarget(null)}>
+          <div className="category-dialog" onClick={(e) => e.stopPropagation()} style={{ width: 520, maxWidth: '94vw' }}>
+            <div style={{ fontSize: 18, fontWeight: 600, marginBottom: 12 }}>提出异议 · {disputeTarget.code}</div>
+            <div style={{ fontSize: 13, color: 'var(--color-neutral-500)', marginBottom: 12, lineHeight: 1.7 }}>
+              异议原因会同步给平台，平台可调整明细（移出采购单、修正金额）后请你再次确认对账。
+            </div>
+            <textarea className="filter-input" style={{ width: '100%', minHeight: 90 }} value={disputeReason} onChange={(e) => setDisputeReason(e.target.value)} placeholder="如：数量与签收不符、金额有误" />
+            <div style={{ display: 'flex', justifyContent: 'flex-end', gap: 12, marginTop: 12 }}>
+              <Button variant="ghost" onClick={() => setDisputeTarget(null)}>关闭</Button>
+              <Button disabled={!disputeReason.trim()} onClick={submitDispute}>提交异议</Button>
+            </div>
+          </div>
+        </div>
+      )}
 
       {/* 订单分发 · 我名下订单结算进度（采购单口径） */}
       <div className="pk-panel">

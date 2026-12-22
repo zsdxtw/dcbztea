@@ -72,6 +72,7 @@ const EMPTY_ADD_DRAFT: SupplierItem = {
   bankAccount: { accountName: '', accountNo: '', bankName: '', bankNo: '', remark: '' },
   shippingSettlement: 'free',
   supportDropship: false,
+  allowSplit: true,
   qualificationStatus: 'pending',
   paymentTerms: '',
   deliveryCycle: '',
@@ -1106,6 +1107,7 @@ export default function PurchaseSuppliers() {
                 <InfoItem label="运费" mono>{selectedSupplier.shippingFee != null ? String(selectedSupplier.shippingFee) : '—'}</InfoItem>
                 <InfoItem label="运费备注">{selectedSupplier.shippingRemark || '—'}</InfoItem>
                 <InfoItem label="一件代发">{selectedSupplier.supportDropship ? '支持' : '不支持'}</InfoItem>
+                <InfoItem label="允许拆箱">{selectedSupplier.allowSplit === false ? '否（整箱采购只能整箱直发或整箱入自有仓）' : '是'}</InfoItem>
                 <InfoItem label="备注" span={3}>{selectedSupplier.remark || '—'}</InfoItem>
               </InfoGrid>
               </div>
@@ -1395,6 +1397,7 @@ export default function PurchaseSuppliers() {
             <div className="drawer-form-row">
               <div className="drawer-form-field"><label className="drawer-label">最低起订额(元)</label><input className="filter-input" placeholder="请输入" style={{ width: '100%' }} type="number" value={addDraft.minOrderAmount || ''} onChange={e => setAdd({ minOrderAmount: Number(e.target.value) || 0 })} /></div>
               <div className="drawer-form-field"><label className="drawer-label">一件代发</label><select className="filter-select" style={{ width: '100%' }} value={addDraft.supportDropship ? 'yes' : 'no'} onChange={e => setAdd({ supportDropship: e.target.value === 'yes' })}><option value="no">否</option><option value="yes">是</option></select></div>
+              <div className="drawer-form-field"><label className="drawer-label">允许拆箱</label><select className="filter-select" style={{ width: '100%' }} value={addDraft.allowSplit === false ? 'no' : 'yes'} onChange={e => setAdd({ allowSplit: e.target.value === 'yes' })} title="不允许时，整箱采购只能整箱直发或整箱入自有仓"><option value="yes">是</option><option value="no">否</option></select></div>
               <div className="drawer-form-field"><label className="drawer-label">快递费结算</label><select className="filter-select" style={{ width: '100%' }} value={addDraft.shippingSettlement} onChange={e => setAdd({ shippingSettlement: e.target.value as SupplierItem['shippingSettlement'] })}><option value="free">包邮</option><option value="not_free_fixed">不包邮(固定运费)</option><option value="not_free_ratio">不包邮(按比例)</option><option value="not_free_bear">不包邮(到付)</option></select></div>
             </div>
             <div className="drawer-form-row">

@@ -24,7 +24,10 @@ import type {
   PurchaseIncomingInvoice,
   PurchasePayment,
   PurchaseStatement,
+  PurchaseStatementAdjustment,
   PurchaseStatementLine,
+  PurchaseSettleStatus,
+  PurchaseDoc,
   ReceiptMethod,
   SalesStatement,
   StatementLine,
@@ -34,8 +37,9 @@ import type {
   InvoiceFile,
 } from '../types';
 import { externalOrderSeeds } from '../data/externalOrders';
+import { purchaseNetOf, purchaseInvoicedOf, purchasePaidOf, purchaseUnpaidOf } from '../types';
 import { useOrderFlowStore } from './orderFlowStore';
-import { usePurchaseStore } from './purchaseStore';
+import { usePurchaseStore, prepaidOf, dueDateOf } from './purchaseStore';
 
 const today = () => new Date().toISOString().slice(0, 10);
 const nowStamp = () => new Date().toISOString().slice(0, 16).replace('T', ' ');
@@ -70,28 +74,27 @@ export function statementOfOrder(statements: SalesStatement[], orderId: string):
   return statements.find((s) => s.lines.some((l) => l.orderId === orderId));
 }
 
-/** 采购单已付金额（按采购结算单付款 FIFO 分摊到行） */
+/** 采购单在结算单中的已付金额（结算单付款 FIFO 分摊到行 + 带入的已预付按行分摊） */
 export function purchasePaidOfPo(statements: PurchaseStatement[], poId: string): number {
   let paid = 0;
   for (const st of statements) {
     const idx = st.lines.findIndex((l) => l.poId === poId);
     if (idx < 0) continue;
     const line = st.lines[idx];
+    const paidSum = purchasePaidOf(st);
     const before = st.lines.slice(0, idx).reduce((acc, l) => acc + l.amount, 0);
-    const paidSum = st.payments.reduce((acc, p) => acc + p.amount, 0);
-    // 先款后货：预付款计入发货前应付额度；签收后付款按行分摊
-    const prepaidCover = st.paymentStage === 'prepaid' ? Math.min(st.prepaidAmount ?? 0, paidSum) : 0;
-    const pool = paidSum - before;
-    paid += Math.max(0, Math.min(line.amount, pool));
+    const pool = Math.max(0, paidSum - before);
+    const prepaidPool = Math.max(0, st.carriedPrepaid - before);
     if (st.status === 'closed') paid = Math.max(paid, line.amount);
-    else if (prepaidCover > 0 && idx === 0) paid = Math.max(paid, Math.min(line.amount, prepaidCover));
+    else paid += Math.max(0, Math.min(line.amount, Math.min(line.amount, pool) + Math.min(line.amount, prepaidPool)));
   }
   return paid;
 }
 
-/** 采购单所在采购结算单 */
+/** 采购单所在采购结算单（优先未办结的） */
 export function purchaseStatementOfPo(statements: PurchaseStatement[], poId: string): PurchaseStatement | undefined {
-  return statements.find((s) => s.lines.some((l) => l.poId === poId));
+  return statements.find((s) => s.status !== 'closed' && s.lines.some((l) => l.poId === poId))
+    ?? statements.find((s) => s.lines.some((l) => l.poId === poId));
 }
 
 /* ── 单号（前缀-6位创建日期YYMMDD+4位顺序号，日期与顺序号之间无横线；同日从 0001 开始、按现有最大序号 + 1 生成，删除不回收） ── */
@@ -199,13 +202,13 @@ function seedWallets() {
   ];
 }
 
-/** 采购结算单种子：合作商直发已签收 + 先款后货示例（覆盖有终端 / 无终端两种确认方式） */
+/** 采购结算单种子：合作商直发已签收（覆盖有终端的在线确认 + 收票付款办结） */
 function seedPurchaseStatements(): PurchaseStatement[] {
   const docs = usePurchaseStore.getState().docs.filter((d) => d.source === 'distribute');
   const first = docs[0];
   if (!first) return [];
   const list = docs.filter((d) => d.supplierId === first.supplierId).slice(0, 2);
-  const lines: PurchaseStatementLine[] = list.map((d) => ({ poId: d.id, poCode: d.code, orderCode: d.childOrderCode, amount: d.amount }));
+  const lines: PurchaseStatementLine[] = list.map((d) => ({ poId: d.id, poCode: d.code, orderCode: d.childOrderCode, amount: d.payableAmount ?? d.amount }));
   const amount = lines.reduce((s, l) => s + l.amount, 0);
   const out: PurchaseStatement[] = [{
     id: 'pstmt_seed_1',
@@ -219,48 +222,23 @@ function seedPurchaseStatements(): PurchaseStatement[] {
     paymentStage: 'after_receipt',
     invoices: [{ id: 'pinv_seed_1', invoiceNo: 'JP-20261001', amount, date: '2026-11-20' }],
     payments: [{ id: 'ppay_seed_1', amount, date: '2026-11-22', account: '招商银行基本户', remark: '按结算单全额付款核销' }],
+    adjustments: [],
+    carriedPrepaid: 0,
+    refunds: [],
     status: 'closed',
     createdBy: OPERATOR,
     confirmedBy: first.supplierName,
     confirmedAt: '2026-11-21 10:00',
+    dueDate: '2026-12-21',
     createdAt: '2026-11-20 09:00',
     closedAt: '2026-11-22 16:00',
     ops: [
       { time: '2026-11-20 09:00', operator: OPERATOR, action: '生成采购结算单', detail: `${lines.length} 张采购单 · ¥${amount.toLocaleString()}` },
       { time: '2026-11-21 10:00', operator: first.supplierName, action: '确认对账', detail: '合作商终端在线确认' },
       { time: '2026-11-20 11:00', operator: OPERATOR, action: '收票登记', detail: 'JP-20261001' },
-      { time: '2026-11-22 16:00', operator: OPERATOR, action: '付款核销', detail: `全额 ¥${amount.toLocaleString()} → 采购单已结算` },
+      { time: '2026-11-22 16:00', operator: OPERATOR, action: '付款核销', detail: `全额 ¥${amount.toLocaleString()} → 收票与付款均覆盖结算金额，已办结` },
     ],
   }];
-  // 先款后货示例：品牌商合作商（无终端）＋ 付款节点=发货前
-  const brand = usePurchaseStore.getState().docs.find((d) => d.supplierName.includes('品牌'));
-  const bDoc = brand ?? docs.find((d) => d.id !== first.id);
-  if (bDoc) {
-    out.push({
-      id: 'pstmt_seed_2',
-      code: 'CGJS-2611250001',
-      supplierId: bDoc.supplierId,
-      supplierName: bDoc.supplierName,
-      hasTerminal: false,
-      period: '先款后货（发货前预付）',
-      lines: [{ poId: bDoc.id, poCode: bDoc.code, orderCode: bDoc.childOrderCode, amount: bDoc.amount }],
-      amount: bDoc.amount,
-      paymentStage: 'prepaid',
-      prepaidAmount: bDoc.amount,
-      invoices: [],
-      payments: [{ id: 'ppay_seed_2', amount: bDoc.amount, date: '2026-11-25', account: '招商银行基本户', remark: '发货前全额预付' }],
-      status: 'confirmed',
-      createdBy: OPERATOR,
-      confirmedBy: '管理员（后台代确认 · 未开终端）',
-      confirmedAt: '2026-11-25 10:30',
-      createdAt: '2026-11-25 10:00',
-      ops: [
-        { time: '2026-11-25 10:00', operator: OPERATOR, action: '生成采购结算单（先款后货）', detail: `发货前应付 ¥${bDoc.amount.toLocaleString()}` },
-        { time: '2026-11-25 10:30', operator: '管理员（后台代确认）', action: '确认对账', detail: '未开合作商终端，后台代确认' },
-        { time: '2026-11-25 11:00', operator: OPERATOR, action: '付款登记（预付）', detail: `预付款 ¥${bDoc.amount.toLocaleString()} 已到账，可发货` },
-      ],
-    });
-  }
   return out;
 }
 
@@ -299,12 +277,24 @@ interface SettlementState {
   walletRecharge: (customerName: string, amount: number, note?: string) => OkResult;
   walletRefund: (customerName: string, amount: number, refCode?: string, note?: string) => OkResult;
 
-  /* ── 采购结算单：生成在采购·采购单结算，确认在合作商终端 / 采购·采购结算 ── */
-  generatePurchaseStatement: (input: { supplierId: string; supplierName: string; hasTerminal: boolean; poIds: string[]; period: string; paymentStage: 'prepaid' | 'after_receipt'; prepaidRatio?: number }) => { ok: boolean; msg: string; code?: string };
+  /* ── 采购结算单：生成在采购 › 采购对账结算，确认在合作商终端 / 采购对账结算 ── */
+  /** 生成采购结算单：明细行 = 采购单，金额 = 已确认应付；自动带入这些采购单的已预付 */
+  generatePurchaseStatement: (input: { supplierId: string; supplierName: string; hasTerminal: boolean; poIds: string[]; period: string }) => { ok: boolean; msg: string; code?: string };
   confirmPurchaseStatement: (id: string, operator?: string) => OkResult;
-  disputePurchaseStatement: (id: string, reason: string) => OkResult;
+  /** 提出异议（合作商终端 / 后台）：有异议的结算单可调整明细后再次确认 */
+  disputePurchaseStatement: (id: string, reason: string, operator?: string) => OkResult;
+  /** 调整明细：移出采购单、修正金额（冲减为负），仅「有异议」状态可操作 */
+  adjustPurchaseStatement: (id: string, input: { removePoIds?: string[]; amount?: number; reason: string }) => OkResult;
+  /** 收票登记：累计不超过结算金额 */
   registerIncomingInvoice: (id: string, input: { invoiceNo: string; amount: number; date: string; file?: InvoiceFile }) => OkResult;
-  registerPurchasePayment: (id: string, input: { amount: number; date: string; account?: string; remark?: string; payerAccount?: BankAccountInfo; payeeAccount?: BankAccountInfo }) => OkResult;
+  /** 付款登记：可分批；已付（含预付）= 结算金额且已收票 = 结算金额 → 办结 */
+  registerPurchasePayment: (id: string, input: { amount: number; date: string; account?: string; remark?: string; method?: string; voucher?: string; payerAccount?: BankAccountInfo; payeeAccount?: BankAccountInfo }) => OkResult;
+  /** 无票办结：已付款但未收票，勾选后办结并留痕 */
+  closePurchaseStatementWithoutInvoice: (id: string, reason: string) => OkResult;
+  /** 采购退货冲减应付：未进结算单冲采购单（由采购 store 处理）；进了结算单加负数调整行；已办结登记退款待处理 */
+  applyReturnToStatement: (ret: { id: string; docId?: string; code: string; amount: number; reason: string; scheme: 'refund' | 'replace' }) => OkResult;
+  /** 结算单办结后退货：登记供货方退款已到账 */
+  registerRefundReceived: (id: string, refundId: string) => OkResult;
 }
 
 export const useSettlementStore = create<SettlementState>((set, get) => {
@@ -317,6 +307,40 @@ export const useSettlementStore = create<SettlementState>((set, get) => {
     return s;
   };
 
+    /** 采购单结算状态随结算单阶段回写：生成 / 有异议 → 对账中；确认 → 结算中；办结 → 已结算；移出 → 待对账 */
+    const syncPoSettle = (stmt: PurchaseStatement | undefined, ids: string[], status: PurchaseSettleStatus) => {
+      const poStore = usePurchaseStore.getState();
+      ids.forEach((id) => poStore.patchSettle(id, status));
+    };
+    /** 采购单已到账预付款（按采购单 ID 查） */
+    const prepaidOfDoc = (poId: string): number => {
+      const d = usePurchaseStore.getState().docs.find((x) => x.id === poId);
+      return d ? prepaidOf(d) : 0;
+    };
+    /** 办结判定：已付（含预付）= 结算金额，并且已收票 = 结算金额；或已勾选无票办结 */
+    const tryClosePurchase = (id: string): boolean => {
+      const st = get().purchaseStatements.find((x) => x.id === id);
+      if (!st || st.status !== 'confirmed') return false;
+      const net = purchaseNetOf(st);
+      const paidEnough = st.carriedPrepaid + purchasePaidOf(st) >= net - 0.001;
+      const invoicedEnough = purchaseInvoicedOf(st) >= net - 0.001;
+      if (!paidEnough || !(invoicedEnough || st.noInvoiceClose)) return false;
+      const detail = invoicedEnough ? '收票与付款均覆盖结算金额' : `无票办结（${st.noInvoiceClose!.reason}）`;
+      set((s) => ({ purchaseStatements: s.purchaseStatements.map((x) => (x.id === id ? { ...x, status: 'closed' as const, closedAt: nowStamp(), ops: [...x.ops, op('自动办结', detail)] } : x)) }));
+      const fresh = get().purchaseStatements.find((x) => x.id === id)!;
+      syncPoSettle(fresh, fresh.lines.map((l) => l.poId), 'settled');
+      return true;
+    };
+    /** 已付款（含预付）超过结算净额的部分：登记供货方退款待处理 */
+    const markOverpaidRefund = (id: string) => {
+      const st = get().purchaseStatements.find((x) => x.id === id);
+      if (!st || st.status === 'closed') return;
+      const over = st.carriedPrepaid + purchasePaidOf(st) - purchaseNetOf(st);
+      if (over <= 0.001) return;
+      set((s) => ({ purchaseStatements: s.purchaseStatements.map((x) => (x.id === id
+        ? { ...x, refunds: [...x.refunds, { id: `rf_${Date.now()}`, amount: over, refCode: '结算金额调减后的多付款', }], ops: [...x.ops, op('退款待处理', `已付款超出结算金额 ¥${over.toLocaleString()}，等供货方退款后登记`)] }
+        : x)) }));
+    };
   return {
     salesStatements: seedSalesStatements(),
     wallets: seedWallets(),
@@ -565,38 +589,44 @@ export const useSettlementStore = create<SettlementState>((set, get) => {
     },
 
     /* ═══ 采购结算单 ═══ */
-    generatePurchaseStatement: ({ supplierId, supplierName, hasTerminal, poIds, period, paymentStage, prepaidRatio = 100 }) => {
+    generatePurchaseStatement: ({ supplierId, supplierName, hasTerminal, poIds, period }) => {
       const docs = usePurchaseStore.getState().docs;
       const picked = poIds.map((id) => docs.find((d) => d.id === id)).filter(Boolean) as typeof docs;
       if (picked.length === 0) return { ok: false, msg: '请至少勾选 1 张采购单' };
-      const used = get().purchaseStatements.flatMap((s) => s.lines.map((l) => l.poId));
+      const used = get().purchaseStatements.filter((s) => s.status !== 'closed').flatMap((s) => s.lines.map((l) => l.poId));
       const dup = picked.find((d) => used.includes(d.id));
       if (dup) return { ok: false, msg: `采购单 ${dup.code} 已在采购结算单中，不能重复纳入` };
+      const notReady = picked.find((d) => !['pending_reconcile', 'reconciling'].includes(d.settleStatus ?? 'none') || !(d.payableAmount! > 0));
+      if (notReady) return { ok: false, msg: `采购单 ${notReady.code} 的发货单尚未全部确认应付，不能纳入结算单` };
+      const other = picked.find((d) => d.supplierId !== picked[0].supplierId);
+      if (other) return { ok: false, msg: '一张结算单只能放同一合作商的采购单' };
       const lines: PurchaseStatementLine[] = picked.map((d) => ({ poId: d.id, poCode: d.code, orderCode: d.childOrderCode, amount: d.payableAmount ?? d.amount }));
       const amount = lines.reduce((s, l) => s + l.amount, 0);
-      const prepaidAmount = paymentStage === 'prepaid' ? Math.round(amount * prepaidRatio / 100) : undefined;
+      const carriedPrepaid = picked.reduce((s, d) => s + prepaidOf(d), 0);
       const code = nextCode('CGJS', get().purchaseStatements.map((s) => s.code));
-      const stageLabel = paymentStage === 'prepaid' ? `先款后货（发货前应付 ¥${(prepaidAmount ?? 0).toLocaleString()}）` : '签收后付款';
       const stmt: PurchaseStatement = {
         id: `pstmt_${Date.now()}`,
         code,
         supplierId,
         supplierName,
         hasTerminal,
-        period: period.trim() || (paymentStage === 'prepaid' ? '先款后货（账期参考）' : '手工生成（账期参考）'),
+        period: period.trim() || '手工生成（账期参考）',
         lines,
         amount,
-        paymentStage,
-        prepaidAmount,
+        paymentStage: 'after_receipt',
         invoices: [],
         payments: [],
+        adjustments: [],
+        carriedPrepaid,
+        refunds: [],
         status: 'pending',
         createdBy: OPERATOR,
         createdAt: nowStamp(),
-        ops: [op(`生成采购结算单（${stageLabel}）`, `${lines.length} 张采购单 · ¥${amount.toLocaleString()}`)],
+        ops: [op('生成采购结算单', `${lines.length} 张采购单 · 结算金额 ¥${amount.toLocaleString()}${carriedPrepaid > 0 ? ` · 已预付 ¥${carriedPrepaid.toLocaleString()}` : ''}`)],
       };
       set((s) => ({ purchaseStatements: [stmt, ...s.purchaseStatements] }));
-      return { ok: true, msg: `采购结算单 ${code} 已生成（待确认 · ${stageLabel}），共 ${lines.length} 张采购单 · ¥${amount.toLocaleString()}`, code };
+      syncPoSettle(stmt, lines.map((l) => l.poId), 'reconciling');
+      return { ok: true, msg: `采购结算单 ${code} 已生成（待确认），共 ${lines.length} 张采购单 · 结算金额 ¥${amount.toLocaleString()}${carriedPrepaid > 0 ? `，待付款 ¥${(amount - carriedPrepaid).toLocaleString()}` : ''}`, code };
     },
 
     confirmPurchaseStatement: (id, operator) => {
@@ -605,22 +635,65 @@ export const useSettlementStore = create<SettlementState>((set, get) => {
       if (stmt.status === 'closed') return { ok: false, msg: '结算单已办结' };
       if (stmt.status === 'confirmed') return { ok: false, msg: '结算单已确认，金额已锁定' };
       const by = operator ?? (stmt.hasTerminal ? stmt.supplierName : '管理员（后台代确认）');
+      const confirmedAt = nowStamp();
+      /* 付款到期日 = 确认日 + 账期（取明细采购单中最晚的到期日） */
+      const docs = usePurchaseStore.getState().docs;
+      const dueDate = stmt.lines.map((l) => dueDateOf(docs.find((d) => d.id === l.poId)?.paymentTerms, confirmedAt)).filter((d): d is string => !!d).sort().pop();
       set((s) => ({
         purchaseStatements: s.purchaseStatements.map((x) => (x.id === id
-          ? { ...x, status: 'confirmed' as const, confirmedBy: by, confirmedAt: nowStamp(), disputeReason: undefined, ops: [...x.ops, { time: nowStamp(), operator: by, action: '确认对账', detail: stmt.hasTerminal ? '合作商终端在线确认' : '管理后台代确认（未开合作商终端）' }] }
+          ? { ...x, status: 'confirmed' as const, confirmedBy: by, confirmedAt, dueDate, disputeReason: undefined, ops: [...x.ops, { time: nowStamp(), operator: by, action: stmt.disputeReason ? '再次确认对账' : '确认对账', detail: `${stmt.hasTerminal ? '合作商终端在线确认' : '管理后台代确认（未开合作商终端）'}${dueDate ? ` · 付款到期日 ${dueDate}` : ''}` }] }
           : x)),
       }));
-      return { ok: true, msg: `采购结算单 ${stmt.code} 已确认（${by}），金额锁定${stmt.paymentStage === 'prepaid' ? '，可登记发货前预付款' : '，可登记收票与付款'}` };
+      syncPoSettle(stmt, stmt.lines.map((l) => l.poId), 'settling');
+      const net = purchaseNetOf({ ...stmt, adjustments: [] });
+      void net;
+      return { ok: true, msg: `采购结算单 ${stmt.code} 已确认（${by}），金额锁定${dueDate ? `，付款到期日 ${dueDate}` : ''}，可登记收票与付款` };
     },
 
-    disputePurchaseStatement: (id, reason) => {
+    disputePurchaseStatement: (id, reason, operator) => {
       const stmt = get().purchaseStatements.find((s) => s.id === id);
       if (!stmt) return { ok: false, msg: '结算单不存在' };
       if (!reason.trim()) return { ok: false, msg: '请填写异议原因' };
-      if (stmt.status === 'closed') return { ok: false, msg: '结算单已办结' };
-      if (stmt.status === 'confirmed') return { ok: false, msg: '已确认的结算单金额锁定，如有调整请走采购退货冲减' };
-      set((s) => ({ purchaseStatements: s.purchaseStatements.map((x) => (x.id === id ? { ...x, status: 'disputed' as const, disputeReason: reason.trim(), ops: [...x.ops, op('登记异议', reason.trim())] } : x)) }));
-      return { ok: true, msg: `采购结算单 ${stmt.code} 已标记有异议` };
+      if (stmt.status === 'closed') return { ok: false, msg: '结算单已办结，如有问题请走采购退货' };
+      if (stmt.status === 'confirmed' && (purchasePaidOf(stmt) > 0.001 || purchaseInvoicedOf(stmt) > 0.001)) {
+        return { ok: false, msg: '结算单已付款或已收票，不能提出异议，请走采购退货冲减' };
+      }
+      const by = operator ?? (stmt.hasTerminal ? stmt.supplierName : OPERATOR);
+      set((s) => ({ purchaseStatements: s.purchaseStatements.map((x) => (x.id === id
+        ? { ...x, status: 'disputed' as const, disputeReason: reason.trim(), confirmedBy: undefined, confirmedAt: undefined, dueDate: undefined, ops: [...x.ops, { time: nowStamp(), operator: by, action: '提出异议', detail: reason.trim() }] }
+        : x)) }));
+      syncPoSettle(stmt, stmt.lines.map((l) => l.poId), 'reconciling');
+      return { ok: true, msg: `采购结算单 ${stmt.code} 已提出异议，后台可调整明细后再次确认` };
+    },
+
+    adjustPurchaseStatement: (id, { removePoIds = [], amount, reason }) => {
+      const stmt = get().purchaseStatements.find((s) => s.id === id);
+      if (!stmt) return { ok: false, msg: '结算单不存在' };
+      if (stmt.status !== 'disputed') return { ok: false, msg: '仅「有异议」的结算单可调整明细' };
+      if (!reason.trim()) return { ok: false, msg: '请填写调整原因' };
+      if (removePoIds.length === 0 && !(amount && amount !== 0)) return { ok: false, msg: '请移出采购单或填写修正金额' };
+      const kept = stmt.lines.filter((l) => !removePoIds.includes(l.poId));
+      const removedAmount = stmt.lines.filter((l) => removePoIds.includes(l.poId)).reduce((s, l) => s + l.amount, 0);
+      const removedPrepaid = stmt.lines.filter((l) => removePoIds.includes(l.poId)).reduce((s, l) => s + prepaidOfDoc(l.poId), 0);
+      const adj: PurchaseStatementAdjustment[] = [];
+      if (amount && amount !== 0) {
+        adj.push({ id: `adj_${Date.now()}`, amount, reason: reason.trim(), date: today() });
+      }
+      const next: PurchaseStatement = {
+        ...stmt,
+        lines: kept,
+        amount: kept.reduce((s, l) => s + l.amount, 0),
+        carriedPrepaid: stmt.carriedPrepaid - removedPrepaid,
+        adjustments: [...stmt.adjustments, ...adj],
+        ops: [...stmt.ops, op('调整明细', [
+          ...(removedAmount > 0 ? [`移出 ${removePoIds.length} 张采购单（¥${removedAmount.toLocaleString()}）`] : []),
+          ...(amount ? [`修正金额 ${amount > 0 ? '+' : ''}¥${amount.toLocaleString()}`] : []),
+          `原因：${reason.trim()}`,
+        ].join(' · '))],
+      };
+      set((s) => ({ purchaseStatements: s.purchaseStatements.map((x) => (x.id === id ? next : x)) }));
+      syncPoSettle(stmt, removePoIds, 'pending_reconcile');
+      return { ok: true, msg: `结算单 ${stmt.code} 明细已调整，结算金额 ¥${next.amount.toLocaleString()}，可再次确认对账` };
     },
 
     registerIncomingInvoice: (id, { invoiceNo, amount, date, file }) => {
@@ -629,50 +702,83 @@ export const useSettlementStore = create<SettlementState>((set, get) => {
       if (stmt.status !== 'confirmed') return { ok: false, msg: '仅已确认的结算单可收票（先对账确认）' };
       if (!invoiceNo.trim()) return { ok: false, msg: '请填写发票号' };
       if (!(amount > 0)) return { ok: false, msg: '发票金额须大于 0' };
+      const net = purchaseNetOf(stmt);
+      const invoiced = purchaseInvoicedOf(stmt);
+      if (net - invoiced <= 0.001) return { ok: false, msg: '该结算单已收满发票，不能再登记' };
+      if (invoiced + amount > net + 0.001) return { ok: false, msg: `发票金额超出未收票余额（结算金额 ¥${net.toLocaleString()}，剩余 ¥${(net - invoiced).toLocaleString()}）` };
       const inv: PurchaseIncomingInvoice = { id: `pinv_${Date.now()}`, invoiceNo: invoiceNo.trim(), amount, date, file };
       set((s) => ({ purchaseStatements: s.purchaseStatements.map((x) => (x.id === id ? { ...x, invoices: [...x.invoices, inv], ops: [...x.ops, op('收票登记', `${inv.invoiceNo} · ¥${amount.toLocaleString()}`)] } : x)) }));
-      return { ok: true, msg: `进项发票 ${inv.invoiceNo} 已登记` };
+      const closed = tryClosePurchase(id);
+      const fresh = get().purchaseStatements.find((x) => x.id === id)!;
+      return { ok: true, msg: closed ? `进项发票 ${inv.invoiceNo} 已登记，收票与付款均覆盖结算金额 → 已办结` : `进项发票 ${inv.invoiceNo} 已登记（累计 ¥${purchaseInvoicedOf(fresh).toLocaleString()} / ¥${purchaseNetOf(fresh).toLocaleString()}）` };
     },
 
-    registerPurchasePayment: (id, { amount, date, account, remark, payerAccount, payeeAccount }) => {
+    registerPurchasePayment: (id, { amount, date, account, remark, method, voucher, payerAccount, payeeAccount }) => {
       const stmt = get().purchaseStatements.find((s) => s.id === id);
       if (!stmt) return { ok: false, msg: '结算单不存在' };
       if (stmt.status !== 'confirmed') return { ok: false, msg: '仅已确认的结算单可付款（先对账确认）' };
-      const paid = stmt.payments.reduce((acc, p) => acc + p.amount, 0);
       if (!(amount > 0)) return { ok: false, msg: '付款金额须大于 0' };
-      const cap = stmt.paymentStage === 'prepaid' ? (stmt.prepaidAmount ?? stmt.amount) : stmt.amount;
-      const stage = stmt.paymentStage === 'prepaid' && paid < cap - 0.001 ? '预付款' : '付款';
-      if (stage === '预付款' && amount > cap + 0.001) return { ok: false, msg: `预付款超出发货前应付额度（¥${cap.toLocaleString()}）` };
-      if (paid + amount > stmt.amount + 0.001) return { ok: false, msg: `付款金额超出未付余额（剩余 ¥${(stmt.amount - paid).toLocaleString()}）` };
-      const pay: PurchasePayment = { id: `ppay_${Date.now()}`, amount, date, account, remark: remark ?? (stage === '预付款' ? '发货前预付款' : undefined), payerAccount, payeeAccount };
-      // 先款后货预付款到账 → 采购单置预付状态；签收后（或尾款补齐）→ 办结并置已结算
-      const isPrepaidStage = stage === '预付款';
+      const unpaid = purchaseUnpaidOf(stmt);
+      if (unpaid <= 0.001) return { ok: false, msg: '该结算单已无待付款金额' };
+      if (amount > unpaid + 0.001) return { ok: false, msg: `付款金额超出待付款余额（结算金额 ¥${purchaseNetOf(stmt).toLocaleString()} − 已预付 ¥${stmt.carriedPrepaid.toLocaleString()} − 已付 ¥${purchasePaidOf(stmt).toLocaleString()} = ¥${unpaid.toLocaleString()}）` };
+      const pay: PurchasePayment = { id: `ppay_${Date.now()}`, amount, date, account, method, voucher, remark, payerAccount, payeeAccount };
       set((s) => ({
         purchaseStatements: s.purchaseStatements.map((x) => (x.id === id
-          ? { ...x, payments: [...x.payments, pay], ops: [...x.ops, op(`${stage}登记`, `¥${amount.toLocaleString()}${account ? ' · ' + account : ''}`)] }
+          ? { ...x, payments: [...x.payments, pay], ops: [...x.ops, op('付款登记', `¥${amount.toLocaleString()}${account ? ' · ' + account : ''}${method ? ' · ' + method : ''}${voucher ? ' · 凭证 ' + voucher : ''}`)] }
           : x)),
       }));
+      const closed = tryClosePurchase(id);
       const fresh = get().purchaseStatements.find((x) => x.id === id)!;
-      const poStore = usePurchaseStore.getState();
-      const paidAll = fresh.payments.reduce((acc, p) => acc + p.amount, 0) >= fresh.amount - 0.001;
-      let closed = false;
-      if (stmt.paymentStage === 'after_receipt' || (stmt.paymentStage === 'prepaid' && paidAll)) {
-        // 签收后付款：行付清即置已结算；先款后货：办结（全部付清）时置已结算
-        const before = coverageByLine(fresh.lines, stmt.payments);
-        const after = coverageByLine(fresh.lines, fresh.payments);
-        fresh.lines.forEach((l, i) => {
-          if (after[i] >= l.amount && before[i] < l.amount) poStore.settleDoc(l.poId);
-        });
+      const left = purchaseUnpaidOf(fresh);
+      return { ok: true, msg: closed ? `付款 ¥${amount.toLocaleString()} 已登记，收票与付款均覆盖结算金额 → 结算单 ${stmt.code} 已办结（采购单已结算）` : `付款 ¥${amount.toLocaleString()} 已登记${account ? `（${account}）` : ''}（待付款剩余 ¥${left.toLocaleString()}${fresh.status === 'confirmed' && left <= 0.001 ? '，收票后自动办结' : ''}）` };
+    },
+
+    closePurchaseStatementWithoutInvoice: (id, reason) => {
+      const stmt = get().purchaseStatements.find((s) => s.id === id);
+      if (!stmt) return { ok: false, msg: '结算单不存在' };
+      if (stmt.status !== 'confirmed') return { ok: false, msg: '仅已确认的结算单可无票办结' };
+      if (!reason.trim()) return { ok: false, msg: '请填写无票办结原因' };
+      if (purchaseUnpaidOf(stmt) > 0.001) return { ok: false, msg: '付款未全部到位，不能办结' };
+      set((s) => ({ purchaseStatements: s.purchaseStatements.map((x) => (x.id === id ? { ...x, noInvoiceClose: { reason: reason.trim(), operator: OPERATOR, time: nowStamp() } } : x)) }));
+      tryClosePurchase(id);
+      return { ok: true, msg: `结算单 ${stmt.code} 已无票办结（${reason.trim()}），已留痕` };
+    },
+
+    applyReturnToStatement: (ret) => {
+      if (ret.scheme !== 'refund' || !ret.docId) return { ok: true, msg: '' };
+      const stmt = get().purchaseStatements.find((s) => s.lines.some((l) => l.poId === ret.docId));
+      if (!stmt) return { ok: true, msg: '' };
+      if (stmt.status === 'closed') {
+        const exists = stmt.refunds.some((r) => r.refCode === ret.code);
+        if (exists) return { ok: true, msg: '' };
+        set((s) => ({ purchaseStatements: s.purchaseStatements.map((x) => (x.id === stmt.id
+          ? { ...x, refunds: [...x.refunds, { id: `rf_${Date.now()}`, amount: ret.amount, refCode: ret.code }], closedReturnNotice: `采购退货 ${ret.code} ¥${ret.amount.toLocaleString()} 退款待处理`, ops: [...x.ops, op('办结后退货 · 退款待处理', `${ret.code} · ¥${ret.amount.toLocaleString()}，等供货方退款后登记`)] }
+          : x)) }));
+        return { ok: true, msg: `结算单 ${stmt.code} 已办结，已标记「退款待处理」¥${ret.amount.toLocaleString()}` };
       }
-      if (stmt.paymentStage === 'prepaid' && paidAll) {
-        set((s2) => ({ purchaseStatements: s2.purchaseStatements.map((x) => (x.id === id ? { ...x, status: 'closed' as const, closedAt: nowStamp(), ops: [...x.ops, op('自动办结', '预付款全额到位 → 采购单已结算')] } : x)) }));
-        closed = true;
-      } else if (stmt.paymentStage === 'after_receipt' && paidAll) {
-        set((s2) => ({ purchaseStatements: s2.purchaseStatements.map((x) => (x.id === id ? { ...x, status: 'closed' as const, closedAt: nowStamp(), ops: [...x.ops, op('自动办结', '付款全部到位 → 采购单已结算')] } : x)) }));
-        closed = true;
-      }
-      const label = closed ? `${stage} ¥${amount.toLocaleString()} 已核销，结算单 ${stmt.code} → 已办结（采购单已结算）` : `${stage} ¥${amount.toLocaleString()} 已登记${account ? '（' + account + '）' : ''}（累计 ¥${(paid + amount).toLocaleString()} / ¥${stmt.amount.toLocaleString()}）${isPrepaidStage ? ' → 预付款已到账，可发货' : ''}`;
-      return { ok: true, msg: label };
+      const reducible = Math.max(0, purchaseNetOf(stmt));
+      const cut = Math.min(ret.amount, reducible);
+      if (cut <= 0.001) return { ok: true, msg: '' };
+      set((s) => ({ purchaseStatements: s.purchaseStatements.map((x) => (x.id === stmt.id
+        ? { ...x, adjustments: [...x.adjustments, { id: `adj_${Date.now()}`, amount: -cut, reason: `采购退货 ${ret.code} · ${ret.reason}`, refCode: ret.code, date: today() }], ops: [...x.ops, op('退货冲减', `${ret.code} · -¥${cut.toLocaleString()}，待付款相应减少`)] }
+        : x)) }));
+      markOverpaidRefund(stmt.id);
+      const fresh = get().purchaseStatements.find((x) => x.id === stmt.id)!;
+      return { ok: true, msg: `结算单 ${stmt.code} 已加负数调整行 ¥${cut.toLocaleString()}，待付款 ¥${purchaseUnpaidOf(fresh).toLocaleString()}` };
+    },
+
+    registerRefundReceived: (id, refundId) => {
+      const stmt = get().purchaseStatements.find((s) => s.id === id);
+      if (!stmt || !stmt.refunds.some((r) => r.id === refundId)) return { ok: false, msg: '退款记录不存在' };
+      set((s) => ({ purchaseStatements: s.purchaseStatements.map((x) => (x.id === id
+        ? {
+            ...x,
+            closedReturnNotice: x.refunds.every((r) => r.id === refundId || r.receivedAt) ? undefined : x.closedReturnNotice,
+            refunds: x.refunds.map((r) => (r.id === refundId ? { ...r, receivedAt: nowStamp() } : r)),
+            ops: [...x.ops, op('供货方退款到账', x.refunds.find((r) => r.id === refundId)?.refCode ?? '')],
+          }
+        : x)) }));
+      return { ok: true, msg: '供货方退款已登记到账' };
     },
   };
 });

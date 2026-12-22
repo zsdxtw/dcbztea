@@ -35,7 +35,6 @@ import SalesSettlement from './pages/sales/SalesSettlement';
 import SalesPricing from './pages/sales/SalesPricing';
 import SalesDeductions from './pages/sales/SalesDeductions';
 import SalesReconciliation from './pages/sales/SalesReconciliation';
-import PurchaseOrderSettlement from './pages/purchase/PurchaseOrderSettlement';
 import PurchaseReconciliation from './pages/purchase/PurchaseReconciliation';
 import SalesCustomers from './pages/sales/SalesCustomers';
 import SalesStores from './pages/sales/SalesStores';
@@ -51,6 +50,7 @@ import InventoryTransfer from './pages/inventory/InventoryTransfer';
 import InventoryCheck from './pages/inventory/InventoryCheck';
 import InventoryIORecord from './pages/inventory/InventoryIORecord';
 import InventoryDetail from './pages/inventory/InventoryDetail';
+import InventoryConsignStock from './pages/inventory/InventoryConsignStock';
 import InventoryAlert from './pages/inventory/InventoryAlert';
 import InventoryReservation from './pages/inventory/InventoryReservation';
 import InventoryAlertSettings from './pages/inventory/InventoryAlertSettings';
@@ -182,7 +182,7 @@ export const router = createBrowserRouter([
       { path: 'purchase/purchase-reconciliation', element: <Navigate to="/purchase/purchase-statements" replace /> },
       { path: 'purchase/direct-delivery-confirm', element: <DirectDeliveryConfirm /> },
       { path: 'purchase/purchase-return', element: <PurchaseReturn /> },
-      { path: 'purchase/purchase-order-settlement', element: <PurchaseOrderSettlement /> },
+      { path: 'purchase/purchase-order-settlement', element: <Navigate to="/purchase/purchase-statements?view=po" replace /> },
       { path: 'purchase/purchase-statements', element: <PurchaseReconciliation /> },
       /* ── 销售 ── */
       { path: 'sales', element: <SalesOverview /> },
@@ -222,6 +222,7 @@ export const router = createBrowserRouter([
       { path: 'inventory', element: <InventoryOverview /> },
       { path: 'inventory/inventory-overview', element: <InventoryOverview /> },
       { path: 'inventory/inventory-detail', element: <InventoryDetail /> },
+      { path: 'inventory/inventory-consign-stock', element: <InventoryConsignStock /> },
       { path: 'inventory/inventory-alert', element: <InventoryAlert /> },
       { path: 'inventory/inventory-reservation', element: <InventoryReservation /> },
       { path: 'inventory/inventory-purchase-receipt', element: <InventoryPurchaseInbound /> },

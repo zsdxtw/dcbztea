@@ -720,3 +720,23 @@ tmallPrice                 vipPrice
 - 标准样式：左侧「共 N {label} · 第 x / y 页」（`label` 传条数单位，如 `条`、`张母销售单`、`个品牌`，默认 `条记录`）；右侧 `Button`（ghost / sm）「上一页」、页码按钮（当前页背景与边框取模块主色 `var(--color-module-current-base)`，白字，等宽字体，最小宽 28 高 28 圆角 `--radius-md`）、「下一页」、每页条数下拉（10 / 20 / 50 条/页，`filter-select`）；整条右对齐、`gap: var(--space-2)`、`marginTop: var(--space-3)`、可换行，`total === 0` 不渲染，页码越界自动收敛。
 - 后续新增列表页一律直接引入 `Pagination`（props：`total / page / pageSize / onPage / onPageSize / label`），并保持 `pageSize` 默认值取 10 / 20 / 50 之一。
 - 已统一改造的列表页：仓库档案、销售定价、采购定价、销售单列表、外部订单、商品管理、品牌管理、茶种大全、销售/采购/合作/仓储/人事/客户/财务等管理后台全部带分页的列表页（六大茶类等少量静态数据页不加分页）；其余原使用 `Pagination` 的页面保持不动。表单/弹窗内的商品或供应商选择器分页（OrderEntry、PurchaseDemand、DispatchDialog、PartnerReports 选品卡片）不属于列表分页，不在此列。
+
+## 采购付款、以销定采到货分配与采购入仓规则（评审报告冻结口径，2026-12-22 落地）
+- **三个数量分开记**：履约单数量（需求）、采购数量、去向分配数量分开；履约单数量账四段（已发货 / 待出库 / 采购中 / 待安排）互斥，合计 = 订单数量；「采购中」只算**计入需求**的部分，整箱进货多出的尾货不计入（`src/utils/selfLedger.ts`）。页面与文档统一用「待安排」，不再用「可安排」。
+- **采购单记计划、发货单记实际**：`PurchaseDocItem.allocations[]`（`PurchaseAllocation`：去向 / 收货仓 / 数量 / 是否计入需求 / 是否寄存并代发）是计划，合计 = 采购数量；`PurchaseShipmentItem.allocationId / counted` 记实际，累计发货不超过计划。一张以销定采申请对同一供货方只生成**一张**采购单（`createDocFromApplication`），业务类型下沉到行、列表显示组合（`businessTypeLabelOf`，如「直发 + 入库」）；只转部分商品行时申请状态为 `partial`（部分转单）。
+- **整箱与尾货**：箱规取商品档案 `perBoxSpec.quantity`，下单时快照到 `caseQty`；「整箱采购」开关打开时数量按箱规取整；尾货去向按行设置（未计入需求的去向行）；供货方不允许拆箱（`SupplierItem.allowSplit === false`）时整箱采购只能整箱直发或整箱入自有仓。
+- **付款条件三要素**：`PurchaseDoc.paymentTerms`（`method`: prepay 先款后货 / on_delivery 货到付款 / credit 账期结算；`prepaidRatio`；`creditDays`），默认取合作商档案结算方式（`defaultPaymentTermsOf`）；已有确认应付的发货单后不能再改（`updatePaymentTerms`）。
+- **预付款直接挂采购单**（`PurchaseDoc.prepayments`，`registerPrepayment`），不经结算单；先款后货的采购单预付款未达到发货前应付（`prepayDueOf`）时**不能登记发货**（`registerShipmentByDoc / shipByPlan` 拦截）；到账足额后结算状态为 `prepaid`。
+- **结算状态六个值都有写入路径**：待预付 → 已预付 →（到货确认应付）待对账 → 对账中（进结算单）→ 结算中（结算单确认）→ 已结算（结算单办结）。
+- **应付口径**：按采购发货单的已确认应付取数（入自有仓 = 收货验收合格入库；寄存 = 寄存入库确认；直发 = 客户签收），入仓确认应付、出仓结转成本；应付管理「未付 = 已确认应付 − 已预付 − 结算单已付」，付款到期日 = 确认日 + 账期（`dueDateOf`）。
+- **采购结算单**（`settlementStore`）：明细行 = 采购单，结算金额 = 已确认应付合计，自动带入 `carriedPrepaid`，`purchaseUnpaidOf` = 结算净额 − 已预付 − 本次已付；收票累计不超过结算金额（`purchaseNetOf` 为上限）；**已付（含预付）与已收票均覆盖结算金额才自动办结**，另可「无票办结」并留痕（`noInvoiceClose`）。预付款不再生成结算单，旧的 `paymentStage='prepaid'` 口径不再使用。
+- **采购退货三级冲减应付**（D10）：未进结算单冲减采购单（`deductReturn`，`returnDeduction`）；已进结算单加负数调整行（`adjustments`）；结算单已办结登记「退款待处理」（`refunds`）。换货方案不冲减。已退数量只记一次。页面统一通过 `src/utils/outboundFlow.ts`（`shipPurchaseReturn / completePurchaseReturn`）触发采购单与结算单联动。
+- **异议闭环**：合作商终端与后台均可提出异议；「有异议」的结算单可「调整明细」（移出采购单、修正金额）后再次确认（`adjustPurchaseStatement`）；已付款或已收票的结算单不能提异议，走采购退货。
+- **收货验收三块**（到货 / 质检 / 差异处理，`InventoryPurchaseInbound`）：实到少于应收可「等待补发」或「关闭短少」（`closeShortage` 核减采购单该行数量，差额回到履约单待安排）；实到大于应收默认拒收，收下需填原因并照价确认；不合格**不进可用库存**，挂在发货单 `rejectPendingQty` 上（换货生成换货方案退货单不冲减；退款生成退款方案退货单并冲减）；批次号必填、不再默认随机值。寄存入库确认在本页「寄存入库」页签办理，实存不能超过发货数量。
+- **到货自动预留（规则 5）**：以销定采计入需求的货到货过账时，`autoReserveByShipment` / 寄存并代发入库时自动为履约单预留并生成出库单（`OutboundDoc.auto = true`），自营订单出现「待确认出库」提示，`confirmAutoOutbound` 确认后仓库才能 `pickOutbound`；尾货留可用。
+- **出库发货**：弹窗支持跨仓分配与「自动分配」（`SelfOutboundDialog`），按仓各生成一张出库单；预留按出库单管理并落到批次（`ReservationRecord.batchId / batchNo / outboundId`，`releaseByOutbound`），一张出库单完成或作废不影响其他出库单的预留。
+- **拣货出库**（`pickOutbound`，页面统一调 `shipOutbound`）：先全部校验再一次性写入；批次可改（`picks` 带 `batchNo`）、可打印拣货单；实拣少于应拣必须填原因（差额回到待安排，出库单按实拣完成）；同一客户同仓多张出库单可合并包裹（`mergePackageCode`）；出库完成统一回写履约单，合作商寄存代发（终端）与后台仓管共用同一逻辑；作废出库单需二次确认并填原因，原因写入履约单轨迹。
+- **寄存库存**：寄存的货已买断、货权归淡茶半盏；页面「仓储 › 库存管理 › 寄存库存」按合作商 × 商品 × 批次展示数量、入库日期、库龄、批次成本、金额，处置入口为调拨回自有仓、退回供货方、查看流水；库龄提醒天数在「库存规则」配置（`consignAgeDays`）。术语统一为「寄存」，不再使用「寄售」。
+- **菜单**（D9）：取消「采购单结算」独立菜单（并入「采购对账结算」页的「采购单结算」页签，旧路由 `/purchase/purchase-order-settlement` 重定向）；「采购结算」改名「采购对账结算」并移入「采购管理」分组；「采购 › 直发确认」只保留直发客户的交付确认与差异登记；仓储新增「寄存库存」。新增列表页沿用统一 `Pagination` 与滑动开关样式。
+- 相关文件：`src/stores/purchaseStore.ts`、`src/stores/settlementStore.ts`、`src/stores/inventoryStore.ts`、`src/stores/orderFlowStore.ts`、`src/utils/selfLedger.ts`、`src/utils/outboundFlow.ts`、`src/pages/purchase/`（PurchaseDemand、PurchaseOrders、PurchaseReconciliation、DirectDeliveryConfirm）、`src/pages/inventory/`（InventoryPurchaseInbound、InventorySalesOutbound、InventoryConsignStock）、`src/pages/finance/`（FinancePurchasePayment、FinancePayables、FinanceInvoice、FinanceOverview）、`src/pages/partner/`（PartnerSupplyOrders、PartnerSettlement）、`src/components/selfop/SelfOutboundDialog.tsx`、`src/pages/selfop/SelfopOrders.tsx`、`src/data/modules.tsx`、`src/router.tsx`。
+

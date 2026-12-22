@@ -329,7 +329,7 @@ export default function SelfOrderDetailDrawer({ orderId, onClose }: { orderId: s
       {splitOpen && canArrange && (
         <DrawerSection title="拆单 · 按商品+数量拆出子订单">
           <table className="detail-inline-table">
-            <thead><tr><th>商品</th><th>可安排数量</th><th>拆出数量</th></tr></thead>
+            <thead><tr><th>商品</th><th>待安排数量</th><th>拆出数量</th></tr></thead>
             <tbody>
               {ledger.lines.map((l) => (
                 <tr key={l.productId}>

@@ -5,8 +5,9 @@ import LineChart from '../../components/charts/LineChart';
 import PieChart from '../../components/charts/PieChart';
 import Button from '../../components/common/Button';
 import { useOrderFlowStore } from '../../stores/orderFlowStore';
-import { usePurchaseStore } from '../../stores/purchaseStore';
 import { useSettlementStore, netOf, receivedOf, purchasePaidOfPo } from '../../stores/settlementStore';
+import { purchasePaidOf } from '../../types';
+import { usePurchaseStore, prepaidOf } from '../../stores/purchaseStore';
 import { receiveStateOf } from '../../utils/salesOrderFamily';
 import type { StatCardData } from '../../types';
 
@@ -57,12 +58,14 @@ export default function FinanceOverview() {
   const receivedTotal = statements.reduce((acc, s) => acc + receivedOf(s), 0)
     + orders.filter((o) => !inStatement.has(o.id) && o.processStatus !== 'cancelled' && receiveStateOf(o, docs.filter((d) => d.childOrderId === o.id)) === '已收款')
       .reduce((acc, o) => acc + o.totalAmount, 0);
-  const paidTotal = purchaseStatements.reduce((acc, s) => acc + s.payments.reduce((x, p) => x + p.amount, 0), 0)
-    + docs.filter((d) => d.source === 'self' && d.status === 'settled').reduce((acc, d) => acc + d.amount, 0);
+  /* 支出 = 结算单付款核销 + 采购单预付款 */
+  const paidTotal = purchaseStatements.reduce((acc, s) => acc + purchasePaidOf(s), 0)
+    + docs.reduce((acc, d) => acc + prepaidOf(d), 0);
   const arBalance = statements.filter((s) => s.status !== 'pending').reduce((acc, s) => acc + Math.max(0, netOf(s) - receivedOf(s)), 0);
+  /* 应付余额 = 已确认应付 − 已预付 − 结算单已付（与应付管理同口径） */
   const apBalance = docs
-    .filter((d) => ['confirmed', 'received', 'partial_shipped', 'fully_shipped', 'delivered'].includes(d.status))
-    .reduce((acc, d) => acc + Math.max(0, d.amount - purchasePaidOfPo(purchaseStatements, d.id)), 0);
+    .filter((d) => d.confirmStatus !== 'cancelled' && d.confirmStatus !== 'rejected')
+    .reduce((acc, d) => acc + Math.max(0, (d.payableAmount ?? 0) - prepaidOf(d) - purchasePaidOfPo(purchaseStatements, d.id)), 0);
   const profit = receivedTotal - paidTotal;
   const profitRate = receivedTotal > 0 ? ((profit / receivedTotal) * 100).toFixed(1) : '0.0';
 

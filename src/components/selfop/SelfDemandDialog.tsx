@@ -38,7 +38,7 @@ export default function SelfDemandDialog({
       .filter((x) => x.value > 0);
     if (lines.length === 0) { setNotice('请填写采购数量（留空表示该商品暂不采购）'); return; }
     for (const { line, value } of lines) {
-      if (value > line.allocatable) { setNotice(`「${productDisplayName(line.productName, line.productId)}」超出可安排数量（${line.allocatable}）`); return; }
+      if (value > line.allocatable) { setNotice(`「${productDisplayName(line.productName, line.productId)}」超出待安排数量（${line.allocatable}）`); return; }
     }
     const app = usePurchaseStore.getState().createApplication({
       source: 'shortage',
@@ -96,14 +96,14 @@ export default function SelfDemandDialog({
             <input className="filter-input" type="date" value={expectedDate} onChange={(e) => setExpectedDate(e.target.value)} style={{ width: 180 }} />
           </div>
           <span style={{ fontSize: 'var(--text-xs)', color: 'var(--color-neutral-400)' }}>
-            订单可安排 {ledger.allocatable} 件 · 待出库 {ledger.pendingOutbound} 件 · 采购中 {ledger.purchasing} 件
+            订单待安排 {ledger.allocatable} 件 · 待出库 {ledger.pendingOutbound} 件 · 采购中 {ledger.purchasing} 件
           </span>
         </div>
 
         <table className="detail-inline-table" style={{ marginBottom: 'var(--space-3)' }}>
           <thead>
             <tr>
-              <th>商品</th><th>规格</th><th>订单数量</th><th>已发货</th><th>待出库</th><th>采购中</th><th>可安排</th><th>自有仓可用</th><th style={{ width: 110 }}>采购数量</th>
+              <th>商品</th><th>规格</th><th>订单数量</th><th>已发货</th><th>待出库</th><th>采购中</th><th>待安排</th><th>自有仓可用</th><th style={{ width: 110 }}>采购数量</th>
             </tr>
           </thead>
           <tbody>
