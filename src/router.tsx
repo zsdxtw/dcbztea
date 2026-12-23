@@ -123,11 +123,15 @@ import PartnerSettlement from './pages/partner/PartnerSettlement';
 import PartnerAccountPage from './pages/partner/PartnerAccountPage';
 import PartnerProfile from './pages/partner/PartnerProfile';
 
-/* ── 自营工作台（独立后台） ── */
+/* ── 自营工作台（独立终端：沿用管理后台登录态） ── */
+import SelfopLayout from './pages/selfop/SelfopLayout';
+import SelfopDashboard from './pages/selfop/SelfopDashboard';
 import SelfopOrders from './pages/selfop/SelfopOrders';
 import SelfopReturns from './pages/selfop/SelfopReturns';
 import SelfopLogistics from './pages/selfop/SelfopLogistics';
 import SelfopPurchase from './pages/selfop/SelfopPurchase';
+import SelfopStock from './pages/selfop/SelfopStock';
+import SelfopAccount from './pages/selfop/SelfopAccount';
 
 /* ── 客户终端（独立后台） ── */
 import CustomerLogin from './pages/customer/CustomerLogin';
@@ -156,7 +160,7 @@ export const router = createBrowserRouter([
       { path: 'purchase', element: <PurchaseOverview /> },
       { path: 'purchase/purchase-overview', element: <PurchaseOverview /> },
       { path: 'purchase/purchase-orders', element: <PurchaseOrders /> },
-      { path: 'purchase/selfop-purchase', element: <Navigate to="/sales/selfop-purchase" replace /> },
+      { path: 'purchase/selfop-purchase', element: <Navigate to="/selfop/purchase" replace /> },
       { path: 'purchase/purchase-pricing', element: <Navigate to="/cooperation/cooperation-quotes" replace /> },
       { path: 'purchase/purchase-demand', element: <PurchaseDemand /> },
       { path: 'purchase/purchase-inbound', element: <Navigate to="/inventory/inventory-purchase-receipt" replace /> },
@@ -191,13 +195,14 @@ export const router = createBrowserRouter([
       { path: 'sales/order-entry', element: <OrderEntry /> },
       { path: 'sales/sales-order-processing', element: <SalesOrderProcessing /> },
       { path: 'sales/order-processing', element: <SalesOrderProcessing /> },
-      { path: 'sales/selfop-orders', element: <SelfopOrders /> },
-      { path: 'sales/selfop-purchase', element: <SelfopPurchase embedded /> },
-      { path: 'sales/selfop-logistics', element: <SelfopLogistics /> },
-      { path: 'sales/selfop-returns', element: <SelfopReturns /> },
+      /* 自营履约已移到独立的「自营工作台」：以下为旧地址跳转 */
+      { path: 'sales/selfop-orders', element: <Navigate to="/selfop/orders" replace /> },
+      { path: 'sales/selfop-purchase', element: <Navigate to="/selfop/purchase" replace /> },
+      { path: 'sales/selfop-logistics', element: <Navigate to="/selfop/logistics" replace /> },
+      { path: 'sales/selfop-returns', element: <Navigate to="/selfop/returns" replace /> },
       { path: 'sales/order-distribute', element: <ExternalOrders /> },
       { path: 'sales/compare-manage', element: <Navigate to="/sales/order-distribute" replace /> },
-      { path: 'sales/order-shipping', element: <Navigate to="/sales/selfop-orders" replace /> },
+      { path: 'sales/order-shipping', element: <Navigate to="/selfop/orders" replace /> },
       { path: 'sales/sales-fulfillment', element: <SalesFulfillment /> },
       { path: 'sales/sales-settlement', element: <SalesSettlement /> },
       { path: 'sales/sales-settlement-confirm', element: <SalesReconciliation /> },
@@ -327,16 +332,31 @@ export const router = createBrowserRouter([
       { path: 'profile/finance', element: <PartnerProfile section="finance" /> },
     ],
   },
-  /* ── 原自营工作台已下线：旧地址统一重定向到管理后台「销售 → 自营履约」 ── */
-  { path: '/selfop/login', element: <Navigate to="/sales/selfop-orders" replace /> },
-  { path: '/selfop/dashboard', element: <Navigate to="/sales/selfop-orders" replace /> },
-  { path: '/selfop/orders', element: <Navigate to="/sales/selfop-orders" replace /> },
-  { path: '/selfop/returns', element: <Navigate to="/sales/selfop-returns" replace /> },
-  { path: '/selfop/logistics', element: <Navigate to="/sales/selfop-logistics" replace /> },
-  { path: '/selfop/purchase', element: <Navigate to="/sales/selfop-purchase" replace /> },
-  { path: '/selfop/settlement', element: <Navigate to="/sales/sales-settlement" replace /> },
-  { path: '/selfop/account', element: <Navigate to="/settings/settings-system" replace /> },
-  { path: '/selfop/*', element: <Navigate to="/sales/selfop-orders" replace /> },
+  /* ── 自营工作台（独立终端：从管理后台右上角「工作台入口」单点进入；未登录回后台登录页） ── */
+  {
+    path: '/selfop',
+    element: <SelfopLayout />,
+    children: [
+      { index: true, element: <Navigate to="/selfop/dashboard" replace /> },
+      { path: 'dashboard', element: <SelfopDashboard /> },
+      /* 订单处理 */
+      { path: 'orders', element: <SelfopOrders /> },
+      { path: 'logistics', element: <SelfopLogistics /> },
+      /* 采购：进度 + 以销定采申请（可转采购单） */
+      { path: 'purchase', element: <SelfopPurchase /> },
+      { path: 'demand', element: <PurchaseDemand embedded salesOnly /> },
+      /* 自营单的销售出库作业 */
+      { path: 'outbound', element: <InventorySalesOutbound embedded selfOnly /> },
+      { path: 'returns', element: <SelfopReturns /> },
+      /* 结算进度（只读） */
+      { path: 'settlement', element: <SalesSettlement embedded selfOnly /> },
+      /* 库存查询（只读） */
+      { path: 'stock', element: <SelfopStock /> },
+      /* 设置 */
+      { path: 'account', element: <SelfopAccount /> },
+      { path: '*', element: <Navigate to="/selfop/dashboard" replace /> },
+    ],
+  },
   /* ── 客户终端（独立布局：登录页 + 工作台/商品/购物车/订单/账号） ── */
   { path: '/customer/login', element: <CustomerLogin /> },
   {

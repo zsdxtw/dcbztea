@@ -46,9 +46,10 @@ export default function App() {
     }
   }, []);
 
-  // 模块切换时同步 data-module 属性（合作商终端路由除外，由 PartnerLayout 自行设置）
+  // 模块切换时同步 data-module 属性（合作商终端、自营工作台路由除外，由各自的布局自行设置）
   useEffect(() => {
-    if (window.location.pathname.startsWith('/partner')) return;
+    const path = window.location.pathname;
+    if (path.startsWith('/partner') || path.startsWith('/selfop')) return;
     document.body.dataset.module = currentModule;
   }, [currentModule]);
 

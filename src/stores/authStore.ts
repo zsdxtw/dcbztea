@@ -3,10 +3,14 @@
  *
  * - Token 与用户信息（含按角色解析的模块权限）只保存在会话对象中，不保存密码；
  * - 「记住登录」写入 localStorage（7 天内免登录），否则写入 sessionStorage（关闭标签页即失效）；
- * - 会话按空闲超时自动失效，有操作时顺延；过期或主动退出后清除。
+ * - 会话按空闲超时自动失效，有操作时顺延；过期或主动退出后清除；
+ * - 单点登录：从另一终端带票据打开本标签页时，启动阶段凭票据接管登录态（只写本标签页 sessionStorage）；
+ *   任一标签页退出后广播，其他标签页同步退出。
  */
 import { create } from 'zustand';
 import { authApi, SESSION_IDLE_SEC, SESSION_REMEMBER_SEC, type AuthUserInfo, type LoginResult } from '../services/authApi';
+import { consumeTicketFromUrl } from '../services/ssoTicket';
+import { broadcastSignOut } from '../services/authSync';
 
 export interface AuthSession {
   token: string;
@@ -63,7 +67,28 @@ const saveSession = (session: AuthSession | null) => {
   }
 };
 
-const initial = loadSession();
+/** 接管另一终端带来的登录态：只写本标签页的 sessionStorage，不动 localStorage 里的原登录态（否则原标签页会被登出） */
+const adoptSession = (session: AuthSession) => {
+  try {
+    sessionStorage.setItem(SESSION_KEY, JSON.stringify(session));
+  } catch {
+    /* 存储不可用时登录态仅保留在当前页面内 */
+  }
+};
+
+/**
+ * 启动：先读本标签页已有的登录态；没有时核销地址栏上的单点登录票据（同时去掉票据参数）。
+ * 勾选了「记住登录」的会话本身就在 localStorage 里，新标签页直接可用，此时票据只做核销。
+ */
+const bootstrap = (): { session: AuthSession | null; timedOut: boolean } => {
+  const loaded = loadSession();
+  const handed = consumeTicketFromUrl();
+  if (loaded.session || !handed || !isSessionValid(handed)) return loaded;
+  adoptSession(handed);
+  return { session: handed, timedOut: false };
+};
+
+const initial = bootstrap();
 
 export const useAuthStore = create<AuthState>((set, get) => ({
   session: initial.session,
@@ -83,7 +108,10 @@ export const useAuthStore = create<AuthState>((set, get) => ({
   },
   signOut: (reason) => {
     const session = get().session;
-    if (session) void authApi.logout(session.token);
+    if (session) {
+      void authApi.logout(session.token);
+      broadcastSignOut(reason ?? null);
+    }
     saveSession(null);
     set({ session: null, logoutReason: reason ?? null });
   },

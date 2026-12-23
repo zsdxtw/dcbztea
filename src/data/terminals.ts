@@ -59,14 +59,16 @@ export const TERMINALS: Record<TerminalKey, TerminalDef> = {
     short: '自营工作台',
     docTitle: '淡茶半盏 — 自营工作台',
     base: '/selfop',
-    loginPath: '/selfop/login',
+    /** 没有独立登录页：从管理后台右上角「工作台入口」凭后台登录态单点进入，未登录时回后台登录页 */
+    loginPath: '/selfop',
     brandSub: '自营工作台',
     themeModule: 'sales',
   },
 };
 
-/** 顶栏终端切换按钮顺序（管理后台视角，不含自身；自营工作台已并入管理后台） */
+/** 顶栏「工作台入口」里的终端顺序（管理后台视角，不含自身） */
 export const TERMINAL_SWITCH_LIST: TerminalDef[] = [
+  TERMINALS.selfop,
   TERMINALS.partner,
   TERMINALS.customer,
 ];

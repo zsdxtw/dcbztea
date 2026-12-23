@@ -135,7 +135,7 @@ export default function SalesReturn() {
       <ContentHeader title="销售退货" breadcrumbs={['销售', '销售退货']} />
       <div className="content-body">
         <div style={{ marginBottom: 'var(--space-4)', fontSize: 'var(--text-sm)', color: 'var(--color-neutral-500)', padding: 'var(--space-3) var(--space-4)', background: 'var(--color-module-current-lightest)', borderRadius: 'var(--radius-md)', lineHeight: 1.7 }}>
-          退货由<strong>管理后台统一发起</strong>（仅限已发货及之后履约单，支持部分退货；未发货请走取消订单），按履约主体自动推送至<strong>合作商工作台</strong>或<strong>自营履约</strong>受理及后续联系、收货、换货补发；
+          退货由<strong>管理后台统一发起</strong>（仅限已发货及之后履约单，支持部分退货；未发货请走取消订单），按履约主体自动推送至<strong>合作商工作台</strong>或<strong>自营工作台</strong>受理及后续联系、收货、换货补发；
           管理后台保留<strong>撤回（待受理）</strong>与<strong>代处理</strong>兜底能力。退款完成自动联动财务应收冲减，并按关联采购单生成采购退货联动记录。
         </div>
 

@@ -2,6 +2,7 @@
  * 采购 · 采购管理 · 采购申请（设计文档 7.1 / 8.1）
  * 需求池改为申请单（暂不审批）：待下单 → 生成采购单 / 取消。
  * 参考区：「待处理缺口」列出仍有缺口但未发起以销定采的自营订单（缺口统一在自营订单发起）。
+ * 也可作为「采购申请」嵌入自营工作台（embedded + salesOnly）：只列以销定采申请，保留生成采购单，不提供取消与新建备货申请。
  */
 import { Fragment, useEffect, useMemo, useRef, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
@@ -10,6 +11,8 @@ import Card from '../../components/common/Card';
 import Table from '../../components/common/Table';
 import Button from '../../components/common/Button';
 import Pagination from '../../components/common/Pagination';
+import { PageHead } from '../partner/PartnerUI';
+import { PagePanel } from '../selfop/selfopChrome';
 import { usePurchaseStore, buildSupplyPlan, defaultPaymentTermsOf } from '../../stores/purchaseStore';
 import { useSupplierStore } from '../../stores/supplierStore';
 import { useOrderFlowStore } from '../../stores/orderFlowStore';
@@ -36,7 +39,14 @@ const l1OfProduct = (p: { category: string; categories?: string[] }): string =>
 
 const PICKER_PAGE_SIZE = 12;
 
-export default function PurchaseDemand() {
+interface Props {
+  /** 嵌入自营工作台：终端页头与表格面板；不传时为管理后台页面 */
+  embedded?: boolean;
+  /** 只列以销定采申请（自营工作台用） */
+  salesOnly?: boolean;
+}
+
+export default function PurchaseDemand({ embedded = false, salesOnly = false }: Props) {
   const navigate = useNavigate();
   const applications = usePurchaseStore((s) => s.applications);
   const suppliers = useSupplierStore((s) => s.suppliers);
@@ -71,7 +81,9 @@ export default function PurchaseDemand() {
   const [rowDrafts, setRowDrafts] = useState<Record<string, RowDraft>>({});
   const allocKey = useRef(0);
   const newAlloc = (a: Partial<AllocDraft>): AllocDraft => ({ key: ++allocKey.current, destination: 'own_warehouse', qty: 0, counted: true, consignDropship: false, ...a });
-  const shown = applications.filter((a) => (tab === 'all' ? true : a.status === tab));
+  /** 本页可见的申请：自营工作台只看以销定采 */
+  const scoped = salesOnly ? applications.filter((a) => a.kind === 'sales') : applications;
+  const shown = scoped.filter((a) => (tab === 'all' ? true : a.status === tab));
   const pagedShown = useMemo(
     () => shown.slice((currentPage - 1) * pageSize, currentPage * pageSize),
     [shown, currentPage, pageSize],
@@ -196,22 +208,52 @@ export default function PurchaseDemand() {
     if (!r.ok) { setNotice(r.msg); return; }
     setOrdering(null);
   };
+
+  /** 参考区内容：自营订单仍有缺口、但还没发起以销定采 */
+  const gapSection = (
+    <>
+      <div style={{ fontSize: 'var(--text-sm)', color: 'var(--color-neutral-500)', marginBottom: 'var(--space-2)' }}>
+        以下自营订单仍有待安排数量、但还没发起以销定采；缺口统一在自营工作台「订单处理 › 自营订单」发起，采购菜单不直接下单。
+      </div>
+      <div className={embedded ? 'pk-table-panel' : undefined} style={{ margin: 0 }}>
+        <Table
+          headers={['履约单', '客户', '缺口商品', '操作']}
+          rows={selfGaps.map((g) => [
+            <span key="c" className="mono">{g.code}</span>,
+            <span key="cu" style={{ fontSize: 'var(--text-sm)' }}>{g.customer}</span>,
+            <span key="i" style={{ fontSize: 'var(--text-sm)' }}>{g.items.map((x) => `${productDisplayName(x.productName)}×${x.netQty}`).join('、')}</span>,
+            <Button key="act" size="sm" variant="ghost" onClick={() => navigate(embedded ? '/selfop/orders' : '/sales/order-distribute')}>{embedded ? '去自营订单 →' : '去履约单 →'}</Button>,
+          ])}
+        />
+        {selfGaps.length === 0 && <div style={{ padding: 'var(--space-4)', textAlign: 'center', fontSize: 'var(--text-sm)', color: 'var(--color-neutral-400)' }}>暂无待处理缺口</div>}
+      </div>
+    </>
+  );
+
   return (
     <>
-      <ContentHeader title="采购申请" breadcrumbs={['采购', '采购管理', '采购申请']} actions={<Button onClick={openCreate}>新建备货采购申请</Button>} />
-      <div className="content-body">
+      {!embedded && <ContentHeader title="采购申请" breadcrumbs={['采购', '采购管理', '采购申请']} actions={<Button onClick={openCreate}>新建备货采购申请</Button>} />}
+      <div className={embedded ? 'pk-page' : 'content-body'}>
+        {embedded ? (
+          <PageHead
+            eyebrow="自营工作台 · 采购"
+            title="采购申请"
+            desc={<>自营订单「以销定采」生成的采购申请在这里转成<strong>采购单</strong>：确定供货方、付款条件、采购价、采购数量，并为每个商品行设置去向（直发客户 / 入自有仓 / 寄存合作仓）。备货采购申请在管理后台「采购 › 采购申请」处理。</>}
+          />
+        ) : (
         <div style={{ marginBottom: 'var(--space-4)', fontSize: 'var(--text-sm)', color: 'var(--color-neutral-500)', padding: 'var(--space-3) var(--space-4)', background: 'var(--color-module-current-lightest)', borderRadius: 'var(--radius-md)', lineHeight: 1.7 }}>
           采购申请是<strong>自营订单与采购之间的交接单据</strong>：采购场景分<strong>以销定采</strong>（自营订单发起，含商品与数量、是否允许直发）与<strong>采购备货</strong>（管理后台 / 库存预警发起）。
           待下单 →「生成采购单」时由采购确定<strong>供货方、付款条件、采购价、采购数量</strong>，并为每个商品行设置<strong>去向行</strong>（直发客户 / 入自有仓 / 寄存合作仓）；同一供货方的需求合成<strong>一张采购单</strong>，整箱进货多出的是尾货（不计入需求）。
         </div>
+        )}
         <div style={{ display: 'flex', gap: 'var(--space-2)', marginBottom: 'var(--space-3)', flexWrap: 'wrap' }}>
           {([['pending', '待下单'], ['partial', '部分转单'], ['ordered', '已转采购单'], ['cancelled', '已取消'], ['all', '全部']] as const).map(([k, label]) => (
             <button key={k} className={`tab-card-simple${tab === k ? ' active' : ''}`} onClick={() => { setTab(k); setCurrentPage(1); }}>
-              {label}<span className="tab-card-simple-count">{k === 'all' ? applications.length : applications.filter((a) => a.status === k).length}</span>
+              {label}<span className="tab-card-simple-count">{k === 'all' ? scoped.length : scoped.filter((a) => a.status === k).length}</span>
             </button>
           ))}
         </div>
-        <Card style={{ padding: 0, marginBottom: 'var(--space-4)' }}>
+        <PagePanel embedded={embedded} style={{ marginBottom: 'var(--space-4)' }}>
           <Table
             headers={['申请单号', '采购场景', '采购类型', '关联履约单', '申请商品', '数量合计', '允许直发', '期望到货日', '申请人', '申请时间', '状态', '操作']}
             rows={pagedShown.map((a) => [
@@ -245,30 +287,24 @@ export default function PurchaseDemand() {
               </span>,
               <div key="act" className="row-actions" style={{ whiteSpace: 'nowrap' }}>
                 {(a.status === 'pending' || a.status === 'partial') && <Button size="sm" onClick={() => openOrder(a)}>{a.status === 'partial' ? '继续生成采购单' : '生成采购单'}</Button>}
-                {(a.status === 'pending' || a.status === 'partial') && <Button size="sm" variant="ghost" onClick={() => { if (window.confirm('取消后该申请对应的数量回到自营订单的待安排，确定取消？')) usePurchaseStore.getState().cancelApplication(a.id); }}>取消</Button>}
+                {!embedded && (a.status === 'pending' || a.status === 'partial') && <Button size="sm" variant="ghost" onClick={() => { if (window.confirm('取消后该申请对应的数量回到自营订单的待安排，确定取消？')) usePurchaseStore.getState().cancelApplication(a.id); }}>取消</Button>}
                 <Button size="sm" variant="ghost" onClick={() => setDetail(a)}>查看</Button>
               </div>,
             ])}
           />
           {shown.length === 0 && <div style={{ padding: 'var(--space-6)', textAlign: 'center', fontSize: 'var(--text-sm)', color: 'var(--color-neutral-400)' }}>暂无采购申请</div>}
           <Pagination total={shown.length} page={currentPage} pageSize={pageSize} onPage={setCurrentPage} onPageSize={setPageSize} label="条申请" />
-        </Card>
+        </PagePanel>
 
-        <Card title={`参考区 · 待处理缺口（${selfGaps.length}）`}>
-          <div style={{ fontSize: 'var(--text-sm)', color: 'var(--color-neutral-500)', marginBottom: 'var(--space-2)' }}>
-            以下自营订单仍有待安排数量、但还没发起以销定采；缺口统一在「销售 → 自营履约 → 自营订单」发起，采购菜单不直接下单。
+        {/* 参考区：工作台里用终端面板，管理后台里仍用 Card */}
+        {embedded ? (
+          <div className="pk-panel">
+            <div className="pk-panel-head"><span className="pk-panel-title">{`参考区 · 待处理缺口（${selfGaps.length}）`}</span></div>
+            <div className="pk-panel-body">{gapSection}</div>
           </div>
-          <Table
-            headers={['履约单', '客户', '缺口商品', '操作']}
-            rows={selfGaps.map((g) => [
-              <span key="c" className="mono">{g.code}</span>,
-              <span key="cu" style={{ fontSize: 'var(--text-sm)' }}>{g.customer}</span>,
-              <span key="i" style={{ fontSize: 'var(--text-sm)' }}>{g.items.map((x) => `${productDisplayName(x.productName)}×${x.netQty}`).join('、')}</span>,
-              <Button key="act" size="sm" variant="ghost" onClick={() => navigate('/sales/order-distribute')}>去履约单 →</Button>,
-            ])}
-          />
-          {selfGaps.length === 0 && <div style={{ padding: 'var(--space-4)', textAlign: 'center', fontSize: 'var(--text-sm)', color: 'var(--color-neutral-400)' }}>暂无待处理缺口</div>}
-        </Card>
+        ) : (
+          <Card title={`参考区 · 待处理缺口（${selfGaps.length}）`}>{gapSection}</Card>
+        )}
       </div>
 
       {/* 新建申请 */}

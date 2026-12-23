@@ -323,12 +323,7 @@ export const MODULE_CONFIGS: Record<ModuleKey, ModuleConfig> = {
         { key: 'sales-fulfillment', label: '履约单履约', icon: <InboundIcon /> },
         { key: 'sales-settlement', label: '履约单结算', icon: <ReconciliationIcon /> },
       ] },
-      { key: 'selfop', label: '自营履约', icon: <InboundIcon />, children: [
-        { key: 'selfop-orders', label: '自营订单', icon: <OrdersIcon /> },
-        { key: 'selfop-purchase', label: '自营采购进度', icon: <OrdersIcon /> },
-        { key: 'selfop-logistics', label: '自营物流', icon: <TraceabilityIcon /> },
-        { key: 'selfop-returns', label: '自营退货', icon: <ReturnIcon /> },
-      ] },
+      // 自营履约（自营订单 / 采购进度 / 物流 / 退货）已移到独立的「自营工作台」，从右上角「工作台入口」进入
       { key: 'sales-settlement-confirm', label: '销售结算', icon: <ReconciliationIcon /> },
       { key: 'sales-return', label: '销售退货', icon: <ReturnIcon /> },
     ],

@@ -1,10 +1,9 @@
 import { useMemo, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
-import ContentHeader from '../../components/layout/ContentHeader';
 import Table from '../../components/common/Table';
 import Button from '../../components/common/Button';
-import Card from '../../components/common/Card';
 import Pagination from '../../components/common/Pagination';
+import { PageHead } from '../partner/PartnerUI';
 import { useOrderFlowStore } from '../../stores/orderFlowStore';
 import { usePurchaseStore } from '../../stores/purchaseStore';
 import { isSelfOrder } from './selfopShared';
@@ -30,7 +29,7 @@ interface PackageRow {
   time: string;
 }
 
-/** 自营履约 · 物流跟踪：自营分仓包裹 + 以销定采直发包裹，按妥投推进 */
+/** 自营工作台 · 订单处理 › 物流跟踪：自营分仓包裹 + 以销定采直发包裹，按妥投推进 */
 export default function SelfopLogistics() {
   const navigate = useNavigate();
   const orders = useOrderFlowStore((s) => s.orders);
@@ -82,13 +81,12 @@ export default function SelfopLogistics() {
   const shipped = countOf('shipped');
 
   return (
-    <>
-      <ContentHeader title="自营物流" breadcrumbs={['销售', '自营履约', '自营物流']} />
-      <div className="content-body">
-        <div style={{ marginBottom: 'var(--space-4)', fontSize: 'var(--text-sm)', color: 'var(--color-neutral-500)', padding: 'var(--space-3) var(--space-4)', background: 'var(--color-module-current-lightest)', borderRadius: 'var(--radius-md)', lineHeight: 1.7 }}>
-          汇总自营订单的全部包裹：自营分仓发货 {rows.filter((r) => r.sourceType === 'own').length} 个 · 采购直发 {rows.filter((r) => r.sourceType === 'po').length} 个，运输中 {shipped} 个。
-          物流投递完成后推进妥投；订单全部包裹妥投后进入「妥投」待确认收货。
-        </div>
+    <div className="pk-page">
+      <PageHead
+        eyebrow="自营工作台 · 订单处理"
+        title="物流跟踪"
+        desc={<>汇总自营订单的全部包裹：自营分仓发货 {rows.filter((r) => r.sourceType === 'own').length} 个 · 采购直发 {rows.filter((r) => r.sourceType === 'po').length} 个，运输中 {shipped} 个。物流投递完成后推进妥投；订单全部包裹妥投后待确认收货。</>}
+      />
 
         <div style={{ display: 'flex', gap: 8, marginBottom: 'var(--space-3)', flexWrap: 'wrap', alignItems: 'center' }}>
           {([['', '全部'], ['shipped', '运输中'], ['delivered', '已妥投']] as const).map(([k, label]) => (
@@ -115,7 +113,7 @@ export default function SelfopLogistics() {
           <span style={{ marginLeft: 'auto', fontSize: 'var(--text-xs)', color: 'var(--color-neutral-400)' }}>共 {filtered.length} 个包裹</span>
         </div>
 
-        <Card style={{ padding: 0 }}>
+        <div className="pk-table-panel" style={{ margin: 0 }}>
           <Table
             headers={['序号', '包裹号', '关联订单', '发货方', '商品', '快递', '状态', '时间', '操作']}
             rows={paged.map((r, idx) => [
@@ -133,19 +131,18 @@ export default function SelfopLogistics() {
                 {r.status !== 'delivered' && (
                   <Button size="sm" variant="ghost" onClick={() => store.getState().deliverSelfShipment(r.orderId, r.sourceType === 'own' ? r.id : undefined)}>模拟妥投</Button>
                 )}
-                <Button size="sm" variant="ghost" onClick={() => navigate('/sales/selfop-orders')}>去订单</Button>
+                <Button size="sm" variant="ghost" onClick={() => navigate('/selfop/orders')}>去订单</Button>
               </div>,
             ])}
           />
           {filtered.length === 0 && (
             <div style={{ padding: 'var(--space-6)', textAlign: 'center', fontSize: 'var(--text-sm)', color: 'var(--color-neutral-400)' }}>暂无物流包裹（采购&amp;发货 / 到货出库后生成）</div>
           )}
-        </Card>
+        </div>
 
         {filtered.length > 0 && (
           <Pagination total={filtered.length} page={page} pageSize={pageSize} onPage={setPage} onPageSize={setPageSize} label="个包裹" />
         )}
-      </div>
-    </>
+    </div>
   );
 }

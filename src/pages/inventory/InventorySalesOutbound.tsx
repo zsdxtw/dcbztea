@@ -2,13 +2,16 @@
  * 仓储 · 出入库作业 · 销售出库（设计文档 7.2 / 8.6）
  * 待出库 → 拣货（批次可改、可打印拣货单）→ 实拣（短拣填原因）→ 物流（可合并包裹）→ 出库完成。
  * 系统按先进先出锁定批次并给出拣货建议；成本跟实际出库批次走。仓管可按「我的仓库」只看自己仓的单。
+ * 也可作为「出库作业」嵌入自营工作台（embedded + selfOnly）：只看自营履约单的出库单，操作相同。
  */
 import { useEffect, useMemo, useState } from 'react';
 import ContentHeader from '../../components/layout/ContentHeader';
-import Card from '../../components/common/Card';
 import Table from '../../components/common/Table';
 import Button from '../../components/common/Button';
 import Pagination from '../../components/common/Pagination';
+import { PageHead } from '../partner/PartnerUI';
+import { PagePanel } from '../selfop/selfopChrome';
+import { isSelfOrder } from '../selfop/selfopShared';
 import { useInventoryStore } from '../../stores/inventoryStore';
 import { useOrderFlowStore } from '../../stores/orderFlowStore';
 import { shipOutbound } from '../../utils/outboundFlow';
@@ -37,7 +40,14 @@ function printPickList(doc: OutboundDoc, rows: PickRow[]) {
   w.print();
 }
 
-export default function InventorySalesOutbound() {
+interface Props {
+  /** 嵌入自营工作台：终端页头与表格面板；不传时为管理后台页面 */
+  embedded?: boolean;
+  /** 只看关联到自营履约单的出库单（自营工作台用） */
+  selfOnly?: boolean;
+}
+
+export default function InventorySalesOutbound({ embedded = false, selfOnly = false }: Props) {
   const outbounds = useInventoryStore((s) => s.outbounds);
   const batches = useInventoryStore((s) => s.batches);
   const warehouses = useInventoryStore((s) => s.warehouses);
@@ -58,16 +68,25 @@ export default function InventorySalesOutbound() {
   const [voidTarget, setVoidTarget] = useState<OutboundDoc | null>(null);
   const [voidReason, setVoidReason] = useState('');
 
+  const orderOf = useMemo(() => new Map(orders.map((o) => [o.id, o])), [orders]);
+  /** 自营工作台只看自营履约单的出库单；关联不到订单的出库单无法判断归属，照常保留 */
+  const scoped = useMemo(
+    () => (selfOnly
+      ? outbounds.filter((o) => { const order = o.orderId ? orderOf.get(o.orderId) : undefined; return !order || isSelfOrder(order); })
+      : outbounds),
+    [outbounds, selfOnly, orderOf],
+  );
+  const countOf = (status: 'pending' | 'done') => scoped.filter((o) => o.status === status).length;
+
   const shown = useMemo(
-    () => outbounds.filter((o) => (tab === 'pending' ? o.status === 'pending' : tab === 'done' ? o.status === 'done' : true))
+    () => scoped.filter((o) => (tab === 'pending' ? o.status === 'pending' : tab === 'done' ? o.status === 'done' : true))
       .filter((o) => !myWarehouse || o.warehouseId === myWarehouse),
-    [outbounds, tab, myWarehouse],
+    [scoped, tab, myWarehouse],
   );
   const paged = useMemo(
     () => shown.slice((currentPage - 1) * pageSize, currentPage * pageSize),
     [shown, currentPage, pageSize],
   );
-  const orderOf = useMemo(() => new Map(orders.map((o) => [o.id, o])), [orders]);
 
   /** 打开拣货弹窗：按先进先出锁定批次带入拣货行 */
   useEffect(() => {
@@ -122,17 +141,25 @@ export default function InventorySalesOutbound() {
 
   return (
     <>
-      <ContentHeader title="销售出库" breadcrumbs={['仓储', '出入库作业', '销售出库']} />
-      <div className="content-body">
-        <div style={{ marginBottom: 'var(--space-4)', fontSize: 'var(--text-sm)', color: 'var(--color-neutral-500)', padding: 'var(--space-3) var(--space-4)', background: 'var(--color-module-current-lightest)', borderRadius: 'var(--radius-md)', lineHeight: 1.7 }}>
-          出库是一个<strong>共用作业</strong>：自营运营在「销售 → 自营履约 → 自营订单 → 出库发货」选仓选商品提交，出库单进入本页由仓管执行。
-          拣货单按<strong>先进先出</strong>锁定批次，仓管可以改选批次；实拣少于应拣必须填写原因，差额回到履约单的「待安排」。确认出库生成内部<strong>包裹标识</strong>（<span className="mono">PKG-…</span>），并回写自营订单的<strong>已发货数量</strong>。
-          到货自动生成的出库单需自营运营在自营订单里确认后才能出库。
-        </div>
+      {!embedded && <ContentHeader title="销售出库" breadcrumbs={['仓储', '出入库作业', '销售出库']} />}
+      <div className={embedded ? 'pk-page' : 'content-body'}>
+        {embedded ? (
+          <PageHead
+            eyebrow="自营工作台 · 出库作业"
+            title="出库作业"
+            desc={<>自营订单「出库发货」提交后，出库单进入本页拣货出库：按<strong>先进先出</strong>锁定批次（可改选），实拣少于应拣须填原因，差额回到履约单的「待安排」。确认出库生成内部包裹标识（<span className="mono">PKG-…</span>）并回写自营订单的已发货数量；到货自动生成的出库单需先在自营订单里确认。</>}
+          />
+        ) : (
+          <div style={{ marginBottom: 'var(--space-4)', fontSize: 'var(--text-sm)', color: 'var(--color-neutral-500)', padding: 'var(--space-3) var(--space-4)', background: 'var(--color-module-current-lightest)', borderRadius: 'var(--radius-md)', lineHeight: 1.7 }}>
+            出库是一个<strong>共用作业</strong>：自营运营在自营工作台「订单处理 › 自营订单 › 出库发货」选仓选商品提交，出库单进入本页由仓管执行。
+            拣货单按<strong>先进先出</strong>锁定批次，仓管可以改选批次；实拣少于应拣必须填写原因，差额回到履约单的「待安排」。确认出库生成内部<strong>包裹标识</strong>（<span className="mono">PKG-…</span>），并回写自营订单的<strong>已发货数量</strong>。
+            到货自动生成的出库单需自营运营在自营订单里确认后才能出库。
+          </div>
+        )}
         <div style={{ display: 'flex', gap: 'var(--space-2)', marginBottom: 'var(--space-3)', flexWrap: 'wrap', alignItems: 'center' }}>
           {([['pending', '待出库'], ['done', '已出库'], ['all', '全部']] as const).map(([k, label]) => (
             <button key={k} className={`tab-card-simple${tab === k ? ' active' : ''}`} onClick={() => { setTab(k); setCurrentPage(1); }}>
-              {label}<span className="tab-card-simple-count">{k === 'pending' ? outbounds.filter((o) => o.status === 'pending').length : k === 'done' ? outbounds.filter((o) => o.status === 'done').length : outbounds.length}</span>
+              {label}<span className="tab-card-simple-count">{k === 'all' ? scoped.length : countOf(k)}</span>
             </button>
           ))}
           <span style={{ marginLeft: 'auto', fontSize: 'var(--text-xs)', color: 'var(--color-neutral-400)' }}>我的仓库</span>
@@ -142,7 +169,7 @@ export default function InventorySalesOutbound() {
           </select>
         </div>
 
-        <Card style={{ padding: 0 }}>
+        <PagePanel embedded={embedded}>
           <Table
             headers={['出库单号', '履约单', '客户', '发货仓', '商品 / 数量', '快递 / 单号', '状态', '操作']}
             rows={paged.map((o) => {
@@ -166,7 +193,7 @@ export default function InventorySalesOutbound() {
           />
           {shown.length === 0 && <div style={{ padding: 'var(--space-6)', textAlign: 'center', fontSize: 'var(--text-sm)', color: 'var(--color-neutral-400)' }}>暂无销售出库单。自营订单「出库发货」提交后自动生成待出库单。</div>}
           <Pagination total={shown.length} page={currentPage} pageSize={pageSize} onPage={setCurrentPage} onPageSize={setPageSize} label="张出库单" />
-        </Card>
+        </PagePanel>
       </div>
 
       {picking && (

@@ -128,7 +128,7 @@
 - 已取消不出现在分发状态中，取消后订单进度＝已取消；已取消 / 已退货的履约单在「履约单履约」等订单列表的「已取消/退货」页签查看（见下文「三端订单状态页签」）。
 - 订单进度判定优先级：已取消 → 已办结 → 结算中 → 分发中 → 履约中。
 - 已确收履约单在「销售单管理 → 履约单结算」页发起对账结算（订单进度→结算中），登记收款 / 开票；收款+开票完成自动已办结，已收款未开票可手工办结。
-- **自营待接单（与合作商待接单同口径）**：分发选「自营」后订单进入**待接单**（`processStatus='self_pending'`、`fulfillment.stage='pending_accept'`，只写来单时间），在「销售 → 自营履约 → 自营订单」点击**接单**后才进入**已接单**（写接单时间，`processStatus='processed'`）；待接单不可出库发货 / 以销定采。已接单订单做两件事：**出库发货**、**以销定采**。
+- **自营待接单（与合作商待接单同口径）**：分发选「自营」后订单进入**待接单**（`processStatus='self_pending'`、`fulfillment.stage='pending_accept'`，只写来单时间），在自营工作台「订单处理 › 自营订单」点击**接单**后才进入**已接单**（写接单时间，`processStatus='processed'`）；待接单不可出库发货 / 以销定采。已接单订单做两件事：**出库发货**、**以销定采**。
 - **自营待接单入口**：履约单分发页流程图上路恢复「自营待接单」节点（`self_pending`，可点击筛选、可取回）。
 - **分发已完成（已接单）**：分发状态 `processed` 的列表名称统一为「分发已完成（已接单）」，且该集合**只含尚未产生任何发货单的履约单**——订单一旦进入发货阶段（产生发货单）即自动移出该集合。
 
@@ -741,3 +741,11 @@ tmallPrice                 vipPrice
 - **菜单**（D9）：取消「采购单结算」独立菜单（并入「采购对账结算」页的「采购单结算」页签，旧路由 `/purchase/purchase-order-settlement` 重定向）；「采购结算」改名「采购对账结算」并移入「采购管理」分组；「采购 › 直发确认」只保留直发客户的交付确认与差异登记；仓储新增「寄存库存」。新增列表页沿用统一 `Pagination` 与滑动开关样式。
 - 相关文件：`src/stores/purchaseStore.ts`、`src/stores/settlementStore.ts`、`src/stores/inventoryStore.ts`、`src/stores/orderFlowStore.ts`、`src/utils/selfLedger.ts`、`src/utils/outboundFlow.ts`、`src/pages/purchase/`（PurchaseDemand、PurchaseOrders、PurchaseReconciliation、DirectDeliveryConfirm）、`src/pages/inventory/`（InventoryPurchaseInbound、InventorySalesOutbound、InventoryConsignStock）、`src/pages/finance/`（FinancePurchasePayment、FinancePayables、FinanceInvoice、FinanceOverview）、`src/pages/partner/`（PartnerSupplyOrders、PartnerSettlement）、`src/components/selfop/SelfOutboundDialog.tsx`、`src/pages/selfop/SelfopOrders.tsx`、`src/data/modules.tsx`、`src/router.tsx`。
 
+## 终端体系与自营工作台规则（2026-12-23）
+
+- **四端**：管理后台 `/`、自营工作台 `/selfop`、合作商工作台 `/partner`、客户采买平台 `/customer`（`src/data/terminals.ts`）；管理后台顶栏「工作台入口」列出后三端并新标签页打开。
+- **自营工作台**：独立终端、沿用管理后台登录态（无独立账号与登录页）。入口为管理后台右上角「工作台入口 › 自营工作台」，以 60 秒一次性票据（`src/services/ssoTicket.ts`）跨标签接管登录态；未登录直接访问回 `/login?redirect=…`；退出登录 / 超时跨标签同步（`authSync`）。外壳参照合作商工作台（复用 `partner.css`，主题 `sales`）。
+- **菜单**：工作台 / 订单处理（自营订单、物流跟踪）/ 采购（采购进度、采购申请）/ 出库作业 / 退货处理 / 结算进度 / 库存查询 / 设置（账号信息）。管理后台不再有「自营履约」菜单；`/sales/selfop-*`、`/sales/order-shipping`、`/purchase/selfop-purchase` 等旧地址跳转到工作台对应页。
+- **嵌入后台页面**：`PurchaseDemand`、`InventorySalesOutbound`、`SalesSettlement`、`InventoryDetail`、`InventoryConsignStock` 通过可选属性 `embedded` / `selfOnly` / `salesOnly` / `readOnly` 接入工作台，不传时管理后台用法不变；共用片段 `src/pages/selfop/selfopChrome.tsx`。
+- **跨标签数据同步**：`src/services/terminalSync.ts`（管理后台 `AppLayout` 与 `SelfopLayout` 各挂一次），12 个业务 store 走 `storage` 事件同步 + 启动握手；`purchaseStore` 走自身 persist 同步。后端上线后由接口取代。
+- 相关文件：`src/pages/selfop/`（`SelfopLayout.tsx`、`selfop.css`、`selfopChrome.tsx`、`SelfopDashboard/Orders/Logistics/Purchase/Returns/Stock/Account.tsx`、`selfopShared.ts`）、`src/services/`（`ssoTicket.ts`、`terminalSso.ts`、`authSync.ts`、`terminalSync.ts`）、`src/hooks/`（`useTerminalSync.ts`、`useCrossTabLogout.ts`）、`src/stores/authStore.ts`。

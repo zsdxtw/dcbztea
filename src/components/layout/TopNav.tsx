@@ -4,8 +4,9 @@ import { useAppStore } from '../../stores/appStore';
 import { TOPNAV_TABS, MODULE_HOME_PATH } from '../../data/modules';
 import { ModuleKey } from '../../types';
 import BrandLogo from '../common/BrandLogo';
-import { TERMINAL_SWITCH_LIST } from '../../data/terminals';
+import { TERMINAL_SWITCH_LIST, type TerminalDef } from '../../data/terminals';
 import { useAuthStore } from '../../stores/authStore';
+import { openWithSso } from '../../services/terminalSso';
 
 /** 终端切换按钮图标（与合作商/自营/客户三端一一对应） */
 const TERMINAL_ICONS: Record<string, React.ReactNode> = {
@@ -144,14 +145,19 @@ export default function TopNav() {
   };
 
   /** 工作台入口：点击后在新标签页打开对应终端；被浏览器 / 预览器拦截时回退为当前页跳转 */
-  const openTerminal = (path: string) => {
+  const openTerminal = (terminal: TerminalDef) => {
     setTerminalOpen(false);
-    const win = window.open(path, '_blank');
+    // 自营工作台没有独立登录页：带着后台登录态（单点登录票据）打开，并保留 opener 供「返回管理后台」切回本页
+    if (terminal.key === 'selfop') {
+      if (!openWithSso(terminal.loginPath)) navigate(terminal.loginPath);
+      return;
+    }
+    const win = window.open(terminal.loginPath, '_blank');
     if (win) {
       win.opener = null;
       return;
     }
-    navigate(path);
+    navigate(terminal.loginPath);
   };
 
   /** 退出登录：清除会话并回到登录页 */
@@ -229,7 +235,7 @@ export default function TopNav() {
           </svg>
           <span className="notification-dot"></span>
         </button>
-        {/* 终端入口：合作商工作台 / 客户采买平台（自营工作台已并入管理后台） */}
+        {/* 终端入口：自营工作台 / 合作商工作台 / 客户采买平台 */}
         <div className="topnav-terminal-wrap" ref={terminalRef}>
           <button
             className="topnav-terminal-btn"
@@ -251,7 +257,7 @@ export default function TopNav() {
                 <button
                   key={t.key}
                   className="topnav-terminal-item"
-                  onClick={() => openTerminal(t.loginPath)}
+                  onClick={() => openTerminal(t)}
                   title={t.name}
                 >
                   {TERMINAL_ICONS[t.key]}

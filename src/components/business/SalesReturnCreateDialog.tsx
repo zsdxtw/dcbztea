@@ -187,7 +187,7 @@ export default function SalesReturnCreateDialog({ open, onClose, onCreated, init
           <div>
             <div style={{ fontSize: 'var(--text-lg)', fontWeight: 'var(--font-semibold)' }}>发起销售退货</div>
             <div style={{ fontSize: 'var(--text-xs)', color: 'var(--color-neutral-400)', marginTop: 2 }}>
-              仅支持已发货及之后的履约单（未发货请走取消订单）；提交后按履约主体自动推送至合作商工作台或自营履约
+              仅支持已发货及之后的履约单（未发货请走取消订单）；提交后按履约主体自动推送至合作商工作台或自营工作台
             </div>
           </div>
           <button className="drawer-close" onClick={onClose} aria-label="关闭">×</button>

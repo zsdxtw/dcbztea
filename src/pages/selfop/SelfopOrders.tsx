@@ -1,9 +1,9 @@
 import { useMemo, useState } from 'react';
-import ContentHeader from '../../components/layout/ContentHeader';
+import { useSearchParams } from 'react-router-dom';
 import Table from '../../components/common/Table';
 import Button from '../../components/common/Button';
-import Card from '../../components/common/Card';
 import Pagination from '../../components/common/Pagination';
+import { PageHead } from '../partner/PartnerUI';
 import { usePurchaseStore } from '../../stores/purchaseStore';
 import { useInventoryStore } from '../../stores/inventoryStore';
 import { useOrderFlowStore } from '../../stores/orderFlowStore';
@@ -60,7 +60,7 @@ const STAGE_TABS: { key: StageTab; label: string }[] = [
   { key: 'closed', label: '已取消/退货' },
 ];
 
-/** 自营履约 · 自营订单：自营接单后进入已接单（出库发货 / 以销定采两条并行操作） */
+/** 自营工作台 · 订单处理 › 自营订单：自营接单后进入已接单（出库发货 / 以销定采两条并行操作） */
 export default function SelfopOrders() {
   const orders = useSelfOrders();
   const purchaseDocs = usePurchaseStore((s) => s.docs);
@@ -72,7 +72,12 @@ export default function SelfopOrders() {
   const posOf = (o: ExternalOrder) => purchaseDocs.filter((d) => d.childOrderId === o.id || d.orderId === o.id);
   const ledgerOf = (o: ExternalOrder) => buildSelfLedger({ order: o, outbounds, applications, docs: purchaseDocs });
 
-  const [tab, setTab] = useState<StageTab>('pending_accept');
+  /** 初始页签：地址栏 ?tab= 指定（工作台首页待办跳转）时不合法则回待接单；规则：打开菜单默认选中「待接单」 */
+  const [search] = useSearchParams();
+  const [tab, setTab] = useState<StageTab>(() => {
+    const wanted = search.get('tab') as StageTab | null;
+    return wanted && STAGE_TABS.some((t) => t.key === wanted) ? wanted : 'pending_accept';
+  });
   const [keyword, setKeyword] = useState('');
   const [filterPath, setFilterPath] = useState('');
   const [page, setPage] = useState(1);
@@ -123,21 +128,16 @@ export default function SelfopOrders() {
   const groupOf = (r: FulfillRow): FulfillGroup => matchedGroups.find((g) => g.key === r.groupKey)!;
 
   return (
-    <>
-      <ContentHeader title="自营订单" breadcrumbs={['销售', '自营履约', '自营订单']} />
-      <div className="content-body">
-        <div style={{ marginBottom: 'var(--space-4)', fontSize: 'var(--text-sm)', color: 'var(--color-neutral-500)', padding: 'var(--space-3) var(--space-4)', background: 'var(--color-module-current-lightest)', borderRadius: 'var(--radius-md)', lineHeight: 1.7 }}>
-          自营订单由履约单分发选择「自营」后进入本页，先<strong>待接单</strong>（与合作商工作台同口径）→ <strong>接单</strong>后进入已接单（待发货）。
-          已接单订单有两个操作：<strong>出库发货</strong>（选仓选商品 → 生成销售出库单，由「仓储 → 销售出库」拣货出库并填物流，完成后自动回写已发货数量）、
-          <strong>以销定采</strong>（选商品数量 + 是否允许直发 → 生成采购申请，由采购确定供货方与直发 / 入库数量）。
-          列表按<strong>履约单号</strong>唯一（一履约单一行），一张履约单最多 1 条发货记录、可含多个内部包裹（不生成对外发货单号）。
-          部分发货时发出部分按方案 A 取同 m 下下一个未用 n 生成新履约单，未发剩余保留原履约单号。
-          <strong>已取消</strong>＝下单人在订单还未开始发货时取消；<strong>已退货</strong>＝下单人在订单已经开始运输时发起退货（管理后台在「销售退货」发起）。
-        </div>
+    <div className="pk-page">
+      <PageHead
+        eyebrow="自营工作台 · 订单处理"
+        title="自营订单"
+        desc={<>订单由「履约单分发」选择自营后进入本页，先<strong>待接单</strong> → <strong>接单</strong>后进入已接单。已接单订单有两个操作：<strong>出库发货</strong>（选仓选商品，生成出库单后到「出库作业」拣货出库并填物流）、<strong>以销定采</strong>（选商品数量与是否允许直发，生成采购申请后到「采购申请」确定供货方并生成采购单）。列表按履约单号唯一，一张履约单可含多个内部包裹。</>}
+      />
 
-        {notice && (
-          <div style={{ marginBottom: 'var(--space-3)', padding: 'var(--space-2) var(--space-3)', background: '#E8F5E9', color: '#01795D', borderRadius: 'var(--radius-md)', fontSize: 'var(--text-sm)' }}>{notice}</div>
-        )}
+      {notice && (
+        <div style={{ marginBottom: 'var(--space-3)', padding: 'var(--space-2) var(--space-3)', background: 'var(--color-module-current-lightest)', color: 'var(--color-module-current-dark)', borderRadius: 'var(--radius-md)', fontSize: 'var(--text-sm)' }}>{notice}</div>
+      )}
 
         {/* 状态阶段 Tab */}
         <div style={{ display: 'flex', gap: 8, marginBottom: 'var(--space-3)', flexWrap: 'wrap', alignItems: 'center' }}>
@@ -167,7 +167,7 @@ export default function SelfopOrders() {
           </span>
         </div>
 
-        <Card style={{ padding: 0 }}>
+        <div className="pk-table-panel" style={{ margin: 0 }}>
           <Table
             defaultColWidths={ORDER_COL_WIDTHS}
             headers={['序号', '销售履约单号', '客户', '销售路径', '商品', '品类/数量', '订单金额', '收件人 / 电话', '收货地区', '配送方式', '包裹物流', '状态', '下单日期', '操作']}
@@ -236,15 +236,14 @@ export default function SelfopOrders() {
           />
           {filtered.length === 0 && (
             <div style={{ padding: 'var(--space-6)', textAlign: 'center', fontSize: 'var(--text-sm)', color: 'var(--color-neutral-400)' }}>
-              暂无自营订单（管理后台「履约单分发」转自营后进入此处）
+              暂无自营订单（履约单分发转自营后进入此处）
             </div>
           )}
-        </Card>
+        </div>
 
         {filtered.length > 0 && (
           <Pagination total={filtered.length} page={page} pageSize={pageSize} onPage={setPage} onPageSize={setPageSize} label="条记录" />
         )}
-      </div>
 
       {/* 详情抽屉（共享组件） */}
       {selectedId && (
@@ -367,6 +366,6 @@ export default function SelfopOrders() {
 
       {/* 物流跟踪弹窗（点击包裹物流列） */}
       {logView && <LogisticsTrailDialog view={logView} onClose={() => setLogView(null)} />}
-    </>
+    </div>
   );
 }

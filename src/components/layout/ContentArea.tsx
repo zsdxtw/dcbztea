@@ -5,6 +5,8 @@ import Sidebar from './Sidebar';
 import { setTerminalDocTitle } from '../../data/terminals';
 import { useAuthStore } from '../../stores/authStore';
 import { useSessionTimeout } from '../../hooks/useSessionTimeout';
+import { useTerminalSync } from '../../hooks/useTerminalSync';
+import { useCrossTabLogout } from '../../hooks/useCrossTabLogout';
 
 /** 内容区域 + 布局外壳 */
 export default function ContentArea() {
@@ -34,6 +36,9 @@ export function RequireAdmin() {
 /** 仅有布局壳（TopNav + Sidebar + Outlet）；须经 RequireAdmin 守卫后渲染 */
 export function AppLayout() {
   useEffect(() => { setTerminalDocTitle('admin'); }, []);
+  // 与自营工作台标签页实时同步业务数据；其他标签页退出登录时本页同步退出
+  useTerminalSync();
+  useCrossTabLogout();
 
   return (
     <div className="app-layout">

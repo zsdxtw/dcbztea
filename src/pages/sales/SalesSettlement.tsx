@@ -4,10 +4,10 @@
  * 所属销售结算单、收款状态、开票状态。
  * 展示已纳入销售结算单的履约单（自「履约单分发 / 履约单履约」抽离进入本页）；
  * 新建销售结算单在「销售 → 销售结算」页（生成销售结算单弹窗）。
+ * 也可作为「结算进度」嵌入自营工作台（embedded + selfOnly）：只看自营履约单、只读，并在列表上方给出结算汇总。
  */
 import { useEffect, useMemo, useState } from 'react';
 import ContentHeader from '../../components/layout/ContentHeader';
-import Card from '../../components/common/Card';
 import Table from '../../components/common/Table';
 import Button from '../../components/common/Button';
 import Pagination from '../../components/common/Pagination';
@@ -17,6 +17,9 @@ import { useOrderFlowStore } from '../../stores/orderFlowStore';
 import { usePurchaseStore } from '../../stores/purchaseStore';
 import { useSettlementStore, statementOfOrder } from '../../stores/settlementStore';
 import SalesOrderInfoModal from '../../components/business/SalesOrderInfoModal';
+import { PageHead } from '../partner/PartnerUI';
+import { PagePanel } from '../selfop/selfopChrome';
+import { isSelfOrder } from '../selfop/selfopShared';
 import { SalesOrderDetailTabs } from './SalesOrderDetail';
 import { CUSTOMER_COL_WIDTH, PARTNER_COL_WIDTH } from './SalesOrders';
 import { EXTERNAL_PLATFORM_LABELS, EXTERNAL_CHANNEL_LABELS, SOURCE_TAG_LABELS, platformLabelOf } from '../../data/externalOrders';
@@ -49,7 +52,14 @@ function statementStage(s: { status: string } | undefined): string {
   return '对账中';
 }
 
-export default function SalesSettlement() {
+interface Props {
+  /** 嵌入自营工作台：终端页头、表格面板与结算汇总；不传时为管理后台页面 */
+  embedded?: boolean;
+  /** 只看自营履约单（自营工作台用） */
+  selfOnly?: boolean;
+}
+
+export default function SalesSettlement({ embedded = false, selfOnly = false }: Props) {
   const navigate = useNavigate();
   const orders = useOrderFlowStore((s) => s.orders);
   const poDocs = usePurchaseStore((s) => s.docs);
@@ -75,6 +85,7 @@ export default function SalesSettlement() {
     return families
       .flatMap((f) => fulfillmentUnitsOf(f).map((u) => ({ o: u.underlying, rootCode: f.rootCode })))
       .filter(({ o }) => !['unprocessed', 'pending', 'comparing', 'cancelled'].includes(o.processStatus))
+      .filter(({ o }) => !selfOnly || isSelfOrder(o))
       .filter(({ o }) => !!statementOfOrder(statements, o.id))
       .map(({ o, rootCode }) => {
         const pos = poDocs.filter((d) => d.childOrderId === o.id);
@@ -91,7 +102,24 @@ export default function SalesSettlement() {
         };
       })
       .sort((a, b) => b.order.entryTime.localeCompare(a.order.entryTime));
-  }, [families, statements, poDocs]);
+  }, [families, statements, poDocs, selfOnly]);
+
+  /** 自营工作台的结算汇总：已确收的自营履约单里，还没进结算单的（待对账）与已进结算单的（待收款 / 未开票） */
+  const selfSummary = useMemo(() => {
+    if (!selfOnly) return null;
+    const confirmed = families
+      .flatMap((f) => fulfillmentUnitsOf(f).map((u) => u.underlying))
+      .filter((o) => isSelfOrder(o) && o.fulfillment?.stage === 'confirmed' && !['unprocessed', 'pending', 'comparing', 'cancelled'].includes(o.processStatus));
+    const toReconcile = confirmed.filter((o) => !statementOfOrder(statements, o.id));
+    const inStatement = confirmed.filter((o) => !!statementOfOrder(statements, o.id));
+    return {
+      toReconcile: toReconcile.length,
+      toReconcileAmount: toReconcile.reduce((s, o) => s + o.totalAmount, 0),
+      inStatement: inStatement.length,
+      unpaid: inStatement.filter((o) => receiveStateOf(o, poDocs.filter((d) => d.childOrderId === o.id)) === '未收款').length,
+      uninvoiced: inStatement.filter((o) => invoiceStateOf(o) === '未开票').length,
+    };
+  }, [families, statements, poDocs, selfOnly]);
 
   const filtered = useMemo(() => {
     const kw = keyword.trim();
@@ -111,22 +139,56 @@ export default function SalesSettlement() {
 
   return (
     <>
-      <ContentHeader title="履约单结算" breadcrumbs={['销售', '销售管理', '履约单结算']} />
-      <div className="content-body">
+      {!embedded && <ContentHeader title="履约单结算" breadcrumbs={['销售', '销售管理', '履约单结算']} />}
+      <div className={embedded ? 'pk-page' : 'content-body'}>
+        {embedded ? (
+          <>
+            <PageHead
+              eyebrow="自营工作台 · 结算"
+              title="结算进度"
+              desc={<>自营履约单的结算进度（只读）：客户确认收货后等待生成<strong>销售结算单</strong>，进入结算单后跟进<strong>收款、开票</strong>状态。生成结算单、确认对账、登记收款与开票都在管理后台「销售 › 销售结算」处理。</>}
+            />
+            {selfSummary && (
+              <div className="pk-stats">
+                <div className="pk-stat">
+                  <div className="pk-stat-label">已确收待对账</div>
+                  <div className="pk-stat-value">{selfSummary.toReconcile}<small>单</small></div>
+                  <div className="pk-stat-sub">确认收货后等待生成结算单 · {money(selfSummary.toReconcileAmount)}</div>
+                </div>
+                <div className="pk-stat">
+                  <div className="pk-stat-label">已进入结算</div>
+                  <div className="pk-stat-value">{selfSummary.inStatement}<small>单</small></div>
+                  <div className="pk-stat-sub">已纳入销售结算单</div>
+                </div>
+                <div className="pk-stat">
+                  <div className="pk-stat-label">待收款</div>
+                  <div className="pk-stat-value">{selfSummary.unpaid}<small>单</small></div>
+                  <div className="pk-stat-sub">结算单内尚未收款</div>
+                </div>
+                <div className="pk-stat accent">
+                  <div className="pk-stat-label">未开票</div>
+                  <div className="pk-stat-value">{selfSummary.uninvoiced}<small>单</small></div>
+                  <div className="pk-stat-sub">尚未登记开票</div>
+                </div>
+              </div>
+            )}
+          </>
+        ) : (
         <div style={{ marginBottom: 'var(--space-4)', fontSize: 'var(--text-sm)', color: 'var(--color-neutral-500)', padding: 'var(--space-3) var(--space-4)', background: 'var(--color-module-current-lightest)', borderRadius: 'var(--radius-md)', lineHeight: 1.7 }}>
           展示<strong>已纳入销售结算单</strong>的履约单（自「履约单分发 / 履约单履约」抽离进入本页）：所属<strong>销售结算单</strong>（对账中 / 结算中 / 已办结）与
           <strong>收款、开票状态</strong>。新建销售结算单请在「销售 → 销售结算」页点击「生成销售结算单」。
         </div>
+        )}
 
         <div style={{ marginBottom: 'var(--space-3)', display: 'flex', gap: 'var(--space-2)', alignItems: 'center', flexWrap: 'wrap' }}>
           <input className="filter-input" placeholder="搜索履约单号、客户、结算单号..." value={keyword} onChange={(e) => setKeyword(e.target.value)} style={{ width: 300 }} />
           <span style={{ marginLeft: 'auto', fontSize: 'var(--text-sm)', color: 'var(--color-neutral-400)' }}>
-            共 {units.length} 张履约单已进入结算阶段
+            共 {units.length} 张{selfOnly ? '自营' : ''}履约单已进入结算阶段
           </span>
-          <Button variant="ghost" onClick={() => navigate('/sales/sales-settlement-confirm')}>去销售结算 →</Button>
+          {!embedded && <Button variant="ghost" onClick={() => navigate('/sales/sales-settlement-confirm')}>去销售结算 →</Button>}
         </div>
 
-        <Card style={{ padding: 0 }}>
+        <PagePanel embedded={embedded}>
           <Table
             colMinWidths={colMinWidths}
             headers={['序号', '销售履约单号', '销售单号', '订单来源', '销售路径', '客户', '履约主体', '收件人 / 地区', '品类/数量', '金额', '订单进度', '所属销售结算单', '收款状态', '开票状态', '录入时间', '操作']}
@@ -193,7 +255,7 @@ export default function SalesSettlement() {
             </div>
           )}
           <Pagination total={filtered.length} page={currentPage} pageSize={pageSize} onPage={setCurrentPage} onPageSize={setPageSize} label="条" />
-        </Card>
+        </PagePanel>
       </div>
       <SalesOrderInfoModal code={linkOrderCode} onClose={() => setLinkOrderCode(null)} />
 

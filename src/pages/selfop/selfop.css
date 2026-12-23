@@ -1,0 +1,23 @@
+/* ═══════════════════════════════════════════════════════════════
+ * 自营工作台 · 作用域样式（参照合作商工作台）
+ * 外壳同时带 partner-shell 与 selfop-shell 两个类：基础组件类（.pk-*）全部复用 partner.css，
+ * 本文件只覆盖强调色（取销售模块色变量，不写死色值）与自营工作台专属的少量样式
+ * ═══════════════════════════════════════════════════════════════ */
+.selfop-shell {
+  --pk-accent: var(--color-module-sales-base);
+  --pk-accent-dark: var(--color-module-sales-dark);
+  --pk-accent-soft: var(--color-module-sales-lightest);
+}
+
+/* partner.css 里写死为翡翠绿的几处，改为跟随强调色 */
+.selfop-shell .pk-brand-mark {
+  background: linear-gradient(135deg, var(--color-module-sales-base), var(--color-module-sales-darkest));
+  box-shadow: 0 4px 12px color-mix(in srgb, var(--pk-accent) 28%, transparent);
+}
+.selfop-shell .filter-input:focus,
+.selfop-shell .filter-select:focus {
+  box-shadow: 0 0 0 3px color-mix(in srgb, var(--pk-accent) 10%, transparent);
+}
+
+/* 侧边栏底部「返回管理后台」（样式复用 pk-collapse） */
+.selfop-shell .pk-back { color: var(--pk-ink2); }

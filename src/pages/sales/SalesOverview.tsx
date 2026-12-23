@@ -17,6 +17,7 @@ import { EXTERNAL_CHANNEL_LABELS, EXTERNAL_STATUS_LABELS,
 import { FULFILLMENT_STAGE_LABELS, FULFILLMENT_STAGE_COLORS, stageOfOrder } from '../../utils/fulfillment';
 import { buildFamilies, fulfillmentUnitsOf, familyStatesOf, receiveStateOf,
   invoiceStateOf, FAMILY_STATE_COLORS } from '../../utils/salesOrderFamily';
+import { openWithSso } from '../../services/terminalSso';
 import type { StatCardData, ExternalOrder } from '../../types';
 
 const money = (n: number) => `¥${n.toLocaleString()}`;
@@ -172,7 +173,7 @@ export default function SalesOverview() {
       text: `${statusCount.comparing} 单转派比单中 · 已报名 ${compareQuotes} 家`, tag: '比单', color: EXTERNAL_STATUS_COLORS.comparing, to: '/sales/order-distribute',
     },
     selfTodo > 0 && {
-      text: `${selfTodo} 单自营已接单待发货（出库发货 / 以销定采在「销售 → 自营履约 → 自营订单」）`, tag: '自营', color: EXTERNAL_STATUS_COLORS.processed, to: '/sales/selfop-orders',
+      text: `${selfTodo} 单自营已接单待发货（出库发货 / 以销定采在自营工作台「订单处理 › 自营订单」，新标签页打开）`, tag: '自营', color: EXTERNAL_STATUS_COLORS.processed, to: '/selfop/orders?tab=accepted', external: true,
     },
     (statusCount.distribute_pending ?? 0) > 0 && {
       text: `${statusCount.distribute_pending} 单转派待接单（等服务商接单）`, tag: '分发', color: EXTERNAL_STATUS_COLORS.distribute_pending, to: '/sales/order-distribute',
@@ -189,7 +190,7 @@ export default function SalesOverview() {
     (statusCount.cancelled ?? 0) > 0 && {
       text: `${statusCount.cancelled} 单已取消（订单进度＝已取消）`, tag: '取消', color: EXTERNAL_STATUS_COLORS.cancelled, to: '/sales/order-distribute',
     },
-  ].filter(Boolean) as { text: string; tag: string; color: { bg: string; color: string }; to: string }[];
+  ].filter(Boolean) as { text: string; tag: string; color: { bg: string; color: string }; to: string; external?: boolean }[];
 
   const fp = (t: string) => {
     const c = (FAMILY_STATE_COLORS as Record<string, { bg: string; color: string }>)[t] ?? { bg: '#F5F5F5', color: '#9E9E9E' };
@@ -290,7 +291,11 @@ export default function SalesOverview() {
             {todoItems.map((item, i) => (
               <div
                 key={i}
-                onClick={() => navigate(item.to)}
+                onClick={() => {
+                  // 自营订单在独立的自营工作台：新标签页打开（带单点登录票据），不离开管理后台
+                  if (item.external && openWithSso(item.to)) return;
+                  navigate(item.to);
+                }}
                 style={{ display: 'flex', alignItems: 'center', gap: 'var(--space-3)', padding: 'var(--space-2) 0', borderBottom: i < todoItems.length - 1 ? '1px solid var(--color-neutral-100)' : 'none', cursor: 'pointer' }}
               >
                 <span style={{ padding: '1px 8px', borderRadius: 'var(--radius-full)', fontSize: 'var(--text-xs)', fontWeight: 'var(--font-medium)', background: item.color.bg, color: item.color.color, flexShrink: 0 }}>{item.tag}</span>
