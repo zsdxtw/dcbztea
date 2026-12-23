@@ -135,17 +135,23 @@ export default function PartnerLayout() {
     };
   }, []);
 
+  // 当前激活的一级菜单 key
+  const activeKey = PARTNER_MENUS.find(m =>
+    location.pathname === m.path || m.children?.some(c => location.pathname === c.path),
+  )?.key ?? 'dashboard';
+  /** 已展开的折叠菜单（独立于当前选中菜单：切到其他一级菜单时不自动折叠；路由进入子菜单时自动展开） */
+  const [expandedKeys, setExpandedKeys] = useState<string[]>([activeKey]);
+  useEffect(() => {
+    const menu = PARTNER_MENUS.find(m => m.key === activeKey);
+    if (menu?.children?.length) setExpandedKeys(prev => (prev.includes(activeKey) ? prev : [...prev, activeKey]));
+  }, [activeKey]);
+
   if (!auth) return <Navigate to="/partner/login" replace />;
 
   const handleLogout = () => {
     clearPartnerAuth();
     navigate('/partner/login');
   };
-
-  // 当前激活的一级菜单 key
-  const activeKey = PARTNER_MENUS.find(m =>
-    location.pathname === m.path || m.children?.some(c => location.pathname === c.path),
-  )?.key ?? 'dashboard';
 
   return (
     <div className="partner-shell">
@@ -169,19 +175,33 @@ export default function PartnerLayout() {
             const children = menu.children?.filter(child =>
               (!child.serviceOnly || partner?.types.includes('service'))
               && (!child.supplyOnly || partner?.types.includes('brand') || partner?.types.includes('supplier')));
+            const hasChildren = !!(children && children.length > 0);
+            const isOpen = hasChildren && expandedKeys.includes(menu.key);
             return (
               <div key={menu.key}>
                 <button
                   className={`pk-nav-item${isActive ? ' active' : ''}`}
-                  onClick={() => navigate(children?.[0]?.path ?? menu.path)}
+                  onClick={() => {
+                    if (hasChildren) {
+                      setExpandedKeys(prev => (prev.includes(menu.key) ? prev.filter(k => k !== menu.key) : [...prev, menu.key]));
+                      navigate(children![0]?.path ?? menu.path);
+                    } else {
+                      navigate(menu.path);
+                    }
+                  }}
                   title={menu.label}
                 >
                   {menu.icon}
                   <span className="pk-nav-item-text">{menu.label}</span>
+                  {hasChildren && (
+                    <span className={`pk-nav-arrow${isOpen ? ' open' : ''}`}>
+                      <svg viewBox="0 0 16 16" fill="none"><path d="M6 3.5L10.5 8 6 12.5" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round" strokeLinejoin="round" /></svg>
+                    </span>
+                  )}
                 </button>
-                {isActive && children && children.length > 0 && !collapsed && (
+                {isOpen && !collapsed && (
                   <div className="pk-subnav">
-                    {children.map(child => (
+                    {children!.map(child => (
                       <button
                         key={child.path}
                         className={`pk-subnav-item${location.pathname === child.path ? ' active' : ''}`}

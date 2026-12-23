@@ -6,7 +6,9 @@
 import { useMemo, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
 import ContentHeader from '../../components/layout/ContentHeader';
-import Card from '../../components/common/Card';
+import { PageHead } from '../partner/PartnerUI';
+import { PagePanel } from '../selfop/selfopChrome';
+import { useSelfOrderIdSet } from '../selfop/selfopShared';
 import Table from '../../components/common/Table';
 import Button from '../../components/common/Button';
 import Pagination from '../../components/common/Pagination';
@@ -39,9 +41,21 @@ const CONFIRM_TONE: Record<string, { bg: string; color: string }> = {
 
 interface NewLine { productId: string; quantity: string; price: string; destination: PurchaseShipmentDestination; warehouseId: string }
 
-export default function PurchaseOrders() {
+interface Props {
+  /** 嵌入自营工作台：终端页头与表格面板；不传时为管理后台页面 */
+  embedded?: boolean;
+  /** 只看关联自营履约单的采购单（自营工作台用） */
+  selfOnly?: boolean;
+}
+
+export default function PurchaseOrders({ embedded = false, selfOnly = false }: Props) {
   const navigate = useNavigate();
-  const docs = usePurchaseStore((s) => s.docs);
+  const allDocs = usePurchaseStore((s) => s.docs);
+  const selfOrderIds = useSelfOrderIdSet();
+  const docs = useMemo(
+    () => (selfOnly ? allDocs.filter((d) => selfOrderIds.has(d.orderId ?? '') || selfOrderIds.has(d.childOrderId ?? '')) : allDocs),
+    [allDocs, selfOnly, selfOrderIds],
+  );
   const suppliers = useSupplierStore((s) => s.suppliers);
   const quoteSettings = useSupplierStore((s) => s.quoteSettings);
   const warehouses = useInventoryStore((s) => s.warehouses);
@@ -199,9 +213,9 @@ export default function PurchaseOrders() {
         <Button size="sm" variant="ghost" onClick={() => openShip(d)}>{d.items.some((it) => it.allocations?.length) ? '按计划发货' : '代登记发货'}</Button>
       )}
       {d.settleStatus === 'pending_prepay' && <Button size="sm" variant="ghost" onClick={() => { setDetail(d); setPrepaying(true); setPpAmount(String(Math.max(0, prepayDueOf(d) - prepaidOf(d)))); setPpDate(new Date().toISOString().slice(0, 10)); }}>登记预付款</Button>}
-      {d.settleStatus === 'settling' && <Button size="sm" variant="ghost" onClick={() => navigate('/finance/purchase-payment')}>去付款</Button>}
+      {d.settleStatus === 'settling' && <Button size="sm" variant="ghost" onClick={() => navigate(embedded ? '/selfop/purchase-payment' : '/finance/purchase-payment')}>去付款</Button>}
       {d.type === 'transfer' && d.confirmStatus === 'confirmed' && (
-        <Button size="sm" variant="ghost" onClick={() => navigate('/purchase/direct-delivery-confirm')}>确认交付</Button>
+        <Button size="sm" variant="ghost" onClick={() => navigate(embedded ? '/selfop/direct-confirm' : '/purchase/direct-delivery-confirm')}>确认交付</Button>
       )}
       {['stock', 'sales'].includes(d.type) && d.confirmStatus === 'pending' && (
         <Button size="sm" variant="ghost" onClick={() => { if (window.confirm('取消后采购申请回到待下单（需重下），对应数量回到自营订单的待安排，确定取消？')) { const r = usePurchaseStore.getState().cancelDoc(d.id); if (!r.ok) alert(r.msg); } }}>取消</Button>
@@ -210,7 +224,7 @@ export default function PurchaseOrders() {
         <Button size="sm" variant="ghost" onClick={() => openReturn(d)}>申请退货</Button>
       )}
       {d.type === 'transfer' && d.childOrderCode !== '—' && (
-        <Button size="sm" variant="ghost" onClick={() => navigate('/sales/sales-fulfillment')}>去履约单</Button>
+        <Button size="sm" variant="ghost" onClick={() => navigate(embedded ? '/selfop/orders' : '/sales/sales-fulfillment')}>去履约单</Button>
       )}
       <Button size="sm" variant="ghost" onClick={() => setDetail(d)}>查看</Button>
     </div>
@@ -218,36 +232,67 @@ export default function PurchaseOrders() {
 
   return (
     <>
-      <ContentHeader title="采购订单" breadcrumbs={['采购', '采购管理', '采购订单']} actions={<Button onClick={openCreate}>新建采购单</Button>} />
-      <div className="content-body">
+      {!embedded && <ContentHeader title="采购订单" breadcrumbs={['采购', '采购管理', '采购订单']} actions={<Button onClick={openCreate}>新建采购单</Button>} />}
+      <div className={embedded ? 'pk-page' : 'content-body'}>
+        {embedded ? (
+          <PageHead
+            eyebrow="自营工作台 · 采购"
+            title="采购订单"
+            desc={<>只展示自营订单发起的采购单：可代确认 / 代接单、按计划发货或代登记发货、登记预付款、修改付款条件、申请退货，并查看关联履约单。</>}
+          />
+        ) : (
         <div style={{ marginBottom: 'var(--space-4)', fontSize: 'var(--text-sm)', color: 'var(--color-neutral-500)', padding: 'var(--space-3) var(--space-4)', background: 'var(--color-module-current-lightest)', borderRadius: 'var(--radius-md)', lineHeight: 1.7 }}>
           三类采购共用一张单据：<strong>入库采购</strong>（备货 / 以销定采先入仓）、<strong>直发采购</strong>（以销定采直发客户）、<strong>转派采购</strong>（分发给服务商）。
           采购价唯一来源是合作商报价；转派按扣点、比单、手工口径。采购发货单按去向分直发客户 / 入自有仓 / 寄存合作仓。
         </div>
+        )}
         <div style={{ display: 'flex', gap: 'var(--space-2)', marginBottom: 'var(--space-3)', flexWrap: 'wrap', alignItems: 'center' }}>
           {([['', '全部'], ['inbound', '入库采购'], ['direct', '直发采购'], ['transfer', '转派采购']] as const).map(([k, label]) => (
             <button key={k || 'all'} className={`tab-card-simple${type === k ? ' active' : ''}`} onClick={() => { setType(k); setCurrentPage(1); }}>
               {label}<span className="tab-card-simple-count">{k === '' ? docs.length : docs.filter((d) => (d.businessTypes ?? [purchaseBusinessTypeOf(d)]).includes(k)).length}</span>
             </button>
           ))}
-          <select className="filter-select" value={quick} onChange={(e) => { setQuick(e.target.value as typeof quick); setCurrentPage(1); }} style={{ marginLeft: 'var(--space-2)' }}>
-            <option value="">全部结算进度</option>
-            <option value="prepay">待预付</option>
-            <option value="arriving">待到货</option>
-            <option value="reconcile">待对账</option>
-          </select>
-          <select className="filter-select" value={confirm} onChange={(e) => { setConfirm(e.target.value); setCurrentPage(1); }}>
-            <option value="">全部确认状态</option>
-            <option value="pending">待确认</option>
-            <option value="confirmed">已确认</option>
-            <option value="rejected">已拒绝</option>
-            <option value="cancelled">已取消</option>
-          </select>
-          <input className="filter-input" placeholder="搜索采购单号、供货方、履约单..." value={kw} onChange={(e) => { setKw(e.target.value); setCurrentPage(1); }} style={{ width: 260 }} />
-          <span style={{ marginLeft: 'auto', fontSize: 'var(--text-xs)', color: 'var(--color-neutral-400)' }}>共 {shown.length} 单 · 金额 {money(shown.reduce((s, d) => s + d.amount, 0))}</span>
+          {!embedded && (
+            <>
+              <select className="filter-select" value={quick} onChange={(e) => { setQuick(e.target.value as typeof quick); setCurrentPage(1); }} style={{ marginLeft: 'var(--space-2)' }}>
+                <option value="">全部结算进度</option>
+                <option value="prepay">待预付</option>
+                <option value="arriving">待到货</option>
+                <option value="reconcile">待对账</option>
+              </select>
+              <select className="filter-select" value={confirm} onChange={(e) => { setConfirm(e.target.value); setCurrentPage(1); }}>
+                <option value="">全部确认状态</option>
+                <option value="pending">待确认</option>
+                <option value="confirmed">已确认</option>
+                <option value="rejected">已拒绝</option>
+                <option value="cancelled">已取消</option>
+              </select>
+              <input className="filter-input" placeholder="搜索采购单号、供货方、履约单..." value={kw} onChange={(e) => { setKw(e.target.value); setCurrentPage(1); }} style={{ width: 260 }} />
+              <span style={{ marginLeft: 'auto', fontSize: 'var(--text-xs)', color: 'var(--color-neutral-400)' }}>共 {shown.length} 单 · 金额 {money(shown.reduce((s, d) => s + d.amount, 0))}</span>
+            </>
+          )}
         </div>
 
-        <Card style={{ padding: 0 }}>
+        <PagePanel embedded={embedded}>
+          {embedded && (
+            <div className="pk-list-toolbar">
+              <select className="filter-select" value={quick} onChange={(e) => { setQuick(e.target.value as typeof quick); setCurrentPage(1); }}>
+                <option value="">全部结算进度</option>
+                <option value="prepay">待预付</option>
+                <option value="arriving">待到货</option>
+                <option value="reconcile">待对账</option>
+              </select>
+              <select className="filter-select" value={confirm} onChange={(e) => { setConfirm(e.target.value); setCurrentPage(1); }}>
+                <option value="">全部确认状态</option>
+                <option value="pending">待确认</option>
+                <option value="confirmed">已确认</option>
+                <option value="rejected">已拒绝</option>
+                <option value="cancelled">已取消</option>
+              </select>
+              <input className="filter-input" placeholder="搜索采购单号、供货方、履约单..." value={kw} onChange={(e) => { setKw(e.target.value); setCurrentPage(1); }} style={{ width: 260 }} />
+              <span style={{ marginLeft: 'auto', fontSize: 'var(--text-xs)', color: 'var(--color-neutral-400)' }}>共 {shown.length} 单 · 金额 {money(shown.reduce((s, d) => s + d.amount, 0))}</span>
+            </div>
+          )}
           <Table
             headers={['采购单号', '采购类型', '供货方', '关联履约单', '商品', '采购金额', '确认状态', '执行状态', '结算状态', '下单时间', '操作']}
             rows={pagedShown.map((d) => [
@@ -266,7 +311,7 @@ export default function PurchaseOrders() {
           />
           {shown.length === 0 && <div style={{ padding: 'var(--space-6)', textAlign: 'center', fontSize: 'var(--text-sm)', color: 'var(--color-neutral-400)' }}>暂无采购单。转派履约在销售分发后自动生成；备货采购点右上角「新建采购单」。</div>}
           <Pagination total={shown.length} page={currentPage} pageSize={pageSize} onPage={setCurrentPage} onPageSize={setPageSize} label="张订单" />
-        </Card>
+        </PagePanel>
       </div>
 
       {/* 新建采购单 */}

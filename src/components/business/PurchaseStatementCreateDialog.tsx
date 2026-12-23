@@ -13,8 +13,12 @@ import type { PurchaseDoc } from '../../types';
 
 const money = (n: number) => `¥${n.toLocaleString()}`;
 
-export default function PurchaseStatementCreateDialog({ open, onClose }: { open: boolean; onClose: () => void }) {
-  const poDocs = usePurchaseStore((s) => s.docs);
+export default function PurchaseStatementCreateDialog({ open, onClose, scopePoIds }: { open: boolean; onClose: () => void; scopePoIds?: Set<string> }) {
+  const allPoDocs = usePurchaseStore((s) => s.docs);
+  const poDocs = useMemo(
+    () => (scopePoIds ? allPoDocs.filter((d) => scopePoIds.has(d.id)) : allPoDocs),
+    [allPoDocs, scopePoIds],
+  );
   const purchaseStatements = useSettlementStore((s) => s.purchaseStatements);
   const suppliers = useSupplierStore((s) => s.suppliers);
   const store = useSettlementStore;

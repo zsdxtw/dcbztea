@@ -64,7 +64,7 @@ export function LoginCarousel({ slides }: { slides: readonly LoginSlide[] }) {
 
 /* ── 标题行与系统标识（「欢迎登录」之后，区分供应链管理系统 / 合作商工作台） ── */
 
-const BADGE_ICONS: Record<'admin' | 'partner', ReactNode> = {
+const BADGE_ICONS: Record<'admin' | 'partner' | 'selfop', ReactNode> = {
   admin: (
     <svg viewBox="0 0 16 16" fill="none">
       <rect x="2.5" y="2.5" width="4.6" height="4.6" rx="1.1" stroke="currentColor" strokeWidth="1.2" />
@@ -81,10 +81,16 @@ const BADGE_ICONS: Record<'admin' | 'partner', ReactNode> = {
       <path d="M11.2 10.4a3.2 3.2 0 013 2.6" stroke="currentColor" strokeWidth="1.1" strokeLinecap="round" />
     </svg>
   ),
+  selfop: (
+    <svg viewBox="0 0 16 16" fill="none">
+      <rect x="2.2" y="2.8" width="11.6" height="9.2" rx="1.4" stroke="currentColor" strokeWidth="1.2" />
+      <path d="M5 6h2M5 8.6h4M5 11h1.6M10.6 6h.6M10.6 8.6h.6M10.6 11h.6" stroke="currentColor" strokeWidth="1.2" strokeLinecap="round" />
+    </svg>
+  ),
 };
 
 /** 标题行：「欢迎登录」+ 系统标识 */
-export function LoginTitleRow({ title, kind, label }: { title: string; kind: 'admin' | 'partner'; label: string }) {
+export function LoginTitleRow({ title, kind, label }: { title: string; kind: 'admin' | 'partner' | 'selfop'; label: string }) {
   return (
     <div className="lk-title-row">
       <h2 className="lk-title-row-text">{title}</h2>

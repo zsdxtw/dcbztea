@@ -83,7 +83,7 @@ export default function SelfopLogistics() {
   return (
     <div className="pk-page">
       <PageHead
-        eyebrow="自营工作台 · 订单处理"
+        eyebrow="自营工作台 · 物流跟踪"
         title="物流跟踪"
         desc={<>汇总自营订单的全部包裹：自营分仓发货 {rows.filter((r) => r.sourceType === 'own').length} 个 · 采购直发 {rows.filter((r) => r.sourceType === 'po').length} 个，运输中 {shipped} 个。物流投递完成后推进妥投；订单全部包裹妥投后待确认收货。</>}
       />
@@ -97,23 +97,24 @@ export default function SelfopLogistics() {
           ))}
         </div>
 
-        <div style={{ display: 'flex', alignItems: 'center', gap: 'var(--space-2)', marginBottom: 'var(--space-3)', flexWrap: 'wrap' }}>
-          <input
-            className="filter-input"
-            placeholder="搜索包裹号、销售单号、快递单号、发货方..."
-            value={keyword}
-            onChange={(e) => { setKeyword(e.target.value); setPage(1); }}
-            style={{ width: 300 }}
-          />
-          <select className="filter-select" value={source} onChange={(e) => { setSource(e.target.value); setPage(1); }}>
-            <option value="">全部来源</option>
-            <option value="own">自营分仓</option>
-            <option value="po">采购直发</option>
-          </select>
-          <span style={{ marginLeft: 'auto', fontSize: 'var(--text-xs)', color: 'var(--color-neutral-400)' }}>共 {filtered.length} 个包裹</span>
-        </div>
-
-        <div className="pk-table-panel" style={{ margin: 0 }}>
+        <div className="pk-panel">
+          <div className="pk-panel-head" style={{ flexWrap: 'wrap', gap: 10, justifyContent: 'flex-start' }}>
+            <input
+              className="filter-input"
+              placeholder="搜索包裹号、销售单号、快递单号、发货方..."
+              value={keyword}
+              onChange={(e) => { setKeyword(e.target.value); setPage(1); }}
+              style={{ width: 300, height: 32, fontSize: 13 }}
+            />
+            <select className="filter-select" value={source} onChange={(e) => { setSource(e.target.value); setPage(1); }} style={{ height: 32, fontSize: 13 }}>
+              <option value="">全部来源</option>
+              <option value="own">自营分仓</option>
+              <option value="po">采购直发</option>
+            </select>
+            <span style={{ marginLeft: 'auto', fontSize: 12, color: 'var(--pk-ink3)' }}>共 {filtered.length} 个包裹</span>
+          </div>
+          <div className="pk-panel-body">
+          <div className="pk-table-panel" style={{ margin: 0 }}>
           <Table
             headers={['序号', '包裹号', '关联订单', '发货方', '商品', '快递', '状态', '时间', '操作']}
             rows={paged.map((r, idx) => [
@@ -139,10 +140,11 @@ export default function SelfopLogistics() {
             <div style={{ padding: 'var(--space-6)', textAlign: 'center', fontSize: 'var(--text-sm)', color: 'var(--color-neutral-400)' }}>暂无物流包裹（采购&amp;发货 / 到货出库后生成）</div>
           )}
         </div>
-
-        {filtered.length > 0 && (
-          <Pagination total={filtered.length} page={page} pageSize={pageSize} onPage={setPage} onPageSize={setPageSize} label="个包裹" />
-        )}
+          {filtered.length > 0 && (
+            <Pagination total={filtered.length} page={page} pageSize={pageSize} onPage={setPage} onPageSize={setPageSize} label="个包裹" />
+          )}
+          </div>
+        </div>
     </div>
   );
 }

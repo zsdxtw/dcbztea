@@ -26,8 +26,8 @@ export default function InventoryDetail({ embedded = false }: { embedded?: boole
     qty: s.qty + b.qty, reserved: s.reserved + b.reserved, unavailable: s.unavailable + b.unavailable, inTransit: s.inTransit + b.inTransit, value: s.value + b.qty * b.cost,
   }), { qty: 0, reserved: 0, unavailable: 0, inTransit: 0, value: 0 });
 
-  const toolbar = (
-    <div style={{ display: 'flex', gap: 'var(--space-2)', marginBottom: 'var(--space-3)', flexWrap: 'wrap' }}>
+  const toolbarBody = (
+    <>
       <input className="filter-input" placeholder="搜索商品、批次号..." value={kw} onChange={(e) => setKw(e.target.value)} style={{ width: 240 }} />
       <select className="filter-select" value={whId} onChange={(e) => setWhId(e.target.value)}>
         <option value="">全部仓库</option>
@@ -36,11 +36,16 @@ export default function InventoryDetail({ embedded = false }: { embedded?: boole
       <span style={{ marginLeft: 'auto', fontSize: 'var(--text-sm)', color: 'var(--color-neutral-500)', alignSelf: 'center' }}>
         实物 <strong className="mono">{totals.qty}</strong> · 预留 <strong className="mono">{totals.reserved}</strong> · 在途 <strong className="mono">{totals.inTransit}</strong> · 金额 <strong className="mono">{money(totals.value)}</strong>
       </span>
-    </div>
+    </>
   );
+
+  const toolbar = embedded
+    ? <div className="pk-list-toolbar">{toolbarBody}</div>
+    : <div style={{ display: 'flex', gap: 'var(--space-2)', marginBottom: 'var(--space-3)', flexWrap: 'wrap' }}>{toolbarBody}</div>;
 
   const ledger = (
     <PagePanel embedded={embedded}>
+      {embedded && toolbar}
       <Table
         headers={['商品', '仓库', '批次号', '生产日期', '入库时间', '实物', '预留', '不可用', '在途', '可用', '批次成本', '库位']}
         rows={rows.map((b) => [
@@ -62,7 +67,7 @@ export default function InventoryDetail({ embedded = false }: { embedded?: boole
     </PagePanel>
   );
 
-  if (embedded) return <>{toolbar}{ledger}</>;
+  if (embedded) return <>{ledger}</>;
 
   return (
     <>

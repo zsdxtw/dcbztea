@@ -22,3 +22,9 @@ export function useSelfOrders(): ExternalOrder[] {
     [orders],
   );
 }
+
+/** 自营订单 ID 集合（响应式，含母单）：用于工作台内嵌入页面按自营订单范围过滤采购单 / 出库单 / 结算单 */
+export function useSelfOrderIdSet(): Set<string> {
+  const orders = useOrderFlowStore((s) => s.orders);
+  return useMemo(() => new Set(orders.filter(isSelfOrder).map((o) => o.id)), [orders]);
+}

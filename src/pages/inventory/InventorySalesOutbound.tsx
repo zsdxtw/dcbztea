@@ -69,10 +69,14 @@ export default function InventorySalesOutbound({ embedded = false, selfOnly = fa
   const [voidReason, setVoidReason] = useState('');
 
   const orderOf = useMemo(() => new Map(orders.map((o) => [o.id, o])), [orders]);
-  /** 自营工作台只看自营履约单的出库单；关联不到订单的出库单无法判断归属，照常保留 */
+  /** 自营工作台只看销售出库且订单为自营履约单的出库单；关联不到自营订单的（采购退货出库、其他出库、无主出库）一律不展示 */
   const scoped = useMemo(
     () => (selfOnly
-      ? outbounds.filter((o) => { const order = o.orderId ? orderOf.get(o.orderId) : undefined; return !order || isSelfOrder(order); })
+      ? outbounds.filter((o) => {
+        if (o.type !== 'sales' || !o.orderId) return false;
+        const order = orderOf.get(o.orderId);
+        return !!order && isSelfOrder(order);
+      })
       : outbounds),
     [outbounds, selfOnly, orderOf],
   );
@@ -162,14 +166,27 @@ export default function InventorySalesOutbound({ embedded = false, selfOnly = fa
               {label}<span className="tab-card-simple-count">{k === 'all' ? scoped.length : countOf(k)}</span>
             </button>
           ))}
-          <span style={{ marginLeft: 'auto', fontSize: 'var(--text-xs)', color: 'var(--color-neutral-400)' }}>我的仓库</span>
-          <select className="filter-select" value={myWarehouse} onChange={(e) => { setMyWarehouse(e.target.value); setCurrentPage(1); }}>
-            <option value="">全部仓库</option>
-            {warehouses.map((w) => <option key={w.id} value={w.id}>{w.name}</option>)}
-          </select>
+          {!embedded && (
+            <>
+              <span style={{ marginLeft: 'auto', fontSize: 'var(--text-xs)', color: 'var(--color-neutral-400)' }}>我的仓库</span>
+              <select className="filter-select" value={myWarehouse} onChange={(e) => { setMyWarehouse(e.target.value); setCurrentPage(1); }}>
+                <option value="">全部仓库</option>
+                {warehouses.map((w) => <option key={w.id} value={w.id}>{w.name}</option>)}
+              </select>
+            </>
+          )}
         </div>
 
         <PagePanel embedded={embedded}>
+          {embedded && (
+            <div className="pk-list-toolbar">
+              <span style={{ fontSize: 'var(--text-xs)', color: 'var(--color-neutral-400)' }}>我的仓库</span>
+              <select className="filter-select" value={myWarehouse} onChange={(e) => { setMyWarehouse(e.target.value); setCurrentPage(1); }}>
+                <option value="">全部仓库</option>
+                {warehouses.map((w) => <option key={w.id} value={w.id}>{w.name}</option>)}
+              </select>
+            </div>
+          )}
           <Table
             headers={['出库单号', '履约单', '客户', '发货仓', '商品 / 数量', '快递 / 单号', '状态', '操作']}
             rows={paged.map((o) => {

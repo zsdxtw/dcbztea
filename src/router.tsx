@@ -125,6 +125,7 @@ import PartnerProfile from './pages/partner/PartnerProfile';
 
 /* ── 自营工作台（独立终端：沿用管理后台登录态） ── */
 import SelfopLayout from './pages/selfop/SelfopLayout';
+import SelfopLogin from './pages/selfop/SelfopLogin';
 import SelfopDashboard from './pages/selfop/SelfopDashboard';
 import SelfopOrders from './pages/selfop/SelfopOrders';
 import SelfopReturns from './pages/selfop/SelfopReturns';
@@ -332,7 +333,8 @@ export const router = createBrowserRouter([
       { path: 'profile/finance', element: <PartnerProfile section="finance" /> },
     ],
   },
-  /* ── 自营工作台（独立终端：从管理后台右上角「工作台入口」单点进入；未登录回后台登录页） ── */
+  /* ── 自营工作台（独立终端：独立登录页直接登录，也可从管理后台右上角「工作台入口」单点进入） ── */
+  { path: '/selfop/login', element: <SelfopLogin /> },
   {
     path: '/selfop',
     element: <SelfopLayout />,
@@ -342,14 +344,23 @@ export const router = createBrowserRouter([
       /* 订单处理 */
       { path: 'orders', element: <SelfopOrders /> },
       { path: 'logistics', element: <SelfopLogistics /> },
-      /* 采购：进度 + 以销定采申请（可转采购单） */
+      /* 采购：进度 + 以销定采申请（可转采购单）+ 自营采购单执行全链路（只展示自营订单相关单据） */
       { path: 'purchase', element: <SelfopPurchase /> },
-      { path: 'demand', element: <PurchaseDemand embedded salesOnly /> },
+      /* 嵌入的后台列表页统一加工作台页面留白，列表以圆角卡片内嵌展示（与合作商工作台一致） */
+      { path: 'demand', element: <div className="pk-page"><PurchaseDemand embedded salesOnly /></div> },
+      { path: 'purchase-orders', element: <div className="pk-page"><PurchaseOrders embedded selfOnly /></div> },
+      { path: 'purchase-inbound', element: <div className="pk-page"><InventoryPurchaseInbound embedded selfOnly /></div> },
+      { path: 'direct-confirm', element: <div className="pk-page"><DirectDeliveryConfirm embedded selfOnly /></div> },
+      { path: 'purchase-returns', element: <div className="pk-page"><PurchaseReturn embedded selfOnly /></div> },
+      { path: 'purchase-return-outbound', element: <div className="pk-page"><InventoryPurchaseReturnOutbound embedded selfOnly /></div> },
+      { path: 'purchase-settlement', element: <div className="pk-page"><PurchaseReconciliation embedded selfOnly /></div> },
+      { path: 'purchase-payment', element: <div className="pk-page"><FinancePurchasePayment embedded selfOnly /></div> },
+      { path: 'purchase-invoice', element: <div className="pk-page"><FinanceInvoice embedded selfOnly /></div> },
       /* 自营单的销售出库作业 */
-      { path: 'outbound', element: <InventorySalesOutbound embedded selfOnly /> },
+      { path: 'outbound', element: <div className="pk-page"><InventorySalesOutbound embedded selfOnly /></div> },
       { path: 'returns', element: <SelfopReturns /> },
       /* 结算进度（只读） */
-      { path: 'settlement', element: <SalesSettlement embedded selfOnly /> },
+      { path: 'settlement', element: <div className="pk-page"><SalesSettlement embedded selfOnly /></div> },
       /* 库存查询（只读） */
       { path: 'stock', element: <SelfopStock /> },
       /* 设置 */

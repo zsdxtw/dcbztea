@@ -50,6 +50,10 @@
   display: flex; align-items: center; justify-content: center;
 }
 .lk-badge-icon svg { width: 12px; height: 12px; }
+.lk-badge-selfop {
+  background: #E8F5EF; border-color: rgba(1, 121, 93, 0.24); color: #01795D;
+}
+.lk-badge-selfop .lk-badge-icon { background: #01795D; }
 
 @media (max-height: 720px) {
   .lk-carousel-stage { min-height: 250px; }

@@ -81,8 +81,11 @@ export default function PurchaseDemand({ embedded = false, salesOnly = false }: 
   const [rowDrafts, setRowDrafts] = useState<Record<string, RowDraft>>({});
   const allocKey = useRef(0);
   const newAlloc = (a: Partial<AllocDraft>): AllocDraft => ({ key: ++allocKey.current, destination: 'own_warehouse', qty: 0, counted: true, consignDropship: false, ...a });
-  /** 本页可见的申请：自营工作台只看以销定采 */
-  const scoped = salesOnly ? applications.filter((a) => a.kind === 'sales') : applications;
+  /** 本页可见的申请：自营工作台只列关联自营订单的以销定采申请（不含无主/非自营申请） */
+  const selfOrderIdSet = useMemo(() => new Set(orders.filter((o) => o.path === 'self' || o.processStatus === 'self_pending').map((o) => o.id)), [orders]);
+  const scoped = salesOnly
+    ? applications.filter((a) => a.kind === 'sales' && !!a.orderId && selfOrderIdSet.has(a.orderId))
+    : applications;
   const shown = scoped.filter((a) => (tab === 'all' ? true : a.status === tab));
   const pagedShown = useMemo(
     () => shown.slice((currentPage - 1) * pageSize, currentPage * pageSize),

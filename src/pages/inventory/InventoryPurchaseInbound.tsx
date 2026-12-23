@@ -6,6 +6,9 @@
  */
 import { useMemo, useState } from 'react';
 import ContentHeader from '../../components/layout/ContentHeader';
+import { PageHead } from '../partner/PartnerUI';
+import { PagePanel } from '../selfop/selfopChrome';
+import { useSelfOrderIdSet } from '../selfop/selfopShared';
 import Card from '../../components/common/Card';
 import Table from '../../components/common/Table';
 import Button from '../../components/common/Button';
@@ -25,8 +28,20 @@ interface DraftLine {
 }
 type Tab = 'pending' | 'consign' | 'done' | 'diff';
 
-export default function InventoryPurchaseInbound() {
-  const docs = usePurchaseStore((s) => s.docs);
+interface Props {
+  /** 嵌入自营工作台：终端页头与表格面板；不传时为管理后台页面 */
+  embedded?: boolean;
+  /** 只看关联自营履约单的采购发货单（自营工作台用） */
+  selfOnly?: boolean;
+}
+
+export default function InventoryPurchaseInbound({ embedded = false, selfOnly = false }: Props) {
+  const allDocs = usePurchaseStore((s) => s.docs);
+  const selfOrderIds = useSelfOrderIdSet();
+  const docs = useMemo(
+    () => (selfOnly ? allDocs.filter((d) => selfOrderIds.has(d.orderId ?? '') || selfOrderIds.has(d.childOrderId ?? '')) : allDocs),
+    [allDocs, selfOnly, selfOrderIds],
+  );
   const warehouses = useInventoryStore((s) => s.warehouses);
   const [tab, setTab] = useState<Tab>('pending');
   const [currentPage, setCurrentPage] = useState(1);
@@ -157,26 +172,47 @@ export default function InventoryPurchaseInbound() {
 
   return (
     <>
-      <ContentHeader title="采购收货" breadcrumbs={['仓储', '出入库作业', '采购收货']} />
-      <div className="content-body">
+      {!embedded && <ContentHeader title="采购收货" breadcrumbs={['仓储', '出入库作业', '采购收货']} />}
+      <div className={embedded ? 'pk-page' : 'content-body'}>
+        {embedded ? (
+          <PageHead
+            eyebrow="自营工作台 · 采购"
+            title="采购收货"
+            desc={<>只展示自营订单的采购发货单：入自有仓「收货验收」（到货、质检、差异处理），寄存合作仓「确认寄存入库」。合格数入库并确认应付；以销定采的货到货后自动为履约单预留并生成待确认出库单。</>}
+          />
+        ) : (
         <div style={{ marginBottom: 'var(--space-4)', fontSize: 'var(--text-sm)', color: 'var(--color-neutral-500)', padding: 'var(--space-3) var(--space-4)', background: 'var(--color-module-current-lightest)', borderRadius: 'var(--radius-md)', lineHeight: 1.7 }}>
           <strong>入仓确认应付，出仓结转成本</strong>：合格数入库过账（成本 = 采购实价）并确认应付；不合格不进可用库存，挂在发货单的「差异待处理」上（换货不冲减、退款冲减）。
           实到少于应收可「等待补发」或「关闭短少」；多于应收默认拒收，收下需填原因并照价确认。寄存合作仓的货在这里确认寄存入库；以销定采的货到货后自动为履约单预留并生成出库单。
         </div>
+        )}
         <div style={{ display: 'flex', gap: 'var(--space-2)', marginBottom: 'var(--space-3)', flexWrap: 'wrap', alignItems: 'center' }}>
           {([['pending', '待收货（自有仓）'], ['consign', '寄存入库'], ['done', '已入库'], ['diff', '差异待处理']] as [Tab, string][]).map(([k, label]) => (
             <button key={k} className={`tab-card-simple${tab === k ? ' active' : ''}`} onClick={() => { setTab(k); setCurrentPage(1); }}>
               {label}<span className="tab-card-simple-count">{countOf(k)}</span>
             </button>
           ))}
-          <span style={{ marginLeft: 'auto', fontSize: 'var(--text-xs)', color: 'var(--color-neutral-400)' }}>我的仓库</span>
-          <select className="filter-select" value={myWarehouse} onChange={(e) => { setMyWarehouse(e.target.value); setCurrentPage(1); }}>
-            <option value="">全部仓库</option>
-            {warehouses.map((w) => <option key={w.id} value={w.id}>{w.name}</option>)}
-          </select>
+          {!embedded && (
+            <>
+              <span style={{ marginLeft: 'auto', fontSize: 'var(--text-xs)', color: 'var(--color-neutral-400)' }}>我的仓库</span>
+              <select className="filter-select" value={myWarehouse} onChange={(e) => { setMyWarehouse(e.target.value); setCurrentPage(1); }}>
+                <option value="">全部仓库</option>
+                {warehouses.map((w) => <option key={w.id} value={w.id}>{w.name}</option>)}
+              </select>
+            </>
+          )}
         </div>
 
-        <Card style={{ padding: 0 }}>
+        <PagePanel embedded={embedded}>
+          {embedded && (
+            <div className="pk-list-toolbar">
+              <span style={{ fontSize: 'var(--text-xs)', color: 'var(--color-neutral-400)' }}>我的仓库</span>
+              <select className="filter-select" value={myWarehouse} onChange={(e) => { setMyWarehouse(e.target.value); setCurrentPage(1); }}>
+                <option value="">全部仓库</option>
+                {warehouses.map((w) => <option key={w.id} value={w.id}>{w.name}</option>)}
+              </select>
+            </div>
+          )}
           <Table
             headers={['发货单号', '采购单号', '采购类型', '供货方', '去向', '收货仓', '商品 / 应收数量', '实到 / 合格', '状态', '操作']}
             rows={paged.map(({ doc, shipment }) => [
@@ -203,7 +239,7 @@ export default function InventoryPurchaseInbound() {
             {tab === 'pending' ? '暂无待收货的采购发货单。供货方登记发货（去向入自有仓）后出现在这里。' : tab === 'consign' ? '暂无待寄存入库的发货单。供货方登记寄存后出现在这里（原地寄存的已在登记时一步完成）。' : tab === 'diff' ? '暂无差异待处理的发货单。' : '暂无已入库的发货单。'}
           </div>}
           <Pagination total={shown.length} page={currentPage} pageSize={pageSize} onPage={setCurrentPage} onPageSize={setPageSize} label="张采购发货单" />
-        </Card>
+        </PagePanel>
       </div>
 
       {/* 收货验收：到货 → 质检 → 差异处理 */}

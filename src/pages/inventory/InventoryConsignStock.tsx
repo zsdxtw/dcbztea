@@ -95,8 +95,8 @@ export default function InventoryConsignStock({ embedded = false, readOnly = fal
     </div>
   );
 
-  const toolbar = (
-    <div style={{ display: 'flex', gap: 'var(--space-2)', marginBottom: 'var(--space-3)', flexWrap: 'wrap', alignItems: 'center' }}>
+  const toolbarBody = (
+    <>
       <select className="filter-select" value={supplier} onChange={(e) => { setSupplier(e.target.value); setCurrentPage(1); }}>
         <option value="">全部合作商</option>
         {suppliers.map((s) => <option key={s} value={s}>{s}</option>)}
@@ -110,11 +110,16 @@ export default function InventoryConsignStock({ embedded = false, readOnly = fal
       <span style={{ marginLeft: 'auto', fontSize: 'var(--text-xs)', color: aging.length > 0 ? '#C13A54' : 'var(--color-neutral-400)' }}>
         库龄提醒 {aging.length} 个批次 · {aging.reduce((s, r) => s + r.qty, 0)} 件
       </span>
-    </div>
+    </>
   );
+
+  const toolbar = embedded
+    ? <div className="pk-list-toolbar">{toolbarBody}</div>
+    : <div style={{ display: 'flex', gap: 'var(--space-2)', marginBottom: 'var(--space-3)', flexWrap: 'wrap', alignItems: 'center' }}>{toolbarBody}</div>;
 
   const list = (
     <PagePanel embedded={embedded}>
+      {embedded && toolbar}
       <Table
         headers={['合作商', '寄存仓', '商品', '批次号', '数量', '可用 / 预留', '入库日期', '库龄', '批次成本', '金额', '操作']}
         rows={paged.map((r) => [
@@ -140,7 +145,7 @@ export default function InventoryConsignStock({ embedded = false, readOnly = fal
     </PagePanel>
   );
 
-  if (embedded) return <>{summary}{toolbar}{list}</>;
+  if (embedded) return <>{summary}{list}</>;
 
   return (
     <>

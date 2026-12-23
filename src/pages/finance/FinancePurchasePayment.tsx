@@ -6,7 +6,9 @@
  */
 import { useMemo, useState } from 'react';
 import ContentHeader from '../../components/layout/ContentHeader';
-import Card from '../../components/common/Card';
+import { PageHead } from '../partner/PartnerUI';
+import { PagePanel } from '../selfop/selfopChrome';
+import { useSelfOrderIdSet } from '../selfop/selfopShared';
 import Table from '../../components/common/Table';
 import Button from '../../components/common/Button';
 import StatusTag from '../../components/common/StatusTag';
@@ -30,10 +32,28 @@ type Dialog =
 
 const EMPTY_ACC: BankAccountInfo = { accountName: '', accountNo: '', bankName: '' };
 
-export default function FinancePurchasePayment() {
-  const purchaseStatements = useSettlementStore((s) => s.purchaseStatements);
+interface Props {
+  /** 嵌入自营工作台：终端页头与表格面板；不传时为管理后台页面 */
+  embedded?: boolean;
+  /** 只看关联自营履约单的采购单与结算单（自营工作台用） */
+  selfOnly?: boolean;
+}
+
+export default function FinancePurchasePayment({ embedded = false, selfOnly = false }: Props) {
+  const allStatements = useSettlementStore((s) => s.purchaseStatements);
   const companyAccounts = useSettlementStore((s) => s.companyAccounts);
-  const docs = usePurchaseStore((s) => s.docs);
+  const allDocs = usePurchaseStore((s) => s.docs);
+  const selfOrderIds = useSelfOrderIdSet();
+  const docs = useMemo(
+    () => (selfOnly ? allDocs.filter((d) => selfOrderIds.has(d.orderId ?? '') || selfOrderIds.has(d.childOrderId ?? '')) : allDocs),
+    [allDocs, selfOnly, selfOrderIds],
+  );
+  const selfPoIds = useMemo(() => new Set(docs.map((d) => d.id)), [docs]);
+  /** 自营工作台只展示全部明细都属于自营采购单的结算单，避免带出非自营金额 */
+  const purchaseStatements = useMemo(
+    () => (selfOnly ? allStatements.filter((s) => s.lines.length > 0 && s.lines.every((l) => selfPoIds.has(l.poId))) : allStatements),
+    [allStatements, selfOnly, selfPoIds],
+  );
   const suppliers = useSupplierStore((s) => s.suppliers);
   const [keyword, setKeyword] = useState('');
   const [view, setView] = useState<'pending' | 'prepay' | 'records' | 'refunds'>('pending');
@@ -123,12 +143,20 @@ export default function FinancePurchasePayment() {
 
   return (
     <>
-      <ContentHeader title="付款管理" breadcrumbs={['财务', '对账结算', '付款管理']} />
-      <div className="content-body">
+      {!embedded && <ContentHeader title="付款管理" breadcrumbs={['财务', '对账结算', '付款管理']} />}
+      <div className={embedded ? 'pk-page' : 'content-body'}>
+        {embedded ? (
+          <PageHead
+            eyebrow="自营工作台 · 采购"
+            title="采购付款"
+            desc={<>只展示自营订单采购单对应的付款：待付款（已确认采购结算单）、预付款（先款后货采购单）、付款记录与退款待处理；登记付款方式、账户、凭证，已付清未收满票可无票办结。累计付款 {money(totalPaid)}。</>}
+          />
+        ) : (
         <div style={{ marginBottom: 'var(--space-4)', fontSize: 'var(--text-sm)', color: 'var(--color-neutral-500)', padding: 'var(--space-3) var(--space-4)', background: 'var(--color-module-current-lightest)', borderRadius: 'var(--radius-md)', lineHeight: 1.7 }}>
           合作商付款操作与台账。<strong>待付款</strong>：对已确认的采购结算单付款，待付款 = 结算金额 − 已预付 − 本次已付；收票与付款均覆盖结算金额后自动办结，也可「无票办结」并留痕。
           <strong>预付款</strong>：先款后货的采购单，预付款直接挂采购单，到账金额达到发货前应付后供货方才能发货。累计付款 <strong className="mono">{money(totalPaid)}</strong>。
         </div>
+        )}
 
         {msg && (
           <div style={{ marginBottom: 'var(--space-3)', padding: '10px 14px', borderRadius: 'var(--radius-md)', fontSize: 'var(--text-sm)', background: '#E8F5E9', color: '#01795D' }}>{msg}</div>
@@ -138,11 +166,16 @@ export default function FinancePurchasePayment() {
           {([['pending', `待付款 ${pending.length}`], ['prepay', `预付款 ${prepayList.length}`], ['records', `付款记录 ${records.length}`], ['refunds', `退款待处理 ${refunds.length}`]] as const).map(([k, label]) => (
             <button key={k} className={`tab-card-simple${view === k ? ' active' : ''}`} onClick={() => setView(k)}>{label}</button>
           ))}
-          <input className="filter-input" placeholder="搜索单号、合作商..." value={keyword} onChange={(e) => setKeyword(e.target.value)} style={{ width: 260 }} />
+          {!embedded && <input className="filter-input" placeholder="搜索单号、合作商..." value={keyword} onChange={(e) => setKeyword(e.target.value)} style={{ width: 260 }} />}
         </div>
 
         {view === 'pending' && (
-          <Card style={{ padding: 0 }}>
+          <PagePanel embedded={embedded}>
+            {embedded && (
+              <div className="pk-list-toolbar">
+                <input className="filter-input" placeholder="搜索单号、合作商..." value={keyword} onChange={(e) => setKeyword(e.target.value)} style={{ width: 260 }} />
+              </div>
+            )}
             <Table
               headers={['结算单号', '合作商', '结算金额', '已预付', '已付', '待付款', '收票进度', '付款到期日', '状态', '操作']}
               rows={filteredPending.map((x) => [
@@ -181,11 +214,16 @@ export default function FinancePurchasePayment() {
                 />
               </>
             )}
-          </Card>
+          </PagePanel>
         )}
 
         {view === 'prepay' && (
-          <Card style={{ padding: 0 }}>
+          <PagePanel embedded={embedded}>
+            {embedded && (
+              <div className="pk-list-toolbar">
+                <input className="filter-input" placeholder="搜索单号、合作商..." value={keyword} onChange={(e) => setKeyword(e.target.value)} style={{ width: 260 }} />
+              </div>
+            )}
             <Table
               headers={['采购单号', '供货方', '采购类型', '发货前应付', '已到账', '待付', '预付状态', '操作']}
               rows={filteredPrepay.map((x) => [
@@ -204,11 +242,16 @@ export default function FinancePurchasePayment() {
             {filteredPrepay.length === 0 && (
               <div style={{ padding: 'var(--space-6)', textAlign: 'center', fontSize: 'var(--text-sm)', color: 'var(--color-neutral-400)' }}>暂无先款后货的采购单</div>
             )}
-          </Card>
+          </PagePanel>
         )}
 
         {view === 'refunds' && (
-          <Card style={{ padding: 0 }}>
+          <PagePanel embedded={embedded}>
+            {embedded && (
+              <div className="pk-list-toolbar">
+                <input className="filter-input" placeholder="搜索单号、合作商..." value={keyword} onChange={(e) => setKeyword(e.target.value)} style={{ width: 260 }} />
+              </div>
+            )}
             <Table
               headers={['结算单号', '合作商', '关联单据', '退款金额', '操作']}
               rows={filteredRefunds.map((r) => [
@@ -224,11 +267,16 @@ export default function FinancePurchasePayment() {
             {filteredRefunds.length === 0 && (
               <div style={{ padding: 'var(--space-6)', textAlign: 'center', fontSize: 'var(--text-sm)', color: 'var(--color-neutral-400)' }}>暂无退款待处理（结算单办结后发生退货、或金额调减后多付时出现）</div>
             )}
-          </Card>
+          </PagePanel>
         )}
 
         {view === 'records' && (
-          <Card style={{ padding: 0 }}>
+          <PagePanel embedded={embedded}>
+            {embedded && (
+              <div className="pk-list-toolbar">
+                <input className="filter-input" placeholder="搜索单号、合作商..." value={keyword} onChange={(e) => setKeyword(e.target.value)} style={{ width: 260 }} />
+              </div>
+            )}
             <Table
               headers={['付款日期', '类型', '单号', '合作商', '付款金额', '付款方式', '凭证', '付款账户（淡茶半盏）', '收款账户（合作商）', '备注']}
               rows={filteredRecords.map((r) => [
@@ -247,7 +295,7 @@ export default function FinancePurchasePayment() {
             {filteredRecords.length === 0 && (
               <div style={{ padding: 'var(--space-6)', textAlign: 'center', fontSize: 'var(--text-sm)', color: 'var(--color-neutral-400)' }}>暂无付款记录（付款登记后展示）</div>
             )}
-          </Card>
+          </PagePanel>
         )}
       </div>
 

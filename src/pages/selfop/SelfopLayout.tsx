@@ -17,12 +17,12 @@ const SELFOP_MENUS: { key: string; label: string; path: string; icon: ReactNode;
     icon: <svg viewBox="0 0 20 20" fill="none"><rect x="3" y="3" width="6" height="6" rx="1.5" stroke="currentColor" strokeWidth="1.3"/><rect x="11" y="3" width="6" height="6" rx="1.5" stroke="currentColor" strokeWidth="1.3"/><rect x="3" y="11" width="6" height="6" rx="1.5" stroke="currentColor" strokeWidth="1.3"/><rect x="11" y="11" width="6" height="6" rx="1.5" stroke="currentColor" strokeWidth="1.3"/></svg>,
   },
   {
-    key: 'orders', label: '订单处理', path: '/selfop/orders',
+    key: 'orders', label: '订单管理', path: '/selfop/orders',
     icon: <svg viewBox="0 0 20 20" fill="none"><rect x="4" y="2" width="12" height="16" rx="2" stroke="currentColor" strokeWidth="1.3"/><path d="M7 6h6M7 9h6M7 12h4" stroke="currentColor" strokeWidth="1.2" strokeLinecap="round"/></svg>,
-    children: [
-      { label: '自营订单', path: '/selfop/orders' },
-      { label: '物流跟踪', path: '/selfop/logistics' },
-    ],
+  },
+  {
+    key: 'logistics', label: '物流跟踪', path: '/selfop/logistics',
+    icon: <svg viewBox="0 0 20 20" fill="none"><path d="M2 5h10v9H2z" stroke="currentColor" strokeWidth="1.3" strokeLinejoin="round"/><path d="M12 8h4l2 2.5V14h-6" stroke="currentColor" strokeWidth="1.3" strokeLinejoin="round"/><circle cx="6" cy="15.5" r="1.7" stroke="currentColor" strokeWidth="1.2"/><circle cx="15" cy="15.5" r="1.7" stroke="currentColor" strokeWidth="1.2"/></svg>,
   },
   {
     key: 'purchase', label: '采购', path: '/selfop/purchase',
@@ -30,6 +30,13 @@ const SELFOP_MENUS: { key: string; label: string; path: string; icon: ReactNode;
     children: [
       { label: '采购进度', path: '/selfop/purchase' },
       { label: '采购申请', path: '/selfop/demand' },
+      { label: '采购订单', path: '/selfop/purchase-orders' },
+      { label: '采购收货', path: '/selfop/purchase-inbound' },
+      { label: '直发确认', path: '/selfop/direct-confirm' },
+      { label: '采购退货', path: '/selfop/purchase-returns' },
+      { label: '采购对账结算', path: '/selfop/purchase-settlement' },
+      { label: '采购付款', path: '/selfop/purchase-payment' },
+      { label: '采购收票', path: '/selfop/purchase-invoice' },
     ],
   },
   {
@@ -59,7 +66,7 @@ const SELFOP_MENUS: { key: string; label: string; path: string; icon: ReactNode;
 
 /**
  * 自营工作台布局：参照合作商工作台的简约侧边栏（品牌 + 菜单 + 用户），无顶栏。
- * 登录态沿用管理后台（单点登录）：从后台右上角「工作台入口」进入；未登录时回后台登录页。
+ * 登录态沿用管理后台账号：可在本工作台登录页直接登录，也可从后台右上角「工作台入口」单点进入；未登录或退出后回自营工作台登录页。
  */
 export default function SelfopLayout() {
   const session = useAuthStore((s) => s.session);
@@ -67,7 +74,7 @@ export default function SelfopLayout() {
   const navigate = useNavigate();
   const [collapsed, setCollapsed] = useState(false);
 
-  // 自营工作台使用销售模块主题；卸载时恢复主系统当前模块主题
+  // 自营工作台色调与合作商工作台一致（商品模块翡翠绿主题）；卸载时恢复主系统当前模块主题
   useEffect(() => {
     setTerminalDocTitle('selfop');
     document.body.dataset.module = TERMINALS.selfop.themeModule;
@@ -80,15 +87,26 @@ export default function SelfopLayout() {
   useSessionTimeout(true);
   useCrossTabLogout();
 
+  // 当前激活的一级菜单 key
+  const activeKey = SELFOP_MENUS.find(m =>
+    location.pathname === m.path || m.children?.some(c => location.pathname === c.path),
+  )?.key ?? 'dashboard';
+  /** 已展开的折叠菜单（独立于当前选中菜单：切到其他一级菜单时不自动折叠；路由进入子菜单时自动展开） */
+  const [expandedKeys, setExpandedKeys] = useState<string[]>([activeKey]);
+  useEffect(() => {
+    const menu = SELFOP_MENUS.find(m => m.key === activeKey);
+    if (menu?.children?.length) setExpandedKeys(prev => (prev.includes(activeKey) ? prev : [...prev, activeKey]));
+  }, [activeKey]);
+
   if (!session) {
     const from = location.pathname + location.search;
-    return <Navigate to={`/login?redirect=${encodeURIComponent(from)}`} replace />;
+    return <Navigate to={`/selfop/login?redirect=${encodeURIComponent(from)}`} replace />;
   }
   const user = session.user;
 
   const handleLogout = () => {
     useAuthStore.getState().signOut();
-    navigate('/login', { replace: true });
+    navigate('/selfop/login', { replace: true });
   };
 
   /** 回到管理后台：从后台右上角打开时原标签页还在，就切回去并关闭本页；否则在当前标签页打开后台 */
@@ -101,11 +119,6 @@ export default function SelfopLayout() {
     }
     navigate('/dashboard');
   };
-
-  // 当前激活的一级菜单 key
-  const activeKey = SELFOP_MENUS.find(m =>
-    location.pathname === m.path || m.children?.some(c => location.pathname === c.path),
-  )?.key ?? 'dashboard';
 
   return (
     <div className="partner-shell selfop-shell">
@@ -125,19 +138,33 @@ export default function SelfopLayout() {
           <div className="pk-nav-label">MENU</div>
           {SELFOP_MENUS.map(menu => {
             const isActive = activeKey === menu.key;
+            const hasChildren = !!(menu.children && menu.children.length > 0);
+            const isOpen = hasChildren && expandedKeys.includes(menu.key);
             return (
               <div key={menu.key}>
                 <button
                   className={`pk-nav-item${isActive ? ' active' : ''}`}
-                  onClick={() => navigate(menu.path)}
+                  onClick={() => {
+                    if (hasChildren) {
+                      setExpandedKeys(prev => (prev.includes(menu.key) ? prev.filter(k => k !== menu.key) : [...prev, menu.key]));
+                      navigate(menu.children![0]?.path ?? menu.path);
+                    } else {
+                      navigate(menu.path);
+                    }
+                  }}
                   title={menu.label}
                 >
                   {menu.icon}
                   <span className="pk-nav-item-text">{menu.label}</span>
+                  {hasChildren && (
+                    <span className={`pk-nav-arrow${isOpen ? ' open' : ''}`}>
+                      <svg viewBox="0 0 16 16" fill="none"><path d="M6 3.5L10.5 8 6 12.5" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round" strokeLinejoin="round" /></svg>
+                    </span>
+                  )}
                 </button>
-                {isActive && menu.children && !collapsed && (
+                {isOpen && !collapsed && (
                   <div className="pk-subnav">
-                    {menu.children.map(child => (
+                    {menu.children!.map(child => (
                       <button
                         key={child.path}
                         className={`pk-subnav-item${location.pathname === child.path ? ' active' : ''}`}

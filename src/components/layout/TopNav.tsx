@@ -147,7 +147,7 @@ export default function TopNav() {
   /** 工作台入口：点击后在新标签页打开对应终端；被浏览器 / 预览器拦截时回退为当前页跳转 */
   const openTerminal = (terminal: TerminalDef) => {
     setTerminalOpen(false);
-    // 自营工作台没有独立登录页：带着后台登录态（单点登录票据）打开，并保留 opener 供「返回管理后台」切回本页
+    // 自营工作台：带着后台登录态（单点登录票据）打开登录页由票据接管直接进入，并保留 opener 供「返回管理后台」切回本页
     if (terminal.key === 'selfop') {
       if (!openWithSso(terminal.loginPath)) navigate(terminal.loginPath);
       return;

@@ -1,23 +1,62 @@
 /* ═══════════════════════════════════════════════════════════════
  * 自营工作台 · 作用域样式（参照合作商工作台）
  * 外壳同时带 partner-shell 与 selfop-shell 两个类：基础组件类（.pk-*）全部复用 partner.css，
- * 本文件只覆盖强调色（取销售模块色变量，不写死色值）与自营工作台专属的少量样式
+ * 色调与合作商工作台保持一致（翡翠绿）；本文件只放自营工作台专属的少量样式
  * ═══════════════════════════════════════════════════════════════ */
 .selfop-shell {
-  --pk-accent: var(--color-module-sales-base);
-  --pk-accent-dark: var(--color-module-sales-dark);
-  --pk-accent-soft: var(--color-module-sales-lightest);
+  --pk-accent: #01795D;
+  --pk-accent-dark: #015F4A;
+  --pk-accent-soft: #EAF4F0;
 }
 
-/* partner.css 里写死为翡翠绿的几处，改为跟随强调色 */
 .selfop-shell .pk-brand-mark {
-  background: linear-gradient(135deg, var(--color-module-sales-base), var(--color-module-sales-darkest));
-  box-shadow: 0 4px 12px color-mix(in srgb, var(--pk-accent) 28%, transparent);
+  background: linear-gradient(135deg, #028A6B, #01453A);
+  box-shadow: 0 4px 12px rgba(1, 121, 93, 0.28);
 }
 .selfop-shell .filter-input:focus,
 .selfop-shell .filter-select:focus {
-  box-shadow: 0 0 0 3px color-mix(in srgb, var(--pk-accent) 10%, transparent);
+  box-shadow: 0 0 0 3px rgba(1, 121, 93, 0.12);
 }
+
+/* 自营工作台表头：字体与颜色对齐管理后台销售出库表头（常规字重、neutral-600、浅灰底） */
+.selfop-shell .pk-table-panel .table-wrapper thead th {
+  background: var(--color-neutral-100);
+  color: var(--color-neutral-600);
+  font-size: var(--text-sm);
+  font-weight: var(--font-medium);
+  letter-spacing: normal;
+}
+/* 嵌入页面工具栏被移到外层 pk-panel-head 后去掉自身内边距与底边，贴合面板头 */
+.selfop-shell .pk-panel-head > .pk-list-toolbar {
+  flex: 1; padding: 0; border-bottom: none;
+}
+
+/* 出库发货弹窗可用库存数量输入框：覆盖 .filter-input 的 min-width:180px，缩到 4-5 位数字宽度 */
+.selfop-shell .filter-input.so-qty-input {
+  width: 64px; min-width: 64px; padding: 0 2px;
+  text-align: center; font-size: 12px;
+  -moz-appearance: textfield; appearance: textfield;
+}
+.selfop-shell .filter-input.so-qty-input::-webkit-outer-spin-button,
+.selfop-shell .filter-input.so-qty-input::-webkit-inner-spin-button { -webkit-appearance: none; margin: 0; }
 
 /* 侧边栏底部「返回管理后台」（样式复用 pk-collapse） */
 .selfop-shell .pk-back { color: var(--pk-ink2); }
+
+/* 自营工作台登录页：复用 partner.css 的 .pk-login 版式，配色与合作商工作台一致（翡翠绿） */
+.selfop-login {
+  --pk-accent: #01795D;
+  --pk-accent-dark: #015F4A;
+  --pk-accent-soft: #EAF4F0;
+}
+.selfop-login .pk-login-side {
+  background: linear-gradient(158deg, #01332A 0%, #015F4A 52%, #028A6B 100%);
+}
+.selfop-login .pk-login-info {
+  padding: 10px 14px;
+  background: var(--pk-accent-soft);
+  color: var(--pk-accent-dark);
+  border-radius: 10px;
+  font-size: 12.5px;
+  margin-bottom: 18px;
+}

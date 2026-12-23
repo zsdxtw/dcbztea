@@ -54,17 +54,23 @@ export default function CustomerLayout() {
     };
   }, []);
 
+  // 当前激活的一级菜单 key
+  const activeKey = CUSTOMER_MENUS.find(m =>
+    location.pathname === m.path || m.children?.some(c => location.pathname === c.path),
+  )?.key ?? 'dashboard';
+  /** 已展开的折叠菜单（独立于当前选中菜单：切到其他一级菜单时不自动折叠；路由进入子菜单时自动展开） */
+  const [expandedKeys, setExpandedKeys] = useState<string[]>([activeKey]);
+  useEffect(() => {
+    const menu = CUSTOMER_MENUS.find(m => m.key === activeKey);
+    if (menu?.children?.length) setExpandedKeys(prev => (prev.includes(activeKey) ? prev : [...prev, activeKey]));
+  }, [activeKey]);
+
   if (!auth) return <Navigate to="/customer/login" replace />;
 
   const handleLogout = () => {
     clearCustomerAuth();
     navigate('/customer/login');
   };
-
-  // 当前激活的一级菜单 key
-  const activeKey = CUSTOMER_MENUS.find(m =>
-    location.pathname === m.path || m.children?.some(c => location.pathname === c.path),
-  )?.key ?? 'dashboard';
 
   return (
     <div className="customer-shell">
@@ -84,11 +90,20 @@ export default function CustomerLayout() {
           <div className="pk-nav-label">MENU</div>
           {CUSTOMER_MENUS.map(menu => {
             const isActive = activeKey === menu.key;
+            const hasChildren = !!(menu.children && menu.children.length > 0);
+            const isOpen = hasChildren && expandedKeys.includes(menu.key);
             return (
               <div key={menu.key}>
                 <button
                   className={`pk-nav-item${isActive ? ' active' : ''}`}
-                  onClick={() => navigate(menu.path)}
+                  onClick={() => {
+                    if (hasChildren) {
+                      setExpandedKeys(prev => (prev.includes(menu.key) ? prev.filter(k => k !== menu.key) : [...prev, menu.key]));
+                      navigate(menu.children![0]?.path ?? menu.path);
+                    } else {
+                      navigate(menu.path);
+                    }
+                  }}
                   title={menu.label}
                 >
                   {menu.icon}
@@ -96,10 +111,15 @@ export default function CustomerLayout() {
                   {menu.key === 'orders' && cartCount > 0 && (
                     <span className="ck-cart-badge">{cartCount}</span>
                   )}
+                  {hasChildren && (
+                    <span className={`pk-nav-arrow${isOpen ? ' open' : ''}`}>
+                      <svg viewBox="0 0 16 16" fill="none"><path d="M6 3.5L10.5 8 6 12.5" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round" strokeLinejoin="round" /></svg>
+                    </span>
+                  )}
                 </button>
-                {isActive && menu.children && !collapsed && (
+                {isOpen && !collapsed && (
                   <div className="pk-subnav">
-                    {menu.children.map(child => (
+                    {menu.children!.map(child => (
                       <button
                         key={child.path}
                         className={`pk-subnav-item${location.pathname === child.path ? ' active' : ''}`}

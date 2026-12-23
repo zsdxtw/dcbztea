@@ -33,7 +33,14 @@ const nowLocal = () => {
  * 客户匹配带出类型/联系人/默认价；保存后进入「销售单处理」，不自动匹配报备（报备转派由分发时人工勾选）。
  * embedded=true 时用于销售单列表的弹窗内嵌展示（不渲染页头与页容器）。
  */
-export default function OrderEntry({ embedded = false, onClose }: { embedded?: boolean; onClose?: () => void }) {
+export default function OrderEntry({ embedded = false, onClose, selfopMode = false, onCreated }: {
+  embedded?: boolean;
+  onClose?: () => void;
+  /** 自营工作台内新建：保存后同时生成 1 张自营履约单（待接单），成功页文案与按钮按工作台口径展示 */
+  selfopMode?: boolean;
+  /** 保存并生成销售单后的回调（自营工作台用于紧接着生成自营履约单） */
+  onCreated?: (order: ExternalOrder) => void;
+}) {
   const customerItems = useCustomerStore((st) => st.customers);
   const platformItems = useCustomerStore((st) => st.platforms);
   const navigate = useNavigate();
@@ -302,6 +309,7 @@ const l1OfProduct = (p: { category: string; categories?: string[] }): string =>
       operator: '运营人员',
       sourceChannel: 'manual',
     });
+    onCreated?.(order);
     resetForm();
     setCreatedOrder(order);
   };
@@ -342,7 +350,9 @@ const l1OfProduct = (p: { category: string; categories?: string[] }): string =>
       <div style={{ marginBottom: 'var(--space-4)', fontSize: 'var(--text-sm)', color: 'var(--color-neutral-500)', padding: 'var(--space-3) var(--space-4)', background: 'var(--color-module-current-lightest)', borderRadius: 'var(--radius-md)', lineHeight: 1.7 }}>
         新建销售单用于创建<strong>手工录入</strong>类型的销售订单（三个入口：<strong>本页手工录入</strong> / <strong>平台直连推送</strong> / <strong>报备商机转入</strong>）。
         首先选择<strong>销售路径</strong>：直接销售（直营 / 渠道 / 平台 / 个人客户）或经平台销售（淡茶 → 平台客户 → 直营客户）；
-        保存后进入「销售单处理」；订单进入不自动匹配报备，如需报备转派请在分发弹窗中人工匹配。
+        {selfopMode
+          ? '保存后直接生成 1 张销售单 + 1 张自营履约单（默认自营履约，进入待接单）；新生成的销售单在管理后台同步展示。'
+          : '保存后进入「销售单处理」；订单进入不自动匹配报备，如需报备转派请在分发弹窗中人工匹配。'}
       </div>
 
         <Card title="订单信息">
@@ -757,7 +767,9 @@ const l1OfProduct = (p: { category: string; categories?: string[] }): string =>
                 {createdOrder.code}
               </div>
               <div style={{ fontSize: 'var(--text-sm)', color: 'var(--color-neutral-500)', marginTop: 'var(--space-2)', textAlign: 'center', lineHeight: 1.7 }}>
-                已进入「销售单处理」，送去分发后生成履约单并进入「履约单分发-待分发」
+                {selfopMode
+                  ? '已生成销售单，并同时生成 1 张自营履约单；履约单默认为自营履约，已进入「待接单」状态，可在自营订单中接单'
+                  : '已进入「销售单处理」，送去分发后生成履约单并进入「履约单分发-待分发」'}
               </div>
             </div>
 
@@ -777,7 +789,9 @@ const l1OfProduct = (p: { category: string; categories?: string[] }): string =>
               {embedded && onClose && (
                 <Button variant="ghost" onClick={() => { setCreatedOrder(null); onClose(); }}>完成</Button>
               )}
-              <Button onClick={() => { setCreatedOrder(null); onClose?.(); navigate('/sales/sales-order-processing'); }}>去销售单处理</Button>
+              {!selfopMode && (
+                <Button onClick={() => { setCreatedOrder(null); onClose?.(); navigate('/sales/sales-order-processing'); }}>去销售单处理</Button>
+              )}
             </div>
           </div>
         </div>

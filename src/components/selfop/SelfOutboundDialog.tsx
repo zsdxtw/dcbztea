@@ -6,7 +6,9 @@
  */
 import { useMemo, useState } from 'react';
 import Button from '../common/Button';
-import { productDisplayName } from '../../utils/productSpec';
+import { ZoomImage } from '../common/ZoomImage';
+import { productDisplayName, specOfProductName } from '../../utils/productSpec';
+import { teaProducts } from '../../data/teaProducts';
 import { useInventoryStore } from '../../stores/inventoryStore';
 import { useOrderFlowStore } from '../../stores/orderFlowStore';
 import type { SelfLedger } from '../../utils/selfLedger';
@@ -33,7 +35,8 @@ export default function SelfOutboundDialog({
   const [notice, setNotice] = useState('');
 
   const keyOf = (productId: string, warehouseId: string) => `${productId}|${warehouseId}`;
-  const rows = ledger.lines.filter((l) => l.allocatable > 0);
+  /** 列表展示所有尚未发完的商品行（待安排 / 待出库 / 采购中至少有一段数量） */
+  const rows = ledger.lines.filter((l) => l.allocatable > 0 || l.pendingOutbound > 0 || l.purchasing > 0);
   const allocatedOf = (productId: string) => options.reduce((s, w) => s + (Number(alloc[keyOf(productId, w.id)] ?? 0) || 0), 0);
   const setQty = (productId: string, warehouseId: string, value: number) =>
     setAlloc((m) => ({ ...m, [keyOf(productId, warehouseId)]: String(Math.max(0, value)) }));
@@ -104,32 +107,43 @@ export default function SelfOutboundDialog({
       <div className="category-dialog" onClick={(e) => e.stopPropagation()} style={{ width: 980, maxWidth: '96vw', maxHeight: 'calc(100vh - 48px)', overflowY: 'auto' }}>
         <div style={{ display: 'flex', alignItems: 'center', gap: 'var(--space-3)' }}>
           <div style={{ fontSize: 'var(--text-lg)', fontWeight: 'var(--font-semibold)', flex: 1 }}>出库发货 · {order.code}</div>
-          <Button size="sm" variant="ghost" onClick={autoAllocate}>自动分配</Button>
         </div>
         <div style={{ fontSize: 'var(--text-sm)', color: 'var(--color-neutral-500)', margin: '4px 0 var(--space-3)', lineHeight: 1.7 }}>
-          支持跨仓发货：展开「各仓可用」查看自有仓合计与每个合作仓的寄存可用，点某个仓的可用数即把数量填到该仓；也可用「自动分配」一次把待安排数量分完。提交后按仓各生成一张销售出库单。
+          支持跨仓发货：展开「可用库存」查看自有仓合计与每个合作仓的寄存可用（仅展示有库存的仓库），点某个仓的可用数即把数量填到该仓；也可用「自动分配」一次把待安排数量分完。提交后按仓各生成一张销售出库单。
           订单待安排 <strong className="mono">{ledger.allocatable}</strong> 件 · 待出库 {ledger.pendingOutbound} 件 · 采购中 {ledger.purchasing} 件
         </div>
 
         <table className="detail-inline-table" style={{ marginBottom: 'var(--space-3)' }}>
           <thead>
-            <tr><th>商品</th><th>待安排</th><th>本次合计</th><th>各仓可用（点击数量填入该仓）</th></tr>
+            <tr><th style={{ width: 44 }}>序号</th><th style={{ width: 56 }}>图片</th><th>商品名称</th><th>规格</th><th>待安排</th><th>待出库</th><th>采购中</th><th>本次合计</th><th>可用库存（点击数量填入该仓）</th></tr>
           </thead>
           <tbody>
-            {rows.map((l) => {
+            {rows.map((l, i) => {
               const open = !!expanded[l.productId];
+              const prod = teaProducts.find((x) => x.id === l.productId) ?? teaProducts.find((x) => x.name === l.productName);
+              const img = prod?.mainImages?.[0];
+              const inStockOptions = options.filter((w) => inv.availableOf(l.productId, w.id) > 0);
               return (
                 <tr key={l.productId}>
+                  <td className="mono" style={{ color: 'var(--color-neutral-400)' }}>{i + 1}</td>
+                  <td>{img
+                    ? <ZoomImage src={img} alt={productDisplayName(l.productName, l.productId)} size={25} />
+                    : <span title="无图" style={{ display: 'inline-block', width: 25, height: 25, borderRadius: 'var(--radius-sm)', background: 'var(--color-neutral-100)' }} />}
+                  </td>
                   <td style={{ fontWeight: 500 }}>{productDisplayName(l.productName, l.productId)}</td>
+                  <td>{specOfProductName(l.productName, (prod as { spec?: string } | undefined)?.spec)}</td>
                   <td className="mono">{l.allocatable}</td>
+                  <td className="mono">{l.pendingOutbound}</td>
+                  <td className="mono">{l.purchasing}</td>
                   <td className="mono" style={{ fontWeight: 600, color: allocatedOf(l.productId) > l.allocatable ? '#C13A54' : 'var(--color-module-current-base)' }}>{allocatedOf(l.productId)}</td>
                   <td style={{ fontSize: 'var(--text-sm)' }}>
-                    <button type="button" className="btn btn-ghost btn-sm" onClick={() => setExpanded((m) => ({ ...m, [l.productId]: !open }))}>
-                      各仓可用 {open ? '▲' : '▼'}
+                    <button type="button" className="btn btn-ghost btn-sm" disabled={inStockOptions.length === 0}
+                      onClick={() => setExpanded((m) => ({ ...m, [l.productId]: !open }))}>
+                      可用库存 {open ? '▲' : '▼'}
                     </button>
                     {open && (
                       <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap', marginTop: 6 }}>
-                        {options.map((w) => {
+                        {inStockOptions.map((w) => {
                           const avail = inv.availableOf(l.productId, w.id);
                           const cur = Number(alloc[keyOf(l.productId, w.id)] ?? 0) || 0;
                           return (
@@ -137,9 +151,9 @@ export default function SelfOutboundDialog({
                               onClick={() => avail > 0 && fillFrom(l.productId, w)}
                               style={{ display: 'inline-flex', alignItems: 'center', gap: 6, padding: '3px 10px', borderRadius: 999, cursor: avail > 0 ? 'pointer' : 'default',
                                 border: `1px solid ${cur > 0 ? 'var(--color-module-current-base)' : 'var(--color-neutral-200)'}`, background: cur > 0 ? 'var(--color-module-current-lightest)' : 'var(--color-neutral-0)',
-                                fontSize: 'var(--text-xs)', color: avail > 0 ? 'var(--color-neutral-700)' : 'var(--color-neutral-400)' }}>
+                                fontSize: 'var(--text-xs)', color: 'var(--color-neutral-700)' }}>
                               {w.name}{w.category === 'partner' ? '（寄存）' : ''} · 可用 <span className="mono" style={{ fontWeight: 600 }}>{avail}</span>
-                              <input className="filter-input mono" style={{ width: 56, padding: '0 4px', height: 22 }} type="number" min={0} max={avail}
+                              <input className="filter-input mono so-qty-input" style={{ height: 22 }} type="number" min={0} max={avail}
                                 value={alloc[keyOf(l.productId, w.id)] ?? ''} placeholder="0"
                                 onClick={(e) => e.stopPropagation()}
                                 onChange={(e) => setQty(l.productId, w.id, Math.min(Number(e.target.value) || 0, avail))} />
@@ -162,6 +176,7 @@ export default function SelfOutboundDialog({
         {notice && <div style={{ padding: '8px 12px', background: '#FDECEA', color: '#C13A54', borderRadius: 'var(--radius-md)', fontSize: 'var(--text-sm)', marginBottom: 'var(--space-2)' }}>{notice}</div>}
         <div style={{ display: 'flex', justifyContent: 'flex-end', gap: 'var(--space-3)' }}>
           <Button variant="ghost" onClick={onClose}>关闭</Button>
+          <Button variant="ghost" onClick={autoAllocate}>自动分配</Button>
           <Button onClick={submit}>生成出库单</Button>
         </div>
       </div>

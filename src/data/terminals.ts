@@ -59,10 +59,11 @@ export const TERMINALS: Record<TerminalKey, TerminalDef> = {
     short: '自营工作台',
     docTitle: '淡茶半盏 — 自营工作台',
     base: '/selfop',
-    /** 没有独立登录页：从管理后台右上角「工作台入口」凭后台登录态单点进入，未登录时回后台登录页 */
-    loginPath: '/selfop',
+    /** 独立登录页：可直接登录，也可从管理后台右上角「工作台入口」凭后台登录态单点进入 */
+    loginPath: '/selfop/login',
     brandSub: '自营工作台',
-    themeModule: 'sales',
+    /** 色调与合作商工作台一致（商品模块翡翠绿主题） */
+    themeModule: 'product',
   },
 };
 

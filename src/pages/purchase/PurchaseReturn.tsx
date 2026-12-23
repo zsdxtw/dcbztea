@@ -5,7 +5,9 @@
 import { useMemo, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
 import ContentHeader from '../../components/layout/ContentHeader';
-import Card from '../../components/common/Card';
+import { PageHead } from '../partner/PartnerUI';
+import { PagePanel } from '../selfop/selfopChrome';
+import { useSelfOrderIdSet } from '../selfop/selfopShared';
 import Table from '../../components/common/Table';
 import Button from '../../components/common/Button';
 import { usePurchaseStore } from '../../stores/purchaseStore';
@@ -24,10 +26,27 @@ const STATUS_META: Record<string, { label: string; bg: string; color: string }> 
   cancelled: { label: '已取消', bg: '#F5F5F5', color: '#9E9E9E' },
 };
 
-export default function PurchaseReturn() {
+interface Props {
+  /** 嵌入自营工作台：终端页头与表格面板；不传时为管理后台页面 */
+  embedded?: boolean;
+  /** 只看关联自营履约单的采购退货单（自营工作台用） */
+  selfOnly?: boolean;
+}
+
+export default function PurchaseReturn({ embedded = false, selfOnly = false }: Props) {
   const navigate = useNavigate();
-  const returns = usePurchaseStore((s) => s.returns);
-  const docs = usePurchaseStore((s) => s.docs);
+  const allReturns = usePurchaseStore((s) => s.returns);
+  const allDocs = usePurchaseStore((s) => s.docs);
+  const selfOrderIds = useSelfOrderIdSet();
+  const docs = useMemo(
+    () => (selfOnly ? allDocs.filter((d) => selfOrderIds.has(d.orderId ?? '') || selfOrderIds.has(d.childOrderId ?? '')) : allDocs),
+    [allDocs, selfOnly, selfOrderIds],
+  );
+  const selfDocIds = useMemo(() => new Set(docs.map((d) => d.id)), [docs]);
+  const returns = useMemo(
+    () => (selfOnly ? allReturns.filter((r) => (r.docId ? selfDocIds.has(r.docId) : false)) : allReturns),
+    [allReturns, selfOnly, selfDocIds],
+  );
   const [tab, setTab] = useState<string>('pending');
   const [creating, setCreating] = useState(false);
   const [docId, setDocId] = useState('');
@@ -51,12 +70,20 @@ export default function PurchaseReturn() {
 
   return (
     <>
-      <ContentHeader title="采购退货" breadcrumbs={['采购', '采购管理', '采购退货']} actions={<Button onClick={openCreate}>新建退货单</Button>} />
-      <div className="content-body">
+      {!embedded && <ContentHeader title="采购退货" breadcrumbs={['采购', '采购管理', '采购退货']} actions={<Button onClick={openCreate}>新建退货单</Button>} />}
+      <div className={embedded ? 'pk-page' : 'content-body'}>
+        {embedded ? (
+          <PageHead
+            eyebrow="自营工作台 · 采购"
+            title="采购退货"
+            desc={<>只展示自营订单采购单的退货单：确认、取消、自有仓「去出库」、合作商代确认收货。退货单冲减应付（未进结算单直接减、在未办结结算单里自动冲减、已办结标退款待处理）。</>}
+          />
+        ) : (
         <div style={{ marginBottom: 'var(--space-4)', fontSize: 'var(--text-sm)', color: 'var(--color-neutral-500)', padding: 'var(--space-3) var(--space-4)', background: 'var(--color-module-current-lightest)', borderRadius: 'var(--radius-md)', lineHeight: 1.7 }}>
           采购退货单 <span className="mono">CGTH-</span> 冲减应付：没进结算单的直接减应付；在未办结结算单里的自动冲减；已办结的标记退款待处理。
           <strong>自有仓</strong>的货走「采购退货出库」；<strong>寄存库存</strong>不用出库，合作商确认收回即减。
         </div>
+        )}
         <div style={{ display: 'flex', gap: 'var(--space-2)', marginBottom: 'var(--space-3)', flexWrap: 'wrap' }}>
           {tabs.map((k) => (
             <button key={k} className={`tab-card-simple${tab === k ? ' active' : ''}`} onClick={() => setTab(k)}>
@@ -64,7 +91,15 @@ export default function PurchaseReturn() {
             </button>
           ))}
         </div>
-        <Card style={{ padding: 0 }}>
+        <PagePanel embedded={embedded}>
+          {embedded && (
+            <div className="pk-list-toolbar">
+              <span style={{ fontSize: 'var(--text-xs)', color: 'var(--color-neutral-400)' }}>共 {shown.length} 张退货单</span>
+              <div className="pk-list-toolbar-right">
+                <Button onClick={openCreate}>新建退货单</Button>
+              </div>
+            </div>
+          )}
           <Table
             headers={['退货单号', '来源', '原采购单', '供货方', '退货商品/数量', '退货金额', '方案', '状态', '创建时间', '操作']}
             rows={shown.map((r) => {
@@ -82,14 +117,14 @@ export default function PurchaseReturn() {
                 <div key="act" className="row-actions" style={{ whiteSpace: 'nowrap' }}>
                   {r.status === 'pending' && <Button size="sm" onClick={() => { const x = usePurchaseStore.getState().confirmReturn(r.id); if (!x.ok) alert(x.msg); }}>确认</Button>}
                   {r.status === 'pending' && <Button size="sm" variant="ghost" onClick={() => usePurchaseStore.getState().cancelReturn(r.id)}>取消</Button>}
-                  {r.status === 'pending_outbound' && <Button size="sm" onClick={() => navigate('/inventory/inventory-purchase-return-outbound')}>去出库</Button>}
+                  {r.status === 'pending_outbound' && <Button size="sm" onClick={() => navigate(embedded ? '/selfop/purchase-return-outbound' : '/inventory/inventory-purchase-return-outbound')}>去出库</Button>}
                   {['returning', 'pending_supplier'].includes(r.status) && <Button size="sm" onClick={() => { const x = completePurchaseReturn(r.id); if (!x.ok) alert(x.msg); else alert(x.msg); }}>代确认收货</Button>}
                 </div>,
               ];
             })}
           />
           {shown.length === 0 && <div style={{ padding: 'var(--space-6)', textAlign: 'center', fontSize: 'var(--text-sm)', color: 'var(--color-neutral-400)' }}>暂无采购退货单</div>}
-        </Card>
+        </PagePanel>
       </div>
 
       {creating && (

@@ -7,11 +7,15 @@
  */
 import { useMemo, useState } from 'react';
 import ContentHeader from '../../components/layout/ContentHeader';
+import { PageHead } from '../partner/PartnerUI';
+import { PagePanel } from '../selfop/selfopChrome';
+import { useSelfOrderIdSet } from '../selfop/selfopShared';
 import Card from '../../components/common/Card';
 import Table from '../../components/common/Table';
 import Button from '../../components/common/Button';
 import StatusTag from '../../components/common/StatusTag';
 import { useSettlementStore, netOf, invoicedOf } from '../../stores/settlementStore';
+import { usePurchaseStore } from '../../stores/purchaseStore';
 import { purchaseNetOf, purchaseInvoicedOf } from '../../types';
 import type { InvoiceFile, PurchaseStatement, SalesStatement } from '../../types';
 
@@ -30,9 +34,28 @@ interface InvoiceRow {
 
 type Dialog = { kind: 'output' | 'input'; id: string; code: string; party: string; remain: number } | null;
 
-export default function FinanceInvoice() {
-  const salesStatements = useSettlementStore((s) => s.salesStatements);
-  const purchaseStatements = useSettlementStore((s) => s.purchaseStatements);
+interface Props {
+  /** 嵌入自营工作台：终端页头与表格面板；不传时为管理后台页面 */
+  embedded?: boolean;
+  /** 只看关联自营履约单的采购结算单进项收票（自营工作台用） */
+  selfOnly?: boolean;
+}
+
+export default function FinanceInvoice({ embedded = false, selfOnly = false }: Props) {
+  const allSalesStatements = useSettlementStore((s) => s.salesStatements);
+  const allPurchaseStatements = useSettlementStore((s) => s.purchaseStatements);
+  const allDocs = usePurchaseStore((s) => s.docs);
+  const selfOrderIds = useSelfOrderIdSet();
+  const selfPoIds = useMemo(
+    () => new Set(allDocs.filter((d) => selfOrderIds.has(d.orderId ?? '') || selfOrderIds.has(d.childOrderId ?? '')).map((d) => d.id)),
+    [allDocs, selfOrderIds],
+  );
+  /** 自营工作台只处理进项收票，且结算单明细必须全部属于自营采购单 */
+  const salesStatements = useMemo(() => (selfOnly ? [] : allSalesStatements), [allSalesStatements, selfOnly]);
+  const purchaseStatements = useMemo(
+    () => (selfOnly ? allPurchaseStatements.filter((s) => s.lines.length > 0 && s.lines.every((l) => selfPoIds.has(l.poId))) : allPurchaseStatements),
+    [allPurchaseStatements, selfOnly, selfPoIds],
+  );
   const store = useSettlementStore;
   const [keyword, setKeyword] = useState('');
   const [tab, setTab] = useState<'' | 'output' | 'input'>('');
@@ -127,13 +150,21 @@ export default function FinanceInvoice() {
 
   return (
     <>
-      <ContentHeader title="发票管理" breadcrumbs={['财务', '对账结算', '发票管理']} />
-      <div className="content-body">
+      {!embedded && <ContentHeader title="发票管理" breadcrumbs={['财务', '对账结算', '发票管理']} />}
+      <div className={embedded ? 'pk-page' : 'content-body'}>
+        {embedded ? (
+          <PageHead
+            eyebrow="自营工作台 · 采购"
+            title="采购收票"
+            desc={<>只展示自营订单采购单对应的已确认采购结算单：进项收票登记（支持上传发票文件自动识别，收票上限 = 结算金额），以及进项发票台账。收票合计 {money(inputTotal)}。</>}
+          />
+        ) : (
         <div style={{ marginBottom: 'var(--space-4)', fontSize: 'var(--text-sm)', color: 'var(--color-neutral-500)', padding: 'var(--space-3) var(--space-4)', background: 'var(--color-module-current-lightest)', borderRadius: 'var(--radius-md)', lineHeight: 1.7 }}>
           发票台账与结算单打通：销项发票对<strong>已确认的销售结算单</strong>开票登记（部分开票支持多张发票累计覆盖），
           进项发票对<strong>已确认的采购结算单</strong>收票登记。开票 / 收票登记支持<strong>上传发票文件自动识别</strong>（发票号 / 金额 / 日期预填，可修改），
           文件随记录保存供台账查看。销项合计 {money(outputTotal)} · 进项合计 {money(inputTotal)}。
         </div>
+        )}
 
         {msg && (
           <div style={{ marginBottom: 'var(--space-3)', padding: '10px 14px', borderRadius: 'var(--radius-md)', fontSize: 'var(--text-sm)', background: '#E8F5E9', color: '#01795D' }}>{msg}</div>
@@ -141,7 +172,7 @@ export default function FinanceInvoice() {
 
         {/* 待开票 / 待收票（操作区） */}
         <div style={{ display: 'flex', gap: 'var(--space-3)', marginBottom: 'var(--space-4)', alignItems: 'flex-start', flexWrap: 'wrap' }}>
-          <Card style={{ flex: '1 1 440px', padding: 0 }}>
+          {!selfOnly && (<Card style={{ flex: '1 1 440px', padding: 0 }}>
             <div style={{ padding: '10px 14px', fontWeight: 'var(--font-semibold)', fontSize: 'var(--text-sm)', borderBottom: '1px solid var(--color-neutral-100)', display: 'flex', justifyContent: 'space-between' }}>
               <span>销项 · 待开票</span><span style={{ fontSize: 'var(--text-xs)', color: 'var(--color-neutral-400)' }}>{outputPending.length} 张</span>
             </div>
@@ -157,7 +188,7 @@ export default function FinanceInvoice() {
               ])}
             />
             {outputPending.length === 0 && <div style={{ padding: 'var(--space-4)', textAlign: 'center', fontSize: 'var(--text-sm)', color: 'var(--color-neutral-400)' }}>暂无待开票结算单</div>}
-          </Card>
+          </Card>)}
           <Card style={{ flex: '1 1 440px', padding: 0 }}>
             <div style={{ padding: '10px 14px', fontWeight: 'var(--font-semibold)', fontSize: 'var(--text-sm)', borderBottom: '1px solid var(--color-neutral-100)', display: 'flex', justifyContent: 'space-between' }}>
               <span>进项 · 待收票</span><span style={{ fontSize: 'var(--text-xs)', color: 'var(--color-neutral-400)' }}>{inputPending.length} 张</span>
@@ -179,16 +210,22 @@ export default function FinanceInvoice() {
 
         {/* 发票台账 */}
         <div style={{ display: 'flex', gap: 'var(--space-2)', marginBottom: 'var(--space-3)', flexWrap: 'wrap', alignItems: 'center' }}>
-          {([['', '全部发票'], ['output', '销项发票'], ['input', '进项发票']] as const).map(([k, label]) => (
+          {(selfOnly ? ([['', '全部进项发票'], ['input', '进项发票']] as const) : ([['', '全部发票'], ['output', '销项发票'], ['input', '进项发票']] as const)).map(([k, label]) => (
             <button key={k || 'all'} className={`tab-card-simple${tab === k ? ' active' : ''}`} onClick={() => setTab(k)}>
               {label}
               <span className="tab-card-simple-count">{rows.filter((r) => (k === '' ? true : k === 'output' ? r.type === '销项发票' : r.type === '进项发票')).length}</span>
             </button>
           ))}
-          <input className="filter-input" placeholder="搜索发票号、购买方 / 销售方、结算单号..." value={keyword} onChange={(e) => setKeyword(e.target.value)} style={{ width: 300 }} />
+          {!embedded && <input className="filter-input" placeholder="搜索发票号、购买方 / 销售方、结算单号..." value={keyword} onChange={(e) => setKeyword(e.target.value)} style={{ width: 300 }} />}
         </div>
 
-        <Card style={{ padding: 0 }}>
+        <PagePanel embedded={embedded}>
+          {embedded && (
+            <div className="pk-list-toolbar">
+              <input className="filter-input" placeholder="搜索发票号、购买方 / 销售方、结算单号..." value={keyword} onChange={(e) => setKeyword(e.target.value)} style={{ width: 300 }} />
+              <span style={{ marginLeft: 'auto', fontSize: 'var(--text-xs)', color: 'var(--color-neutral-400)' }}>共 {filtered.length} 张发票</span>
+            </div>
+          )}
           <Table
             headers={['发票号', '类型', '购买方 / 销售方', '关联结算单', '金额', '开票 / 收票日期', '发票文件', '备注']}
             rows={filtered.map((r) => [
@@ -207,7 +244,7 @@ export default function FinanceInvoice() {
           {filtered.length === 0 && (
             <div style={{ padding: 'var(--space-6)', textAlign: 'center', fontSize: 'var(--text-sm)', color: 'var(--color-neutral-400)' }}>暂无发票记录（开票 / 收票登记后展示）</div>
           )}
-        </Card>
+        </PagePanel>
       </div>
 
       {/* 开票 / 收票登记弹窗 */}

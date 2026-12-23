@@ -8,7 +8,9 @@
 import { useMemo, useState } from 'react';
 import { useNavigate, useSearchParams } from 'react-router-dom';
 import ContentHeader from '../../components/layout/ContentHeader';
-import Card from '../../components/common/Card';
+import { PageHead } from '../partner/PartnerUI';
+import { PagePanel } from '../selfop/selfopChrome';
+import { useSelfOrderIdSet } from '../selfop/selfopShared';
 import Table from '../../components/common/Table';
 import Button from '../../components/common/Button';
 import StatusTag from '../../components/common/StatusTag';
@@ -39,9 +41,27 @@ const PO_SETTLE_VARIANT: Record<PurchaseSettleStatus, 'success' | 'warning' | 'e
   none: 'default', pending_prepay: 'error', prepaid: 'info', pending_reconcile: 'warning', reconciling: 'info', settling: 'info', settled: 'success',
 };
 
-export default function PurchaseReconciliation() {
-  const poDocs = usePurchaseStore((s) => s.docs);
-  const purchaseStatements = useSettlementStore((s) => s.purchaseStatements);
+interface Props {
+  /** 嵌入自营工作台：终端页头与表格面板；不传时为管理后台页面 */
+  embedded?: boolean;
+  /** 只看关联自营履约单的采购单与结算单（自营工作台用） */
+  selfOnly?: boolean;
+}
+
+export default function PurchaseReconciliation({ embedded = false, selfOnly = false }: Props) {
+  const allPoDocs = usePurchaseStore((s) => s.docs);
+  const selfOrderIds = useSelfOrderIdSet();
+  const poDocs = useMemo(
+    () => (selfOnly ? allPoDocs.filter((d) => selfOrderIds.has(d.orderId ?? '') || selfOrderIds.has(d.childOrderId ?? '')) : allPoDocs),
+    [allPoDocs, selfOnly, selfOrderIds],
+  );
+  const selfPoIds = useMemo(() => new Set(poDocs.map((d) => d.id)), [poDocs]);
+  const allStatements = useSettlementStore((s) => s.purchaseStatements);
+  /** 自营工作台只展示全部明细都属于自营采购单的结算单，避免带出非自营采购单金额 */
+  const purchaseStatements = useMemo(
+    () => (selfOnly ? allStatements.filter((s) => s.lines.length > 0 && s.lines.every((l) => selfPoIds.has(l.poId))) : allStatements),
+    [allStatements, selfOnly, selfPoIds],
+  );
   const store = useSettlementStore;
   const [msg, setMsg] = useState('');
   const [createOpen, setCreateOpen] = useState(false);
@@ -81,38 +101,56 @@ export default function PurchaseReconciliation() {
 
   return (
     <>
-      <ContentHeader title="采购对账结算" breadcrumbs={['采购', '采购管理', '采购对账结算']} />
-      <div className="content-body">
+      {!embedded && <ContentHeader title="采购对账结算" breadcrumbs={['采购', '采购管理', '采购对账结算']} />}
+      <div className={embedded ? 'pk-page' : 'content-body'}>
+        {embedded ? (
+          <PageHead
+            eyebrow="自营工作台 · 采购"
+            title="采购对账结算"
+            desc={<>只展示自营订单采购单对应的结算单与采购单结算进度：生成结算单、后台代确认、登记异议、调整明细、去付款；结算金额 = 已确认应付（自动带入已预付），待付款 = 结算金额 − 已预付 − 已付。</>}
+          />
+        ) : (
         <div style={{ marginBottom: 'var(--space-4)', fontSize: 'var(--text-sm)', color: 'var(--color-neutral-500)', padding: 'var(--space-3) var(--space-4)', background: 'var(--color-module-current-lightest)', borderRadius: 'var(--radius-md)', lineHeight: 1.7 }}>
           本页负责采购结算单的<strong>对账阶段</strong>：后台代确认、登记异议（<strong>未开立合作商终端的品牌商等合作商一律由后台代确认</strong>；
           有终端的合作商在终端「结算管理」在线确认或提出异议）。有异议的结算单可<strong>调整明细</strong>（移出采购单、修正金额）后再次确认。
           结算金额 = 纳入采购单的已确认应付，自动带入<strong>已预付</strong>；待付款 = 结算金额 − 已预付 − 本次已付。确认后金额锁定，<strong>结算阶段</strong>（收票、付款、办结）在财务菜单完成。
         </div>
+        )}
 
         {msg && (
           <div style={{ marginBottom: 'var(--space-3)', padding: '10px 14px', borderRadius: 'var(--radius-md)', fontSize: 'var(--text-sm)', background: '#E8F5E9', color: '#01795D' }}>{msg}</div>
         )}
 
-        <div style={{ display: 'flex', gap: 'var(--space-2)', marginBottom: 'var(--space-4)', flexWrap: 'wrap', alignItems: 'center' }}>
+        <div style={{ display: 'flex', gap: 'var(--space-2)', marginBottom: embedded ? 'var(--space-3)' : 'var(--space-4)', flexWrap: 'wrap', alignItems: 'center' }}>
           {([['stmt', '采购结算单'], ['po', '采购单结算']] as const).map(([k, label]) => (
             <button key={k} className={`tab-card-simple${view === k ? ' active' : ''}`} onClick={() => setSearchParams(k === 'po' ? { view: 'po' } : {})}>{label}</button>
           ))}
-          <input className="filter-input" placeholder={view === 'po' ? '搜索采购单号、供货方...' : '搜索结算单号、合作商、采购单号、履约单号...'} value={keyword} onChange={(e) => setKeyword(e.target.value)} style={{ width: 320 }} />
-          <span style={{ marginLeft: 'auto' }} />
-          {view === 'stmt' && <Button onClick={() => setCreateOpen(true)}>+ 生成采购结算单</Button>}
-          {view === 'stmt' && (
-            <select className="filter-select" value={status} onChange={(e) => setStatus(e.target.value)}>
-              <option value="">全部状态</option>
-              {(Object.keys(STATUS_LABELS) as (keyof typeof STATUS_LABELS)[]).map((k) => <option key={k} value={k}>{STATUS_LABELS[k]}</option>)}
-            </select>
+          {!embedded && (
+            <>
+              <input className="filter-input" placeholder={view === 'po' ? '搜索采购单号、供货方...' : '搜索结算单号、合作商、采购单号、履约单号...'} value={keyword} onChange={(e) => setKeyword(e.target.value)} style={{ width: 320 }} />
+              <span style={{ marginLeft: 'auto' }} />
+              {view === 'stmt' && <Button onClick={() => setCreateOpen(true)}>+ 生成采购结算单</Button>}
+              {view === 'stmt' && (
+                <select className="filter-select" value={status} onChange={(e) => setStatus(e.target.value)}>
+                  <option value="">全部状态</option>
+                  {(Object.keys(STATUS_LABELS) as (keyof typeof STATUS_LABELS)[]).map((k) => <option key={k} value={k}>{STATUS_LABELS[k]}</option>)}
+                </select>
+              )}
+            </>
           )}
         </div>
 
-        <PurchaseStatementCreateDialog open={createOpen} onClose={() => setCreateOpen(false)} />
+        <PurchaseStatementCreateDialog open={createOpen} onClose={() => setCreateOpen(false)} scopePoIds={selfOnly ? selfPoIds : undefined} />
 
       {/* ── 采购单结算视图：一张采购单从下单到付款的全程 ── */}
       {view === 'po' && (
-        <Card style={{ padding: 0 }}>
+        <PagePanel embedded={embedded}>
+          {embedded && (
+            <div className="pk-list-toolbar">
+              <input className="filter-input" placeholder="搜索采购单号、供货方..." value={keyword} onChange={(e) => setKeyword(e.target.value)} style={{ width: 320 }} />
+              <span style={{ marginLeft: 'auto', fontSize: 'var(--text-xs)', color: 'var(--color-neutral-400)' }}>共 {poRows.length} 张采购单</span>
+            </div>
+          )}
           <Table
             headers={['采购单号', '供货方', '采购类型', '结算状态', '已确认应付', '已预付', '已付', '未付', '所在结算单', '操作']}
             rows={poRows.filter((r) => !keyword.trim() || r.po.code.includes(keyword.trim()) || r.po.supplierName.includes(keyword.trim())).map((r) => [
@@ -126,17 +164,29 @@ export default function PurchaseReconciliation() {
               <span key="un" className="mono" style={{ color: r.unpaid > 0 ? '#B26A00' : 'var(--color-neutral-400)', fontWeight: r.unpaid > 0 ? 600 : 400 }}>{money(r.unpaid)}</span>,
               <span key="st2" className="mono" style={{ fontSize: 'var(--text-sm)' }}>{r.stmt?.code ?? '—'}</span>,
               <div key="act" className="row-actions">
-                {r.status === 'pending_prepay' && <Button size="sm" onClick={() => navigate('/finance/finance-purchase-payment')}>去付预付款</Button>}
-                {r.status === 'settling' && r.unpaid > 0.001 && <Button size="sm" onClick={() => navigate('/finance/finance-purchase-payment')}>去付款</Button>}
+                {r.status === 'pending_prepay' && <Button size="sm" onClick={() => navigate(embedded ? '/selfop/purchase-payment' : '/finance/finance-purchase-payment')}>去付预付款</Button>}
+                {r.status === 'settling' && r.unpaid > 0.001 && <Button size="sm" onClick={() => navigate(embedded ? '/selfop/purchase-payment' : '/finance/finance-purchase-payment')}>去付款</Button>}
                 {r.status === 'reconciling' && r.stmt && <Button size="sm" variant="ghost" onClick={() => { setSearchParams({}); setSelectedId(r.stmt!.id); }}>查看结算单</Button>}
               </div>,
             ])}
           />
           {poRows.length === 0 && <div style={{ padding: 'var(--space-6)', textAlign: 'center', fontSize: 'var(--text-sm)', color: 'var(--color-neutral-400)' }}>暂无采购单</div>}
-        </Card>
+        </PagePanel>
       )}
         {view === 'stmt' && (
-        <Card style={{ padding: 0 }}>
+        <PagePanel embedded={embedded}>
+          {embedded && (
+            <div className="pk-list-toolbar">
+              <input className="filter-input" placeholder="搜索结算单号、合作商、采购单号、履约单号..." value={keyword} onChange={(e) => setKeyword(e.target.value)} style={{ width: 320 }} />
+              <select className="filter-select" value={status} onChange={(e) => setStatus(e.target.value)}>
+                <option value="">全部状态</option>
+                {(Object.keys(STATUS_LABELS) as (keyof typeof STATUS_LABELS)[]).map((k) => <option key={k} value={k}>{STATUS_LABELS[k]}</option>)}
+              </select>
+              <div className="pk-list-toolbar-right">
+                <Button onClick={() => setCreateOpen(true)}>+ 生成采购结算单</Button>
+              </div>
+            </div>
+          )}
           <Table
             headers={['结算单号', '合作商', '确认方式', '账期', '结算金额', '已预付', '待付款', '已收票', '已付', '付款到期日', '阶段', '状态', '操作']}
             rows={filtered.map((s) => {
@@ -159,7 +209,7 @@ export default function PurchaseReconciliation() {
                   {(s.status === 'pending' || s.status === 'disputed') && <Button size="sm" onClick={() => run(store.getState().confirmPurchaseStatement(s.id))}>后台代确认</Button>}
                   {s.status === 'pending' && <Button size="sm" variant="ghost" onClick={() => { setSelectedId(s.id); setReason(''); setDialog('dispute'); }}>登记异议</Button>}
                   {s.status === 'disputed' && <Button size="sm" variant="ghost" onClick={() => openAdjust(s.id)}>调整明细</Button>}
-                  {s.status === 'confirmed' && purchaseUnpaidOf(s) > 0.001 && <Button size="sm" variant="ghost" onClick={() => navigate('/finance/finance-purchase-payment')}>去付款</Button>}
+                  {s.status === 'confirmed' && purchaseUnpaidOf(s) > 0.001 && <Button size="sm" variant="ghost" onClick={() => navigate(embedded ? '/selfop/purchase-payment' : '/finance/finance-purchase-payment')}>去付款</Button>}
                   <Button size="sm" variant="ghost" onClick={() => setSelectedId(s.id)}>查看</Button>
                 </div>,
               ];
@@ -170,7 +220,7 @@ export default function PurchaseReconciliation() {
               暂无采购结算单（点「+ 生成采购结算单」勾选待对账的采购单后展示）。
             </div>
           )}
-        </Card>
+        </PagePanel>
         )}
       </div>
 
