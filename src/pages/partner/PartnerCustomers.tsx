@@ -108,10 +108,10 @@ export default function PartnerCustomers() {
       : suppliers.find((s) => s.terminal.enabled && s.terminal.username === auth?.username);
   }, [suppliers, auth]);
 
-  /** 经营地区：默认合作商注册地址所在的省/市/县 */
-  const [selProv, setSelProv] = useState(partner?.registeredProvince ?? '');
-  const [selCity, setSelCity] = useState(partner?.registeredCity ?? '');
-  const [selDist, setSelDist] = useState(partner?.registeredDistrict ?? '');
+  /** 经营地区：默认全部地区（省/市/区县均为空），可自由切换 */
+  const [selProv, setSelProv] = useState('');
+  const [selCity, setSelCity] = useState('');
+  const [selDist, setSelDist] = useState('');
   const [keyword, setKeyword] = useState('');
   const [selected, setSelected] = useState<CustomerItem | null>(null);
   const [brand, setBrand] = useState('');
@@ -189,7 +189,30 @@ export default function PartnerCustomers() {
       <PageHead
         eyebrow="合作商终端 · 客户池"
         title="客户池"
-        desc="经营地区默认取贵司注册地址所在的省/市/县，可自由切换。展示入合作池范围覆盖当前经营地区的客户（入合作池=是）；点击客户卡片，上方展示平台设置的合作规则（基础要求/订单流程/发货要求/结算规则/推品规则/注意事项），下方展示该客户报品商品与报价（由平台报品报（调）价统一设置）。"
+        desc={(
+          <>
+            {/* 不在客户池的购买需求提示 */}
+            <div
+              role="note"
+              style={{
+                display: 'inline-flex', alignItems: 'center', gap: 6,
+                padding: '3px 10px', marginTop: 4, marginBottom: 8, borderRadius: 6,
+                background: '#FFF8E6', border: '1px solid #F2C46D',
+                color: '#7A4B00', fontSize: 12.5, fontWeight: 600, lineHeight: 1.5,
+              }}
+            >
+              <svg viewBox="0 0 20 20" fill="none" aria-hidden="true" style={{ width: 14, height: 14, flexShrink: 0 }}>
+                <circle cx="10" cy="10" r="8" stroke="#D98B00" strokeWidth="1.8" />
+                <path d="M10 9v5" stroke="#D98B00" strokeWidth="1.8" strokeLinecap="round" />
+                <circle cx="10" cy="6.2" r="1.1" fill="#D98B00" />
+              </svg>
+              <span>如客户不在客户池内，但有购买需求的，请联系客服</span>
+            </div>
+            <div>
+              经营地区默认全部地区，可自由切换。展示入合作池范围覆盖当前经营地区的客户（入合作池=是）；点击客户卡片，上方展示平台设置的合作规则（基础要求/订单流程/发货要求/结算规则/推品规则/注意事项），下方展示该客户报品商品与报价（由平台报品报（调）价统一设置）。
+            </div>
+          </>
+        )}
       />
 
       {/* 经营地区筛选 */}

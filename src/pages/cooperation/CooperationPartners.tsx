@@ -26,9 +26,9 @@ import { useSupplierStore, getTerminalAccounts } from '../../stores/supplierStor
 /** 类型筛选卡片：样式参照销售-客户列表的类型卡片（图标+徽章+大数字），配色统一取合作商主色调 */
 const TYPE_FILTER: { key: SupplierType | 'all'; label: string; tag: string; desc: string; icon: ReactNode }[] = [
   { key: 'all', label: '全部合作商', tag: '全部', desc: '所有合作商', icon: <svg viewBox="0 0 18 18" fill="none"><rect x="3" y="3" width="5" height="5" rx="1" stroke="currentColor" strokeWidth="1.3" /><rect x="10" y="3" width="5" height="5" rx="1" stroke="currentColor" strokeWidth="1.3" /><rect x="3" y="10" width="5" height="5" rx="1" stroke="currentColor" strokeWidth="1.3" /><rect x="10" y="10" width="5" height="5" rx="1" stroke="currentColor" strokeWidth="1.3" /></svg> },
-  { key: 'brand', label: '品牌商', tag: '直接合作', desc: '品牌拥有方，平台直接合作', icon: <svg viewBox="0 0 18 18" fill="none"><circle cx="9" cy="6.5" r="3.5" stroke="currentColor" strokeWidth="1.3" /><path d="M7.2 9.4L5.5 15.5l3.5-2 3.5 2-1.7-6.1" stroke="currentColor" strokeWidth="1.3" strokeLinejoin="round" strokeLinecap="round" /></svg> },
-  { key: 'supplier', label: '供应商', tag: '差价模式', desc: '差价模式：平台按价格采购，背对背销售', icon: <svg viewBox="0 0 18 18" fill="none"><path d="M9 2.5l6 3v7l-6 3-6-3v-7l6-3z" stroke="currentColor" strokeWidth="1.3" strokeLinejoin="round" /><path d="M3 5.5l6 3 6-3M9 8.5v7" stroke="currentColor" strokeWidth="1.3" strokeLinejoin="round" /></svg> },
-  { key: 'service', label: '服务商', tag: '扣点模式', desc: '扣点模式：按售价收取服务费，差价归服务商', icon: <svg viewBox="0 0 18 18" fill="none"><path d="M3 11a6 6 0 0112 0" stroke="currentColor" strokeWidth="1.3" strokeLinecap="round" /><rect x="2.5" y="10" width="3" height="4.5" rx="1" stroke="currentColor" strokeWidth="1.3" /><rect x="12.5" y="10" width="3" height="4.5" rx="1" stroke="currentColor" strokeWidth="1.3" /><path d="M15.5 14.5v.5a2 2 0 01-2 2h-2" stroke="currentColor" strokeWidth="1.3" strokeLinecap="round" /></svg> },
+  { key: 'brand', label: '品牌商', tag: '直接合作', desc: '品牌拥有方，淡茶半盏直接合作', icon: <svg viewBox="0 0 18 18" fill="none"><circle cx="9" cy="6.5" r="3.5" stroke="currentColor" strokeWidth="1.3" /><path d="M7.2 9.4L5.5 15.5l3.5-2 3.5 2-1.7-6.1" stroke="currentColor" strokeWidth="1.3" strokeLinejoin="round" strokeLinecap="round" /></svg> },
+  { key: 'supplier', label: '供应商', tag: '供货为主', desc: '淡茶半盏按照价格采购，背对背销售', icon: <svg viewBox="0 0 18 18" fill="none"><path d="M9 2.5l6 3v7l-6 3-6-3v-7l6-3z" stroke="currentColor" strokeWidth="1.3" strokeLinejoin="round" /><path d="M3 5.5l6 3 6-3M9 8.5v7" stroke="currentColor" strokeWidth="1.3" strokeLinejoin="round" /></svg> },
+  { key: 'service', label: '服务商', tag: '营销为主', desc: '组织客户营销，获得商品差价，淡茶半盏只收取少部份服务费', icon: <svg viewBox="0 0 18 18" fill="none"><path d="M3 11a6 6 0 0112 0" stroke="currentColor" strokeWidth="1.3" strokeLinecap="round" /><rect x="2.5" y="10" width="3" height="4.5" rx="1" stroke="currentColor" strokeWidth="1.3" /><rect x="12.5" y="10" width="3" height="4.5" rx="1" stroke="currentColor" strokeWidth="1.3" /><path d="M15.5 14.5v.5a2 2 0 01-2 2h-2" stroke="currentColor" strokeWidth="1.3" strokeLinecap="round" /></svg> },
 ];
 
 /** 详情抽屉 Tab 键 */
@@ -172,6 +172,8 @@ export default function PurchaseSuppliers() {
   // 保存编辑（写入共享 store：列表、合作商终端等读取方全局同步）
   const handleSaveEdit = () => {
     if (editForm) {
+      if ((editForm.types ?? []).length === 0) { window.alert('请选择合作商类型'); return; }
+      if ((editForm.types ?? []).includes('brand') && (editForm.types ?? []).includes('supplier')) { window.alert('品牌商与供应商不能同时选择'); return; }
       const short = editForm.shortName?.trim() ?? '';
       if (short.length < 2 || short.length > 5) { window.alert('合作商简称须为 2-5 个字'); return; }
       // 短信通知手机号：编辑时为拼接字符串，保存时拆分为数组（最多 2 个）
@@ -312,6 +314,7 @@ export default function PurchaseSuppliers() {
   /** 新增合作商保存：校验必填 → 写入共享 store（列表/合作商终端全局同步）→ 重置草稿 */
   const handleAddSave = () => {
     if (addTypes.length === 0) { window.alert('请选择合作商类型'); return; }
+    if (addTypes.includes('brand') && addTypes.includes('supplier')) { window.alert('品牌商与供应商不能同时选择'); return; }
     if (!addDraft.name.trim()) { window.alert('请填写合作商名称'); return; }
     if (!addDraft.shortName?.trim()) { window.alert('请填写合作商简称'); return; }
     if (addDraft.shortName.trim().length < 2 || addDraft.shortName.trim().length > 5) { window.alert('合作商简称须为 2-5 个字'); return; }
@@ -602,13 +605,13 @@ export default function PurchaseSuppliers() {
                   );
                 })}
               </div>
-              {/* 合作商类型（多选：品牌商与供应商/服务商互斥） */}
+              {/* 合作商类型（多选：品牌商与供应商互斥；服务商可与品牌商或供应商同时选择） */}
               <div style={{ marginTop: 'var(--space-3)' }}>
                 <label className="drawer-label">合作商类型 *</label>
                 <div style={{ display: 'flex', gap: 'var(--space-3)', flexWrap: 'wrap' }}>
                   {(['brand', 'supplier', 'service'] as SupplierType[]).map(t => {
                     const checked = (editForm.types ?? []).includes(t);
-                    const disabled = !checked && (editForm.types ?? []).includes('brand') && t !== 'brand';
+                    const disabled = !checked && (((t === 'supplier') && (editForm.types ?? []).includes('brand')) || ((t === 'brand') && (editForm.types ?? []).includes('supplier')));
                     return (
                       <label key={t} style={{ display: 'inline-flex', alignItems: 'center', gap: 6, fontSize: 'var(--text-sm)', color: 'var(--color-text-secondary)', cursor: disabled ? 'not-allowed' : 'pointer', opacity: disabled ? 0.5 : 1 }}>
                         <input
@@ -617,26 +620,28 @@ export default function PurchaseSuppliers() {
                           disabled={disabled}
                           onChange={e => setEditForm(prev => {
                             if (!prev) return prev;
+                            const cur = prev.types ?? [];
                             let next: SupplierType[];
                             if (e.target.checked) {
-                              if (t === 'brand') next = ['brand'];
-                              else next = [...(prev.types ?? []).filter(x => x !== 'brand'), t];
+                              if (t === 'brand') next = [...cur.filter(x => x !== 'supplier'), 'brand'];
+                              else if (t === 'supplier') next = [...cur.filter(x => x !== 'brand'), 'supplier'];
+                              else next = cur.includes(t) ? cur : [...cur, t];
                             } else {
-                              next = (prev.types ?? []).filter(x => x !== t);
+                              next = cur.filter(x => x !== t);
                             }
                             return { ...prev, types: next };
                           })}
                         />
                         <span style={{ padding: '1px 8px', borderRadius: 'var(--radius-sm)', fontSize: 'var(--text-xs)', fontWeight: 'var(--font-medium)', background: `${SUPPLIER_TYPE_COLORS[t]}15`, color: SUPPLIER_TYPE_COLORS[t], border: `1px solid ${SUPPLIER_TYPE_COLORS[t]}30` }}>{SUPPLIER_TYPE_LABELS[t]}</span>
-                        {t === 'brand' && <span style={{ fontSize: 'var(--text-xs)', color: 'var(--color-text-tertiary)' }}>品牌拥有方，平台直接合作</span>}
-                        {t === 'supplier' && <span style={{ fontSize: 'var(--text-xs)', color: 'var(--color-text-tertiary)' }}>差价模式，按价格采购、背对背销售</span>}
-                        {t === 'service' && <span style={{ fontSize: 'var(--text-xs)', color: 'var(--color-text-tertiary)' }}>扣点模式，按售价收服务费</span>}
+                        {t === 'brand' && <span style={{ fontSize: 'var(--text-xs)', color: 'var(--color-text-tertiary)' }}>品牌拥有方，淡茶半盏直接合作</span>}
+                        {t === 'supplier' && <span style={{ fontSize: 'var(--text-xs)', color: 'var(--color-text-tertiary)' }}>淡茶半盏按照价格采购，背对背销售</span>}
+                        {t === 'service' && <span style={{ fontSize: 'var(--text-xs)', color: 'var(--color-text-tertiary)' }}>组织客户营销，获得商品差价，淡茶半盏只收取少部份服务费</span>}
                       </label>
                     );
                   })}
                 </div>
                 <div style={{ fontSize: 'var(--text-xs)', color: 'var(--color-text-tertiary)', marginTop: 4 }}>
-                  可同时是供应商与服务商；品牌商为品牌拥有方，与供应商/服务商互斥
+                  品牌商与供应商互斥；服务商可与品牌商或供应商同时选择
                 </div>
               </div>
               {/* 主营品牌（多选，来源于商品-品牌管理） */}
@@ -1293,7 +1298,7 @@ export default function PurchaseSuppliers() {
                 <div style={{ display: 'flex', gap: 'var(--space-3)', flexWrap: 'wrap' }}>
                   {(['brand', 'supplier', 'service'] as SupplierType[]).map(t => {
                     const checked = addTypes.includes(t);
-                    const disabled = !checked && addTypes.includes('brand') && t !== 'brand';
+                    const disabled = !checked && (((t === 'supplier') && addTypes.includes('brand')) || ((t === 'brand') && addTypes.includes('supplier')));
                     return (
                       <label key={t} style={{ display: 'inline-flex', alignItems: 'center', gap: 6, fontSize: 'var(--text-sm)', color: 'var(--color-text-secondary)', cursor: disabled ? 'not-allowed' : 'pointer', opacity: disabled ? 0.5 : 1 }}>
                         <input
@@ -1302,8 +1307,9 @@ export default function PurchaseSuppliers() {
                           disabled={disabled}
                           onChange={e => setAddTypes(prev => {
                             if (e.target.checked) {
-                              if (t === 'brand') return ['brand'];
-                              return [...prev.filter(x => x !== 'brand'), t];
+                              if (t === 'brand') return [...prev.filter(x => x !== 'supplier'), 'brand'];
+                              if (t === 'supplier') return [...prev.filter(x => x !== 'brand'), 'supplier'];
+                              return prev.includes(t) ? prev : [...prev, t];
                             }
                             return prev.filter(x => x !== t);
                           })}
@@ -1314,7 +1320,7 @@ export default function PurchaseSuppliers() {
                   })}
                 </div>
                 <div style={{ fontSize: 'var(--text-xs)', color: 'var(--color-text-tertiary)', marginTop: 4 }}>
-                  品牌商为品牌拥有方，与供应商/服务商互斥；供应商与服务商可同时选择
+                  品牌商与供应商互斥；服务商可与品牌商或供应商同时选择
                 </div>
               </div>
               <div className="drawer-form-field">

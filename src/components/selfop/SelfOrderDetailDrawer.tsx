@@ -6,7 +6,7 @@ import { useOrderFlowStore } from '../../stores/orderFlowStore';
 import { usePurchaseStore } from '../../stores/purchaseStore';
 import { useInventoryStore } from '../../stores/inventoryStore';
 import { selfStageOf, acceptedSub, STAGE_META } from './selfStage';
-import { buildSelfLedger } from '../../utils/selfLedger';
+import { buildSelfLedger, pendingConfirmOutbounds } from '../../utils/selfLedger';
 import {
   FULFILLMENT_STAGE_LABELS, FULFILLMENT_STAGE_COLORS, stageOfOrder, fulfillmentTimes,
 } from '../../utils/fulfillment';
@@ -16,6 +16,7 @@ import {
 import type { ExternalOrder } from '../../types';
 import SelfOutboundDialog from './SelfOutboundDialog';
 import SelfDemandDialog from './SelfDemandDialog';
+import SelfBackOrderDialog from './SelfBackOrderDialog';
 import ShipmentRecordsTable from '../business/ShipmentRecordsTable';
 import { buildFulfillGroup } from '../../utils/fulfillmentRows';
 import { fulfillmentNoOf } from '../../utils/orderCodes';
@@ -42,17 +43,17 @@ export default function SelfOrderDetailDrawer({ orderId, onClose }: { orderId: s
   const batches = useInventoryStore((s) => s.batches);
   const current = orders.find((o) => o.id === orderId) ?? null;
 
-  const [splitOpen, setSplitOpen] = useState(false);
-  const [splitQty, setSplitQty] = useState<Record<string, string>>({});
   const [outboundOpen, setOutboundOpen] = useState(false);
   const [demandOpen, setDemandOpen] = useState(false);
+  const [backOpen, setBackOpen] = useState(false);
+  const [confirmOutboundOpen, setConfirmOutboundOpen] = useState(false);
   const [notice, setNotice] = useState('');
   const [imgPreview, setImgPreview] = useState<string | null>(null);
   /** 入仓配送：入仓信息 / 收货信息 两个 tab 切换 */
   const [contactTab, setContactTab] = useState<'warehouse' | 'receiver'>('warehouse');
 
   useEffect(() => {
-    setSplitOpen(false); setSplitQty({}); setOutboundOpen(false); setDemandOpen(false); setNotice(''); setImgPreview(null); setContactTab('warehouse');
+    setOutboundOpen(false); setDemandOpen(false); setBackOpen(false); setConfirmOutboundOpen(false); setNotice(''); setImgPreview(null); setContactTab('warehouse');
   }, [orderId]);
 
   const currentPos = useMemo(
@@ -76,21 +77,25 @@ export default function SelfOrderDetailDrawer({ orderId, onClose }: { orderId: s
 
   const stage = selfStageOf(current, currentPos, { shipped: ledger.shipped, ordered: ledger.ordered });
   const meta = STAGE_META[stage];
+  const canAccept = stage === 'pending_accept';
   const canArrange = stage === 'accepted' && ledger.allocatable > 0;
   /* 包裹明细与列表同口径（一履约单最多 1 条发货记录、可含多个内部包裹） */
   const group = buildFulfillGroup(current, purchaseDocs);
   const packages = group.packages;
+  const autoPending = pendingConfirmOutbounds(outbounds, current.id);
 
-  const ownShipments = current.selfShipments ?? [];
-  const poPackages = currentPos.flatMap((d) => (d.shipments ?? []).filter((x) => x.status !== 'void').map((x) => ({
-    id: x.id, packageNo: x.code, supplierName: d.supplierName,
-    items: x.items.map((i) => ({ productName: i.productName, qty: i.qty })),
-    logisticsCompany: x.logisticsCompany ?? '—', trackingNo: x.trackingNo ?? '—',
-    status: x.status === 'accepted' ? 'delivered' : 'shipped', childOrderCode: d.childOrderCode,
-  })));
-  const allDelivered = ownShipments.every((x) => x.status === 'delivered')
-    && poPackages.every((x) => x.status === 'delivered')
-    && (ownShipments.length + poPackages.length) > 0;
+  const deliverAllPackages = () => {
+    const targets = packages.filter((p) => p.status === 'shipped').map((p) => p.id);
+    let msg = '';
+    targets.forEach((id) => { msg = store.getState().deliverSelfShipment(current.id, id).msg; });
+    if (msg) flash(msg);
+  };
+  const confirmAllPackages = () => {
+    const targets = packages.filter((p) => p.status === 'delivered').map((p) => p.id);
+    let msg = '';
+    targets.forEach((id) => { msg = store.getState().confirmShipment(current.id, id).msg; });
+    if (msg) flash(msg);
+  };
 
   const flash = (text: string) => {
     setNotice(text);
@@ -125,15 +130,30 @@ export default function SelfOrderDetailDrawer({ orderId, onClose }: { orderId: s
       footer={
         <>
           <Button variant="ghost" onClick={onClose}>关闭</Button>
+          {canAccept && (
+            <Button onClick={() => {
+              const r = store.getState().acceptSelfOrder(current.id);
+              flash(r.msg);
+            }}>接单</Button>
+          )}
           {canArrange && (
             <>
-              <Button variant="ghost" onClick={() => { setSplitQty({}); setSplitOpen((v) => !v); }}>拆单</Button>
-              <Button variant="ghost" onClick={() => { setNotice(''); setDemandOpen(true); }}>以销定采</Button>
-              <Button onClick={() => { setNotice(''); setOutboundOpen(true); }}>出库发货</Button>
+              <Button onClick={() => { setNotice(''); setDemandOpen(true); }}>以销定采</Button>
+              <Button onClick={() => { setNotice(''); setOutboundOpen(true); }}>库存发货</Button>
             </>
           )}
-          {stage === 'shipping' && !allDelivered && <Button onClick={() => store.getState().deliverSelfShipment(current.id)}>全部妥投（模拟物流）</Button>}
-          {stage === 'transit' && <Button onClick={() => store.getState().confirmReceipt(current.id)}>确认收货</Button>}
+          {autoPending.length > 0 && (
+            <Button variant="ghost" style={{ color: '#9A7A1C' }} onClick={() => setConfirmOutboundOpen(true)}>待确认出库 {autoPending.length}</Button>
+          )}
+          {packages.some((p) => p.status === 'shipped') && (
+            <Button variant="ghost" onClick={deliverAllPackages}>妥投</Button>
+          )}
+          {packages.some((p) => p.status === 'delivered') && (
+            <Button variant="ghost" onClick={confirmAllPackages}>确认收货</Button>
+          )}
+          {(stage === 'pending_accept' || stage === 'accepted') && (
+            <Button variant="ghost" onClick={() => { setNotice(''); setBackOpen(true); }}>退回</Button>
+          )}
         </>
       }
     >
@@ -326,31 +346,6 @@ export default function SelfOrderDetailDrawer({ orderId, onClose }: { orderId: s
         </DrawerSection>
       )}
 
-      {splitOpen && canArrange && (
-        <DrawerSection title="拆单 · 按商品+数量拆出子订单">
-          <table className="detail-inline-table">
-            <thead><tr><th>商品</th><th>待安排数量</th><th>拆出数量</th></tr></thead>
-            <tbody>
-              {ledger.lines.map((l) => (
-                <tr key={l.productId}>
-                  <td>{productDisplayName(l.productName, l.productId)}</td>
-                  <td className="mono">{l.allocatable}</td>
-                  <td><input className="filter-input mono" type="number" min={0} max={l.allocatable} placeholder="0" value={splitQty[l.productName] ?? ''} style={{ width: 90 }} onChange={(e) => setSplitQty((f) => ({ ...f, [l.productName]: e.target.value }))} /></td>
-                </tr>
-              ))}
-            </tbody>
-          </table>
-          <div style={{ display: 'flex', gap: 'var(--space-2)', marginTop: 'var(--space-2)' }}>
-            <Button size="sm" variant="ghost" onClick={() => setSplitOpen(false)}>关闭</Button>
-            <Button size="sm" disabled={!current.items.some((it) => Number(splitQty[it.productName] ?? 0) > 0)} onClick={() => {
-              const parts = current.items.map((it) => ({ productName: it.productName, quantity: Number(splitQty[it.productName] ?? 0) })).filter((x) => x.quantity > 0);
-              store.getState().splitOrder(current.id, parts);
-              setSplitOpen(false);
-            }}>确认拆单</Button>
-          </div>
-        </DrawerSection>
-      )}
-
       {stage === 'confirmed' && (
         <DrawerSection title="已确收">
           <div style={{ fontSize: 'var(--text-sm)', color: 'var(--color-neutral-500)', lineHeight: 1.7 }}>客户已确认收货，分发状态为分发已完成。</div>
@@ -400,6 +395,46 @@ export default function SelfOrderDetailDrawer({ orderId, onClose }: { orderId: s
           onClose={() => setDemandOpen(false)}
           onDone={(msg) => { setDemandOpen(false); setNotice(msg); }}
         />
+      )}
+      {backOpen && (
+        <SelfBackOrderDialog
+          order={current}
+          onClose={() => setBackOpen(false)}
+          onDone={(msg) => { setBackOpen(false); flash(msg); }}
+        />
+      )}
+      {confirmOutboundOpen && (
+        <div className="category-dialog-overlay" onClick={() => setConfirmOutboundOpen(false)}>
+          <div className="category-dialog" onClick={(e) => e.stopPropagation()} style={{ width: 720, maxWidth: '94vw' }}>
+            <div style={{ fontSize: 'var(--text-lg)', fontWeight: 'var(--font-semibold)', marginBottom: 4 }}>待确认出库 · {fulfillmentNoOf(current.code, current.parentCode)}</div>
+            <div style={{ fontSize: 'var(--text-sm)', color: 'var(--color-neutral-500)', marginBottom: 'var(--space-3)', lineHeight: 1.7 }}>
+              以销定采的货到货后，系统已按「计入需求」的数量为该履约单预留库存并生成出库单（多采的尾货留在可用）。确认后仓库或合作商即可出库；不需要的可作废，数量回到待安排。
+            </div>
+            <table className="detail-inline-table" style={{ marginBottom: 'var(--space-3)' }}>
+              <thead><tr><th>出库单号</th><th>发货仓</th><th>商品 / 数量</th><th>操作</th></tr></thead>
+              <tbody>
+                {autoPending.map((ob) => (
+                  <tr key={ob.id}>
+                    <td className="mono" style={{ fontWeight: 500 }}>{ob.code}</td>
+                    <td style={{ fontSize: 'var(--text-sm)' }}>{ob.warehouseName}{ob.consign ? '（寄存）' : ''}</td>
+                    <td style={{ fontSize: 'var(--text-sm)' }}>{ob.items.map((x) => `${productDisplayName(x.productName, x.productId)}×${x.qty}`).join('、')}</td>
+                    <td><div className="row-actions">
+                      <Button size="sm" onClick={() => { const r = useInventoryStore.getState().confirmAutoOutbound(ob.id); if (r.ok) { useOrderFlowStore.getState().logSelfOrder(current.id, '确认出库', `${ob.code} · ${ob.warehouseName}，已通知仓库出库`); flash(r.msg); } }}>确认出库</Button>
+                      <Button size="sm" variant="ghost" onClick={() => { const reason = window.prompt('作废原因（写进履约单轨迹）'); if (!reason) return; const r = useInventoryStore.getState().voidOutbound(ob.id, reason); if (r.ok) { useOrderFlowStore.getState().logSelfOrder(current.id, '出库单作废', `${ob.code} · ${ob.warehouseName} · 原因：${reason}；预留已释放，数量回到待安排`); flash(r.msg); } }}>作废</Button>
+                    </div></td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+            <div style={{ display: 'flex', justifyContent: 'flex-end', gap: 'var(--space-3)' }}>
+              <Button variant="ghost" onClick={() => setConfirmOutboundOpen(false)}>关闭</Button>
+              <Button onClick={() => {
+                autoPending.forEach((ob) => { if (useInventoryStore.getState().confirmAutoOutbound(ob.id).ok) useOrderFlowStore.getState().logSelfOrder(current.id, '确认出库', `${ob.code} · ${ob.warehouseName}，已通知仓库出库`); });
+                setConfirmOutboundOpen(false); flash('已全部确认出库，仓库可以出库');
+              }}>全部确认出库</Button>
+            </div>
+          </div>
+        </div>
       )}
 
       {/* 商品图片大图预览（同合作商销售订单详情） */}

@@ -313,7 +313,7 @@ interface OrderFlowState {
     items: { productId: string; productName: string; qty: number }[];
     /** 仓储侧已生成的内部包裹标识（`PKG-...`），缺省时按履约单内序号新取 */
     packageNo?: string;
-  }) => { ok: boolean; msg: string };
+  }) => { ok: boolean; msg: string; newOrderId?: string; newOrderCode?: string };
   /** 自营履约单轨迹追加一条记录（出库单作废原因等） */
   logSelfOrder: (id: string, action: string, detail: string) => void;
   /**
@@ -1212,9 +1212,20 @@ export const useOrderFlowStore = create<OrderFlowState>((set, get) => {
       const partial = buildPartialShipment(order, get().orders, lines, pkgs, '仓库出库发货');
       if (partial) {
         const newFulCode = partial.newOrder.code;
+        const newOrderWithHistory: ExternalOrder = {
+          ...partial.newOrder,
+          history: [
+            {
+              time: now(),
+              action: '承接部分发货',
+              detail: `由 ${order.code} 部分发货拆出；来源出库单 ${outbound.code} 已改挂至本履约单，原履约单保留未发剩余`,
+            },
+            ...partial.newOrder.history,
+          ],
+        };
         set((s) => ({
           orders: [
-            partial.newOrder,
+            newOrderWithHistory,
             ...s.orders.map((o) => (o.id === id
               ? {
                 ...o, ...partial.patch,
@@ -1223,7 +1234,12 @@ export const useOrderFlowStore = create<OrderFlowState>((set, get) => {
               : o)),
           ],
         }));
-        return { ok: true, msg: `已部分发货：发出部分生成履约单 ${newFulCode}，剩余保留原履约单；内部包裹 ${pkg.packageNo}` };
+        return {
+          ok: true,
+          msg: `已部分发货：发出部分生成履约单 ${newFulCode}，出库单已改挂新履约单，剩余保留原履约单；内部包裹 ${pkg.packageNo}`,
+          newOrderId: newOrderWithHistory.id,
+          newOrderCode: newFulCode,
+        };
       }
       const nextShipments = [...(order.selfShipments ?? []), ...pkgs];
       const progress = shipProgressOf({ items: order.items, selfShipments: nextShipments }, usePurchaseStore.getState().listByChildOrder(id));

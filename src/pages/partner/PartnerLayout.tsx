@@ -58,8 +58,8 @@ export function clearPartnerAuth() {
   sessionStorage.removeItem(PARTNER_AUTH_KEY);
 }
 
-/** 一级菜单配置（serviceOnly=true 的菜单仅服务商类型合作商可见） */
-const PARTNER_MENUS: { key: string; label: string; path: string; icon: ReactNode; serviceOnly?: boolean; supplierOnly?: boolean; supplyOnly?: boolean; children?: { label: string; path: string; supplyOnly?: boolean; serviceOnly?: boolean }[] }[] = [
+/** 一级菜单配置（serviceOnly=仅服务商可见；supplyOnly=品牌商/供应商/服务商均可见，服务商凭名下寄存仓接收供货订单代发） */
+const PARTNER_MENUS: { key: string; label: string; path: string; icon: ReactNode; serviceOnly?: boolean; supplierOnly?: boolean; supplyOnly?: boolean; supplyAll?: boolean; children?: { label: string; path: string; supplyOnly?: boolean; supplyAll?: boolean; serviceOnly?: boolean }[] }[] = [
   {
     key: 'dashboard', label: '工作台', path: '/partner/dashboard',
     icon: <svg viewBox="0 0 20 20" fill="none"><rect x="3" y="3" width="6" height="6" rx="1.5" stroke="currentColor" strokeWidth="1.3"/><rect x="11" y="3" width="6" height="6" rx="1.5" stroke="currentColor" strokeWidth="1.3"/><rect x="3" y="11" width="6" height="6" rx="1.5" stroke="currentColor" strokeWidth="1.3"/><rect x="11" y="11" width="6" height="6" rx="1.5" stroke="currentColor" strokeWidth="1.3"/></svg>,
@@ -73,7 +73,7 @@ const PARTNER_MENUS: { key: string; label: string; path: string; icon: ReactNode
     icon: <svg viewBox="0 0 20 20" fill="none"><rect x="4" y="2" width="12" height="16" rx="2" stroke="currentColor" strokeWidth="1.3"/><path d="M7 6h6M7 9h6M7 12h4" stroke="currentColor" strokeWidth="1.2" strokeLinecap="round"/></svg>,
     children: [
       { label: '销售订单', path: '/partner/orders', serviceOnly: true },
-      { label: '供货订单', path: '/partner/supply-orders', supplyOnly: true },
+      { label: '供货订单', path: '/partner/supply-orders', supplyAll: true },
     ],
   },
   {
@@ -169,12 +169,13 @@ export default function PartnerLayout() {
         {/* 菜单 */}
         <nav className="pk-nav">
           <div className="pk-nav-label">MENU</div>
-          {PARTNER_MENUS.filter(menu => (!menu.serviceOnly && !menu.supplierOnly && !menu.supplyOnly) || (menu.serviceOnly && partner?.types.includes('service')) || (menu.supplierOnly && partner?.types.includes('supplier')) || (menu.supplyOnly && (partner?.types.includes('brand') || partner?.types.includes('supplier')))).map(menu => {
+          {PARTNER_MENUS.filter(menu => (!menu.serviceOnly && !menu.supplierOnly && !menu.supplyOnly && !menu.supplyAll) || (menu.serviceOnly && partner?.types.includes('service')) || (menu.supplierOnly && partner?.types.includes('supplier')) || (menu.supplyOnly && (partner?.types.includes('brand') || partner?.types.includes('supplier'))) || (menu.supplyAll && (partner?.types.includes('brand') || partner?.types.includes('supplier') || partner?.types.includes('service')))).map(menu => {
             const isActive = activeKey === menu.key;
-            /* 子菜单按合作商类型过滤：销售订单仅服务商，供货订单仅品牌商 / 供应商 */
+            /* 子菜单按合作商类型过滤：销售订单仅服务商；供货订单品牌商 / 供应商 / 服务商均可见（服务商名下寄存仓代发）；供货报价仅品牌商 / 供应商 */
             const children = menu.children?.filter(child =>
               (!child.serviceOnly || partner?.types.includes('service'))
-              && (!child.supplyOnly || partner?.types.includes('brand') || partner?.types.includes('supplier')));
+              && (!child.supplyOnly || partner?.types.includes('brand') || partner?.types.includes('supplier'))
+              && (!child.supplyAll || partner?.types.includes('brand') || partner?.types.includes('supplier') || partner?.types.includes('service')));
             const hasChildren = !!(children && children.length > 0);
             const isOpen = hasChildren && expandedKeys.includes(menu.key);
             return (

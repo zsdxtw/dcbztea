@@ -13,8 +13,8 @@ import { useReturnStore } from '../../stores/returnStore';
 import SelfOrderDetailDrawer from '../../components/selfop/SelfOrderDetailDrawer';
 import SelfOutboundDialog from '../../components/selfop/SelfOutboundDialog';
 import SelfDemandDialog from '../../components/selfop/SelfDemandDialog';
+import SelfBackOrderDialog from '../../components/selfop/SelfBackOrderDialog';
 import SalesOrderEntryModal from '../../components/business/SalesOrderEntryModal';
-import { packagesOf } from '../../utils/shipmentProgress';
 import { buildSelfLedger, pendingConfirmOutbounds } from '../../utils/selfLedger';
 import { fulfillmentNoOf } from '../../utils/orderCodes';
 import { productDisplayName, specOfProductName } from '../../utils/productSpec';
@@ -98,6 +98,10 @@ export default function SelfopOrders() {
   const [createOpen, setCreateOpen] = useState(false);
   /** 退回弹窗（待接单 / 已接单，参照合作商销售订单的退回） */
   const [backOrder, setBackOrder] = useState<ExternalOrder | null>(null);
+  /** 确认妥投弹窗（运输中包裹人工确认妥投） */
+  const [delivering, setDelivering] = useState<{ order: ExternalOrder; group: FulfillGroup; fulfillmentCode: string } | null>(null);
+  /** 确认收货弹窗（已妥投包裹人工确认收货） */
+  const [confirming, setConfirming] = useState<{ order: ExternalOrder; group: FulfillGroup; fulfillmentCode: string } | null>(null);
 
   /** 自营订单 → 分组（一履约单一行；多包裹合并展示） */
   const groups = useMemo(() => orders
@@ -138,7 +142,7 @@ export default function SelfopOrders() {
       <PageHead
         eyebrow="自营工作台 · 订单管理"
         title="自营订单"
-        desc={<>订单由「履约单分发」选择自营后进入本页，也可在自营工作台直接<strong>新建销售单</strong>（同时生成 1 张自营履约单，进入待接单），先<strong>待接单</strong> → <strong>接单</strong>后进入已接单。已接单订单有两个操作：<strong>出库发货</strong>（选仓选商品，生成出库单后到「出库作业」拣货出库并填物流）、<strong>以销定采</strong>（选商品数量与是否允许直发，生成采购申请后到「采购申请」确定供货方并生成采购单）。待接单 / 已接单可<strong>退回</strong>（退回未发部分，生成新履约单回到平台待分发）。列表按履约单号唯一，一张履约单可含多个内部包裹。</>}
+        desc={<>订单由「履约单分发」选择自营后进入本页，也可在自营工作台直接<strong>新建销售单</strong>（同时生成 1 张自营履约单，进入待接单），先<strong>待接单</strong> → <strong>接单</strong>后进入已接单。已接单订单有两个操作：<strong>库存发货</strong>（选仓选商品，生成出库单后到「出库作业」拣货出库并填物流）、<strong>以销定采</strong>（选商品数量与是否允许直发，生成采购申请后到「采购申请」确定供货方并生成采购单）。待接单 / 已接单可<strong>退回</strong>（退回未发部分，生成新履约单回到平台待分发）。列表按履约单号唯一，一张履约单可含多个内部包裹。</>}
       />
 
       {notice && (
@@ -180,7 +184,7 @@ export default function SelfopOrders() {
           <div className="pk-table-panel" style={{ margin: 0 }}>
           <Table
             defaultColWidths={ORDER_COL_WIDTHS}
-            headers={['序号', '销售履约单号', '客户', '销售路径', '商品', '品类/数量', '订单金额', '收件人 / 电话', '收货地区', '配送方式', '包裹物流', '状态', '下单日期', '操作']}
+            headers={['序号', '销售履约单号', '客户', '销售路径', '商品', '品类/数量', '订单金额', '收货人/电话', '收货地区', '配送方式', '包裹物流', '状态', '下单日期', '操作']}
             rows={paged.map((r, idx) => {
               const o = r.order;
               const g = groupOf(r);
@@ -231,13 +235,13 @@ export default function SelfopOrders() {
                 <div key="act" className="row-actions" style={{ whiteSpace: 'nowrap' }}>
                   {canAccept && <Button size="sm" onClick={() => { setNotice(''); setAcceptOf({ order: o, fulfillmentCode: r.fulfillmentCode }); }}>接单</Button>}
                   {canArrange && <Button size="sm" onClick={() => { setNotice(''); setDemandId(o.id); }}>以销定采</Button>}
-                  {canArrange && <Button size="sm" onClick={() => { setNotice(''); setOutboundId(o.id); }}>出库发货</Button>}
+                  {canArrange && <Button size="sm" onClick={() => { setNotice(''); setOutboundId(o.id); }}>库存发货</Button>}
                   {autoPending.length > 0 && <Button size="sm" variant="ghost" style={{ color: '#9A7A1C' }} onClick={() => setConfirmOutboundOf(o.id)}>待确认出库 {autoPending.length}</Button>}
-                  {g.packages.some((p) => p.status === 'shipped') && (
-                    <Button size="sm" variant="ghost" onClick={() => deliverAllPackages(o, g)}>妥投</Button>
+                  {r.status === 'shipped' && g.packages.some((p) => p.status === 'shipped') && (
+                    <Button size="sm" onClick={() => { setNotice(''); setDelivering({ order: o, group: g, fulfillmentCode: r.fulfillmentCode }); }}>妥投</Button>
                   )}
-                  {g.packages.some((p) => p.status === 'delivered') && (
-                    <Button size="sm" variant="ghost" onClick={() => confirmAllPackages(o, g)}>确认收货</Button>
+                  {r.status === 'delivered' && (
+                    <Button size="sm" onClick={() => { setNotice(''); setConfirming({ order: o, group: g, fulfillmentCode: r.fulfillmentCode }); }}>确认收货</Button>
                   )}
                   {(r.status === 'pending_accept' || r.status === 'accepted') && (
                     <Button size="sm" variant="ghost" onClick={() => { setNotice(''); setBackOrder(o); }}>退回</Button>
@@ -327,7 +331,7 @@ export default function SelfopOrders() {
             <div style={{ fontSize: 'var(--text-lg)', fontWeight: 'var(--font-semibold)', marginBottom: 4 }}>确认接单 · {acceptOf.fulfillmentCode}</div>
             <div style={{ fontSize: 13, color: 'var(--color-neutral-500)', marginBottom: 16, lineHeight: 1.7 }}>
               {acceptOf.order.customerName} · {PARTNER_DELIVERY_LABELS[acceptOf.order.deliveryMode ?? 'direct']} · {salesPathDetailOf(acceptOf.order)}
-              <br />接单后可安排出库发货 / 以销定采，发货后状态自动流转为「运输中」。
+              <br />接单后可安排库存发货 / 以销定采，发货后状态自动流转为「运输中」。
             </div>
             <table className="detail-inline-table">
               <thead><tr><th style={{ width: 44 }}>序号</th><th style={{ width: 56 }}>图片</th><th>商品名称</th><th>规格</th><th style={{ width: 64 }}>数量</th><th style={{ width: 90 }}>单价</th><th style={{ width: 170 }}>采价/销价</th><th style={{ width: 96 }}>小计</th></tr></thead>
@@ -378,6 +382,60 @@ export default function SelfopOrders() {
         </div>
       )}
 
+      {/* 确认妥投弹窗：人工确认后已发包裹变为已妥投，履约单进入已妥投 */}
+      {delivering && (() => {
+        const shipped = delivering.group.packages.filter((p) => p.status === 'shipped');
+        const shippedQty = shipped.reduce((s, p) => s + p.items.reduce((a, it) => a + it.qty, 0), 0);
+        return (
+          <div className="category-dialog-overlay" onClick={() => setDelivering(null)}>
+            <div className="category-dialog" onClick={(e) => e.stopPropagation()} style={{ width: 460 }}>
+              <div style={{ fontSize: 'var(--text-lg)', fontWeight: 'var(--font-semibold)', marginBottom: 'var(--space-2)' }}>确认妥投</div>
+              <div style={{ fontSize: 'var(--text-sm)', color: 'var(--color-neutral-500)', marginBottom: 'var(--space-4)', lineHeight: 1.7 }}>
+                确认履约单 <strong className="mono">{delivering.fulfillmentCode}</strong>
+                {shipped.length > 0 ? <> 的 {shipped.length} 个在途包裹（{shippedQty} 件）</> : ''}
+                （{delivering.order.customerName} · {money(delivering.order.totalAmount)}）已妥投？
+                确认后已发包裹变为<strong>已妥投</strong>，履约单进入<strong>已妥投</strong>，待确认收货。
+              </div>
+              <div style={{ display: 'flex', justifyContent: 'flex-end', gap: 'var(--space-3)' }}>
+                <Button variant="ghost" onClick={() => setDelivering(null)}>关闭</Button>
+                <Button onClick={() => {
+                  const target = delivering;
+                  setDelivering(null);
+                  deliverAllPackages(target.order, target.group);
+                }}>确认妥投</Button>
+              </div>
+            </div>
+          </div>
+        );
+      })()}
+
+      {/* 确认收货弹窗：人工确认后已妥投包裹变为已确收，履约单进入已确收 */}
+      {confirming && (() => {
+        const delivered = confirming.group.packages.filter((p) => p.status === 'delivered');
+        const deliveredQty = delivered.reduce((s, p) => s + p.items.reduce((a, it) => a + it.qty, 0), 0);
+        return (
+          <div className="category-dialog-overlay" onClick={() => setConfirming(null)}>
+            <div className="category-dialog" onClick={(e) => e.stopPropagation()} style={{ width: 460 }}>
+              <div style={{ fontSize: 'var(--text-lg)', fontWeight: 'var(--font-semibold)', marginBottom: 'var(--space-2)' }}>确认收货</div>
+              <div style={{ fontSize: 'var(--text-sm)', color: 'var(--color-neutral-500)', marginBottom: 'var(--space-4)', lineHeight: 1.7 }}>
+                确认履约单 <strong className="mono">{confirming.fulfillmentCode}</strong>
+                {delivered.length > 0 ? <> 的 {delivered.length} 个已妥投包裹（{deliveredQty} 件）</> : ''}
+                （{confirming.order.customerName} · {money(confirming.order.totalAmount)}）已签收？
+                确认后已妥投包裹变为<strong>已确收</strong>，履约单进入<strong>已确收</strong>。
+              </div>
+              <div style={{ display: 'flex', justifyContent: 'flex-end', gap: 'var(--space-3)' }}>
+                <Button variant="ghost" onClick={() => setConfirming(null)}>关闭</Button>
+                <Button onClick={() => {
+                  const target = confirming;
+                  setConfirming(null);
+                  confirmAllPackages(target.order, target.group);
+                }}>确认收货</Button>
+              </div>
+            </div>
+          </div>
+        );
+      })()}
+
       {/* 物流跟踪弹窗（点击包裹物流列） */}
       {logView && <LogisticsTrailDialog view={logView} onClose={() => setLogView(null)} />}
 
@@ -410,87 +468,4 @@ export default function SelfopOrders() {
   );
 }
 
-/** 退回弹窗（自营工作台版）：可退数量 = 订单数量 − 已发货数量；整单退回后订单回到平台待分发 */
-function SelfBackOrderDialog({ order, onClose, onDone }: {
-  order: ExternalOrder;
-  onClose: () => void;
-  onDone: (msg: string) => void;
-}) {
-  const purchaseDocs = usePurchaseStore((s) => s.docs);
-  const label = fulfillmentNoOf(order.code, order.parentCode);
-  const pkgs = packagesOf(order, purchaseDocs.filter((d) => d.childOrderCode === order.code || d.childOrderId === order.id));
-  const shippedOf = (name: string) => pkgs.reduce((s, p) => s + p.items.filter((x) => x.productName === name).reduce((a, x) => a + x.qty, 0), 0);
-  const lines = order.items.map((it) => {
-    const shipped = shippedOf(it.productName);
-    return { ...it, shipped, remain: Math.max(0, it.quantity - shipped) };
-  });
-  const [qty, setQty] = useState<Record<string, string>>(() => Object.fromEntries(lines.map((l) => [l.productName, String(l.remain)])));
-  const [err, setErr] = useState('');
-  const shippedTotal = lines.reduce((s, l) => s + l.shipped, 0);
-  const remainTotal = lines.reduce((s, l) => s + l.remain, 0);
 
-  const submit = () => {
-    const parts = lines
-      .map((l) => ({ productName: l.productName, quantity: Number(qty[l.productName]) || 0 }))
-      .filter((p) => p.quantity > 0);
-    if (parts.length === 0) { setErr('请填写要退回的商品数量'); return; }
-    const res = useOrderFlowStore.getState().splitBackOrder(order.id, parts, { source: 'partner' });
-    if (!res.ok) { setErr(res.msg); return; }
-    onDone(res.msg);
-    onClose();
-  };
-
-  return (
-    <div className="category-dialog-overlay" onClick={onClose}>
-      <div className="category-dialog" onClick={(e) => e.stopPropagation()} style={{ width: 780, maxWidth: '94vw' }}>
-        <div style={{ fontSize: 'var(--text-lg)', fontWeight: 'var(--font-semibold)', marginBottom: 8 }}>退回订单 · {label}</div>
-        <div style={{ fontSize: 13, color: 'var(--color-neutral-600)', lineHeight: 1.8, marginBottom: 16 }}>
-          可退回数量 = 订单数量 − <strong>已发货数量</strong>（已发货部分不可退回）。
-          {shippedTotal > 0
-            ? <>退回的未发部分将<strong>生成新的履约单</strong>，剩余（已发）部分沿用原履约单编号 <strong className="mono">{label}</strong>。</>
-            : <>退回整单后订单进入平台<strong>待分发</strong>，原履约单编号不变；也可只退回部分商品，退走部分生成新履约单。</>}
-        </div>
-        <table className="detail-inline-table">
-          <thead><tr><th style={{ width: 44 }}>序号</th><th style={{ width: 56 }}>图片</th><th>商品名称</th><th>规格</th><th>数量</th><th>已发</th><th>可退</th><th>退回数量</th></tr></thead>
-          <tbody>
-            {lines.map((l, i) => {
-              const prod = teaProducts.find((x) => x.id === l.productId) ?? teaProducts.find((x) => x.name === l.productName);
-              const img = prod?.mainImages?.[0];
-              return (
-                <tr key={l.productName}>
-                  <td className="mono" style={{ color: 'var(--color-neutral-400)' }}>{i + 1}</td>
-                  <td>{img
-                    ? <ZoomImage src={img} alt={productDisplayName(l.productName, l.productId)} size={25} />
-                    : <span title="无图" style={{ display: 'inline-block', width: 25, height: 25, borderRadius: 'var(--radius-sm)', background: 'var(--color-neutral-100)' }} />}
-                  </td>
-                  <td style={{ fontWeight: 'var(--font-medium)' }}>{productDisplayName(l.productName, l.productId)}</td>
-                  <td>{specOfProductName(l.productName, l.spec)}</td>
-                  <td className="mono">{l.quantity}</td>
-                  <td className="mono" style={{ color: l.shipped > 0 ? '#01795D' : 'var(--color-neutral-400)' }}>{l.shipped}</td>
-                  <td className="mono" style={{ color: l.remain > 0 ? '#B26A00' : 'var(--color-neutral-400)' }}>{l.remain}</td>
-                  <td>
-                    <input
-                      className="filter-input mono" type="number" min={0} max={l.remain} disabled={l.remain <= 0}
-                      placeholder={l.remain > 0 ? String(l.remain) : '—'}
-                      value={qty[l.productName] ?? ''}
-                      onChange={(e) => { setQty((f) => ({ ...f, [l.productName]: e.target.value })); setErr(''); }}
-                      style={{ width: 90 }}
-                    />
-                  </td>
-                </tr>
-              );
-            })}
-          </tbody>
-        </table>
-        <div style={{ marginTop: 8, fontSize: 12, color: 'var(--color-neutral-400)' }}>
-          可退合计 {remainTotal} 件{shippedTotal > 0 ? ` · 已发货 ${shippedTotal} 件不可退` : ''}
-        </div>
-        {err && <div style={{ marginTop: 10, fontSize: 13, color: '#C62828' }}>{err}</div>}
-        <div style={{ display: 'flex', justifyContent: 'flex-end', gap: 10, marginTop: 20 }}>
-          <Button variant="ghost" onClick={onClose}>关闭</Button>
-          <Button onClick={submit} disabled={remainTotal <= 0}>确认退回</Button>
-        </div>
-      </div>
-    </div>
-  );
-}

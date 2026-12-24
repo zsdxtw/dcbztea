@@ -61,7 +61,7 @@ const ORDER_TABLE_COLS: { label: string; width: number }[] = [
   { label: '商品', width: 320 },
   { label: '品类/数量', width: 96 },
   { label: '订单金额', width: 100 },
-  { label: '收件人 / 电话', width: 220 },
+  { label: '收货人/电话', width: 220 },
   { label: '收货地区', width: 210 },
   { label: '合作模式', width: 80 },
   { label: '来源类型', width: 80 },

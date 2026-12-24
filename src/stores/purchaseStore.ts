@@ -775,6 +775,12 @@ interface PurchaseState {
   registerShipment: (childCode: string, input: { logisticsCompany: string; trackingNo: string; items: { productId: string; qty: number }[]; operator?: string }) => { ok: boolean; msg: string };
   /** 方案 A 部分发货：将本次已发货的包裹与商品从原采购单拆出，关联到新履约单；原单保留未发剩余 */
   splitShipmentForNewChild: (docId: string, shipmentId: string, target: { childOrderId: string; childOrderCode: string; motherCode: string }) => void;
+  /** 自营出库部分发货：按实发数量把原履约单的采购申请 / 未发货采购单拆给新履约单 */
+  splitSourcesForNewChild: (
+    sourceOrderId: string,
+    target: { childOrderId: string; childOrderCode: string; motherCode: string },
+    lines: { productId: string; productName: string; qty: number }[],
+  ) => void;
   voidPackage: (childCode: string, packageId: string) => { ok: boolean; msg: string };
   deliverPackage: (childCode: string, packageId: string) => void;
   deliverAllByChild: (childCode: string) => void;
@@ -1753,6 +1759,181 @@ export const usePurchaseStore = create<PurchaseState>()(persist((set, get) => {
         ],
       }));
       useInventoryStore.getState().updateSalesShipmentOrderCode(shipment.code, target.childOrderCode);
+    },
+    splitSourcesForNewChild: (sourceOrderId, target, lines) => {
+      const need = new Map<string, number>();
+      for (const l of lines) {
+        if (l.qty > 0) need.set(l.productId, (need.get(l.productId) ?? 0) + l.qty);
+      }
+      if (![...need.values()].some((q) => q > 0)) return;
+      const takeNeed = (productId: string, max: number) => {
+        const left = need.get(productId) ?? 0;
+        const q = Math.min(max, left);
+        if (q > 0) need.set(productId, left - q);
+        return q;
+      };
+
+      /* 1. 采购申请：未下单 / 部分转单的申请按实发数量拆到新履约单 */
+      const appCodes = get().applications.map((a) => a.code);
+      const newApps: PurchaseApplication[] = [];
+      const appUpdates = new Map<string, PurchaseApplication>();
+      for (const app of get().applications) {
+        if (app.orderId !== sourceOrderId || (app.status !== 'pending' && app.status !== 'partial')) continue;
+        const movedItems: PurchaseApplicationItem[] = [];
+        const restItems: PurchaseApplicationItem[] = [];
+        for (const it of app.items) {
+          const q = takeNeed(it.productId, it.qty);
+          if (q > 0) movedItems.push({ ...it, qty: q });
+          if (it.qty - q > 0) restItems.push({ ...it, qty: it.qty - q });
+        }
+        if (movedItems.length === 0) continue;
+        const code = genDailyCode('CGSQ', appCodes);
+        appCodes.push(code);
+        newApps.push({
+          ...app,
+          id: `pa_${Date.now()}_${Math.floor(Math.random() * 1000)}`,
+          code,
+          orderId: target.childOrderId,
+          orderCode: target.childOrderCode,
+          items: movedItems,
+          status: 'pending',
+          docCode: undefined,
+          needRedo: false,
+          remark: [app.remark, `由履约单 ${app.orderCode ?? ''} 部分发货拆出 → ${target.childOrderCode}`].filter(Boolean).join(' · '),
+        });
+        appUpdates.set(app.id, {
+          ...app,
+          items: restItems,
+          status: restItems.length === 0 ? (app.status === 'partial' ? 'ordered' : 'cancelled') : app.status,
+          remark: [app.remark, `已发部分采购申请拆至 ${target.childOrderCode}`].filter(Boolean).join(' · '),
+        });
+      }
+      if (newApps.length > 0 || appUpdates.size > 0) {
+        set((s) => ({
+          applications: [
+            ...newApps,
+            ...s.applications.map((a) => appUpdates.get(a.id) ?? a),
+          ],
+        }));
+      }
+
+      /* 2. 采购单：只拆尚未发货的采购单（已有发货 / 到货 / 预付的记录保留在原单，避免拆断应付与对账） */
+      const docCodes = get().docs.map((d) => d.code);
+      const newDocs: PurchaseDoc[] = [];
+      const docUpdates = new Map<string, PurchaseDoc>();
+      for (const doc of get().docs) {
+        if (doc.childOrderId !== sourceOrderId && doc.orderId !== sourceOrderId) continue;
+        if (['cancelled', 'rejected', 'settled'].includes(doc.status)) continue;
+        if (doc.confirmStatus === 'cancelled' || doc.confirmStatus === 'rejected') continue;
+        if ((doc.shipments ?? []).some((s) => s.status !== 'void')) continue;
+        if ((doc.prepayments?.length ?? 0) > 0) continue;
+        const movedItems: PurchaseDocItem[] = [];
+        const restItems: PurchaseDocItem[] = [];
+        for (const it of doc.items) {
+          const q = takeNeed(it.productId, it.quantity);
+          if (q <= 0) {
+            restItems.push(it);
+            continue;
+          }
+          if (it.allocations?.length) {
+            let left = q;
+            const movedAllocs: PurchaseAllocation[] = [];
+            const restAllocs: PurchaseAllocation[] = [];
+            it.allocations.forEach((a, idx) => {
+              const take = Math.min(a.qty, left);
+              if (take > 0) {
+                movedAllocs.push({ ...a, id: `al_split_${Date.now()}_${idx}_${Math.floor(Math.random() * 1000)}`, qty: take });
+                left -= take;
+              }
+              if (a.qty - take > 0) restAllocs.push({ ...a, qty: a.qty - take });
+            });
+            movedItems.push({
+              ...it,
+              quantity: q,
+              shippedQty: 0,
+              arrivalQty: 0,
+              qualifiedQty: 0,
+              signedQty: 0,
+              returnedQty: 0,
+              requestedQty: it.requestedQty ? Math.min(it.requestedQty, q) : undefined,
+              allocations: movedAllocs,
+              destination: movedAllocs[0]?.destination ?? it.destination,
+              warehouseId: movedAllocs[0]?.warehouseId ?? it.warehouseId,
+              warehouseName: movedAllocs[0]?.warehouseName ?? it.warehouseName,
+            });
+            if (it.quantity - q > 0) {
+              restItems.push({
+                ...it,
+                quantity: it.quantity - q,
+                requestedQty: it.requestedQty ? Math.max(0, it.requestedQty - q) : undefined,
+                allocations: restAllocs.length > 0 ? restAllocs : undefined,
+                destination: restAllocs[0]?.destination ?? it.destination,
+                warehouseId: restAllocs[0]?.warehouseId ?? it.warehouseId,
+                warehouseName: restAllocs[0]?.warehouseName ?? it.warehouseName,
+              });
+            }
+          } else {
+            movedItems.push({
+              ...it,
+              quantity: q,
+              shippedQty: 0,
+              arrivalQty: 0,
+              qualifiedQty: 0,
+              signedQty: 0,
+              returnedQty: 0,
+              requestedQty: it.requestedQty ? Math.min(it.requestedQty, q) : undefined,
+            });
+            if (it.quantity - q > 0) {
+              restItems.push({
+                ...it,
+                quantity: it.quantity - q,
+                requestedQty: it.requestedQty ? Math.max(0, it.requestedQty - q) : undefined,
+              });
+            }
+          }
+        }
+        if (movedItems.length === 0) continue;
+        let newCode = `CG-${target.childOrderCode}`;
+        if (docCodes.includes(newCode)) {
+          let n = 2;
+          while (docCodes.includes(`${newCode}-${n}`)) n += 1;
+          newCode = `${newCode}-${n}`;
+        }
+        docCodes.push(newCode);
+        const newId = `po_${Date.now()}_${Math.floor(Math.random() * 10000)}`;
+        const newDoc = recalcDoc({
+          ...doc,
+          id: newId,
+          code: newCode,
+          orderId: target.childOrderId,
+          childOrderId: target.childOrderId,
+          childOrderCode: target.childOrderCode,
+          motherCode: target.motherCode,
+          items: movedItems,
+          shipments: [],
+          packages: [],
+          applicationId: undefined,
+          history: [{ time: nowMin(), action: '部分发货拆分采购单', detail: `由 ${doc.code} 按已发数量拆出，关联新履约单 ${target.childOrderCode}` }],
+        });
+        newDocs.push(newDoc);
+        docUpdates.set(doc.id, recalcDoc({
+          ...doc,
+          items: restItems,
+          ...(restItems.length === 0 ? { confirmStatus: 'cancelled' as const, status: 'cancelled' as const } : {}),
+          history: [
+            ...(doc.history ?? []),
+            { time: nowMin(), action: '部分发货拆分采购单', detail: `已发部分转由 ${newCode} 承接（履约单 ${target.childOrderCode}），本单保留剩余` },
+          ],
+        }));
+      }
+      if (newDocs.length > 0 || docUpdates.size > 0) {
+        set((s) => ({
+          docs: [
+            ...newDocs,
+            ...s.docs.map((d) => docUpdates.get(d.id) ?? d),
+          ],
+        }));
+      }
     },
     settleByChild: (childCode, packageNos) => {
       const doc = docOfChild(childCode);

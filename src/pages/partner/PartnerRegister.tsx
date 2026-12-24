@@ -50,7 +50,7 @@ export default function PartnerRegister() {
   const [name, setName] = useState('');
   /** 合作商简称（2-5 字，用于生成管理员登录账号、仓库所属展示） */
   const [shortName, setShortName] = useState('');
-  /** 合作商类型（可多选：品牌商与供应商/服务商互斥） */
+  /** 合作商类型（可多选：品牌商与供应商互斥；服务商可与品牌商或供应商同时选择） */
   const [types, setTypes] = useState<SupplierType[]>(['supplier']);
   const [unifiedCreditCode, setUnifiedCreditCode] = useState('');
   const [legalRepresentative, setLegalRepresentative] = useState('');
@@ -106,6 +106,7 @@ export default function PartnerRegister() {
   /** 校验必填项并提交注册审批；管理员账号按「简称拼音首字母大写 + 001」生成 */
   const handleSubmit = () => {
     if (types.length === 0) return showError('请选择合作商类型（品牌商 / 供应商 / 服务商）');
+    if (types.includes('brand') && types.includes('supplier')) return showError('品牌商与供应商不能同时选择');
     if (!name.trim()) return showError('请填写合作商名称');
     if (!shortName.trim()) return showError('请填写合作商简称');
     if (shortName.trim().length < 2 || shortName.trim().length > 5) return showError('合作商简称须为 2-5 个字');
@@ -330,7 +331,7 @@ export default function PartnerRegister() {
               <div style={{ display: 'flex', gap: 18, flexWrap: 'wrap' }}>
                 {(['brand', 'supplier', 'service'] as SupplierType[]).map(t => {
                   const checked = types.includes(t);
-                  const disabled = !checked && types.includes('brand') && t !== 'brand';
+                  const disabled = !checked && ((t === 'supplier' && types.includes('brand')) || (t === 'brand' && types.includes('supplier')));
                   return (
                     <label key={t} style={{ display: 'inline-flex', alignItems: 'center', gap: 7, fontSize: 13, color: '#57625C', cursor: disabled ? 'not-allowed' : 'pointer', opacity: disabled ? 0.5 : 1 }}>
                       <input
@@ -339,8 +340,9 @@ export default function PartnerRegister() {
                         disabled={disabled}
                         onChange={e => setTypes(prev => {
                           if (e.target.checked) {
-                            if (t === 'brand') return ['brand'];
-                            return [...prev.filter(x => x !== 'brand'), t];
+                            if (t === 'brand') return [...prev.filter(x => x !== 'supplier'), 'brand'];
+                            if (t === 'supplier') return [...prev.filter(x => x !== 'brand'), 'supplier'];
+                            return prev.includes(t) ? prev : [...prev, t];
                           }
                           return prev.filter(x => x !== t);
                         })}
@@ -352,15 +354,15 @@ export default function PartnerRegister() {
               </div>
               {/* 互斥规则提示（紧跟类型选项后方） */}
               <div style={{ fontSize: 12, color: '#99A29D', marginTop: 7 }}>
-                品牌商与供应商/服务商互斥，供应商与服务商可同时选择。
+                品牌商与供应商互斥；服务商可与品牌商或供应商同时选择。
               </div>
               {/* 类型说明：价格机制以括号作为备注；已选类型对应的说明整句标红显示 */}
               <div style={{ fontSize: 12, lineHeight: 1.7, marginTop: 4 }}>
-                <span style={{ color: types.includes('brand') ? '#C13A54' : '#99A29D', fontWeight: types.includes('brand') ? 600 : 400 }}>品牌商：品牌拥有方，平台直接合作</span>
+                <span style={{ color: types.includes('brand') ? '#C13A54' : '#99A29D', fontWeight: types.includes('brand') ? 600 : 400 }}>品牌商：品牌拥有方，淡茶半盏直接合作</span>
                 <span style={{ color: '#99A29D' }}>；</span>
-                <span style={{ color: types.includes('supplier') ? '#C13A54' : '#99A29D', fontWeight: types.includes('supplier') ? 600 : 400 }}>供应商：差价模式（平台按价格采购、背对背销售）</span>
+                <span style={{ color: types.includes('supplier') ? '#C13A54' : '#99A29D', fontWeight: types.includes('supplier') ? 600 : 400 }}>供应商：淡茶半盏按照价格采购，背对背销售</span>
                 <span style={{ color: '#99A29D' }}>；</span>
-                <span style={{ color: types.includes('service') ? '#C13A54' : '#99A29D', fontWeight: types.includes('service') ? 600 : 400 }}>服务商：扣点模式（在售价基础上收取服务费，差价由服务商获得）</span>
+                <span style={{ color: types.includes('service') ? '#C13A54' : '#99A29D', fontWeight: types.includes('service') ? 600 : 400 }}>服务商：组织客户营销，获得商品差价，淡茶半盏只收取少部份服务费</span>
                 <span style={{ color: '#99A29D' }}>。</span>
               </div>
             </div>

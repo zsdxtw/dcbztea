@@ -53,6 +53,31 @@ export function genDailyCode(prefix: string, existing: string[]): string {
   return `${p}${String(max + 1).padStart(4, '0')}`;
 }
 
+/** 销售出库单仓库类型码：ZY 自有仓 / HZ 合作仓 / WB 外部仓 */
+export function outboundWhTag(w?: Warehouse): 'ZY' | 'HZ' | 'WB' {
+  if (w?.category === 'partner') return 'HZ';
+  if (w?.category === 'external') return 'WB';
+  return 'ZY';
+}
+
+/**
+ * 销售出库单编号：CK-yymmdd-ZY/HZ/WBnnnn
+ * - yymmdd：生成日期（年后 2 位 + 月 + 日）
+ * - ZY / HZ / WB：发货仓类型（自有仓 / 合作仓 / 外部仓）
+ * - nnnn：当天内全局顺序号（跨仓库类型共用，从 0001 起，删除不回收）
+ */
+export function genOutboundCode(warehouse: Warehouse | undefined, existing: string[]): string {
+  const d = new Date();
+  const day = `${String(d.getFullYear()).slice(2)}${pad2(d.getMonth() + 1)}${pad2(d.getDate())}`;
+  const head = `CK-${day}-`;
+  const max = existing.reduce((m, code) => {
+    if (!code.startsWith(head)) return m;
+    const n = Number(code.slice(head.length).replace(/^[A-Z]{2}/, ''));
+    return Number.isFinite(n) && n > m ? n : m;
+  }, 0);
+  return `${head}${outboundWhTag(warehouse)}${String(max + 1).padStart(4, '0')}`;
+}
+
 const productOf = (productId: string) => teaProducts.find((p) => p.id === productId);
 
 /* ── 仓库档案种子：自有仓 + 门店仓 + 合作仓 ── */
@@ -97,7 +122,23 @@ function seedWarehouses(): Warehouse[] {
       });
     });
   });
-  return [...own, ...stores, ...partners];
+  /* 外部仓（无供应链关系的纯仓库服务公司）：支持库存发货选择，需联系外部仓拣货发货 */
+  const usedCodes = new Set([...own, ...stores, ...partners].map((w) => w.code));
+  const nextExternalCode = () => {
+    let seq = 1;
+    let code = '';
+    do { code = `CK-HZ${String(seq).padStart(4, '0')}`; seq += 1; } while (usedCodes.has(code));
+    usedCodes.add(code);
+    return code;
+  };
+  const external: Warehouse[] = [{
+    id: 'wh-ext-01', name: '宁波外部仓', code: nextExternalCode(),
+    province: '浙江', city: '宁波市', district: '鄞州区', address: '鄞州大道 128 号物流园 B 区',
+    manager: '周经理', phone: '0574-8820****',
+    category: 'external', enabled: true, isDefault: false,
+    supplierName: '宁波仓储服务有限公司', ownership: '宁波仓储', acceptsConsignment: false,
+  }];
+  return [...own, ...stores, ...partners, ...external];
 }
 
 /* ── 库存批次种子：原常量台账改为档案商品 ID ── */
@@ -111,8 +152,13 @@ function seedBatches(warehouses: Warehouse[]): StockBatch[] {
     ['wh-ind-04', '13', 10, 1],
     ['wh-ind-05', '15', 60, 3], ['wh-ind-05', '21', 300, 2],
     ['wh-ind-01', '13', 25, 1], ['wh-ind-01', '18', 56, 2],
-    ['wh-pt-11-pw1', '15', 50, 2], ['wh-pt-11-pw1', '2', 30, 1],
-    ['wh-pt-11-pw1', '36', 0, 1], ['wh-pt-11-pw2', '21', 40, 2],
+    ['wh-pt-11-pw1', '15', 40, 2], ['wh-pt-11-pw1', '2', 30, 1],
+    ['wh-pt-11-pw1', '36', 0, 1], ['wh-pt-11-pw2', '21', 32, 2],
+    /* 合作仓寄存库存补充：支撑合作商工作台「寄存代发」待发货示例出库单 */
+    ['wh-pt-11-pw1', '1', 24, 2], ['wh-pt-11-pw1', '5', 10, 2],
+    ['wh-pt-11-pw2', '1', 10, 3], ['wh-pt-11-pw2', '5', 10, 3],
+    /* 外部仓示例库存：库存发货选择外部仓时可用（含待发货外部仓出库单锁定） */
+    ['wh-ext-01', '13', 8, 2], ['wh-ext-01', '1', 16, 3], ['wh-ext-01', '2', 14, 3], ['wh-ext-01', '5', 6, 3],
   ];
   return seed.map(([warehouseId, productId, qty, seq], idx) => {
     const p = productOf(productId);
@@ -140,16 +186,33 @@ function seedBatches(warehouses: Warehouse[]): StockBatch[] {
 
 /* ── 预留种子：给自营待安排订单预占少量库存，演示可用量联动 ── */
 function seedReservations(batches: StockBatch[]): ReservationRecord[] {
-  const wh = 'wh-ind-01';
-  const rows = batches.filter((b) => b.warehouseId === wh && b.productId === '13');
-  if (rows.length === 0) return [];
-  const qty = 15;
-  rows[0].reserved += qty;
-  return [{
-    id: 'rsv_seed_1', orderId: 'eo9', orderCode: 'XS-2612140001-LY11', customerName: '浦发银行',
-    warehouseId: wh, warehouseName: '杭州总仓', productId: '13', productName: productOf('13')?.name ?? '白毫银针·特级',
-    qty, status: 'active', createTime: '2026-12-14 10:20',
-  }];
+  const list: ReservationRecord[] = [];
+  const reserve = (
+    id: string, orderId: string, orderCode: string, customerName: string,
+    warehouseId: string, productId: string, qty: number, createTime: string, outboundId?: string,
+  ) => {
+    const row = batches.find((b) => b.warehouseId === warehouseId && b.productId === productId);
+    if (!row) return;
+    row.reserved += qty;
+    list.push({
+      id, orderId, orderCode, customerName,
+      warehouseId, warehouseName: row.warehouseName, productId, productName: row.productName,
+      qty, outboundId, batchId: row.id, batchNo: row.batchNo,
+      status: 'active', createTime,
+    });
+  };
+  /* 自营待出库（自有仓）预留 */
+  reserve('rsv_seed_1', 'eo9', 'XS-2612140001-LY11', '浦发银行', 'wh-ind-01', '13', 15, '2026-12-14 10:20', 'out_seed_3');
+  /* 合作仓寄存代发（待合作商发货）预留：与 out_seed_7 ~ out_seed_10 一一对应 */
+  reserve('rsv_seed_2', 'eo_self_pending_1', 'XS-2612190001-LY11', '华茗堂茶庄', 'wh-pt-11-pw1', '1', 8, '2026-12-20 09:30', 'out_seed_7');
+  reserve('rsv_seed_3', 'eo_self_pending_1', 'XS-2612190001-LY11', '华茗堂茶庄', 'wh-pt-11-pw2', '1', 4, '2026-12-20 09:32', 'out_seed_8');
+  reserve('rsv_seed_4', 'eo_self_pending_2', 'XS-2612190002-LY11', '国网采购中心', 'wh-pt-11-pw1', '2', 20, '2026-12-20 09:35', 'out_seed_9');
+  reserve('rsv_seed_5', 'eo_self_pending_2', 'XS-2612190002-LY11', '国网采购中心', 'wh-pt-11-pw2', '5', 6, '2026-12-20 09:38', 'out_seed_10');
+  /* 外部仓（待登记发货）预留：与 out_seed_16 ~ out_seed_18 一一对应 */
+  reserve('rsv_seed_6', 'eo_self_pending_1', 'XS-2612190001-LY11', '华茗堂茶庄', 'wh-ext-01', '1', 8, '2026-12-21 09:10', 'out_seed_16');
+  reserve('rsv_seed_7', 'eo_self_pending_2', 'XS-2612190002-LY11', '国网采购中心', 'wh-ext-01', '2', 10, '2026-12-21 09:14', 'out_seed_17');
+  reserve('rsv_seed_8', 'eo_self_pending_2', 'XS-2612190002-LY11', '国网采购中心', 'wh-ext-01', '5', 4, '2026-12-21 09:18', 'out_seed_18');
+  return list;
 }
 
 /* ── 单据 / 流水种子：全部引用商品主数据、仓库种子与真实订单/采购单号，覆盖各类状态 ── */
@@ -206,11 +269,29 @@ function seedInventoryDocs(warehouses: Warehouse[], batches: StockBatch[]): Seed
       ],
       createTime: '2026-12-04 11:30', operator: '刘仓管', remark: '品牌方样品转库存',
     },
+    {
+      id: 'in_seed_5', code: 'RK-2612160001', type: 'consign', sourceCode: 'CG-2612160001',
+      warehouseId: 'wh-pt-11-pw1', warehouseName: whName('wh-pt-11-pw1'),
+      items: [
+        { productId: '1', productName: nameOf('1'), qty: 24, qualifiedQty: 24, unqualifiedQty: 0, batchNo: batchNo('wh-pt-11-pw1', '1'), productionDate: '2026-11-20', cost: costOf('1'), location: 'C-03' },
+        { productId: '5', productName: nameOf('5'), qty: 15, qualifiedQty: 15, unqualifiedQty: 0, batchNo: batchNo('wh-pt-11-pw1', '5'), productionDate: '2026-11-22', cost: costOf('5'), location: 'C-04' },
+      ],
+      createTime: '2026-12-16 10:00', operator: '周仓管', remark: '寄存合作仓（云茶滨江中心仓）补货入库',
+    },
+    {
+      id: 'in_seed_6', code: 'RK-2612160002', type: 'consign', sourceCode: 'CG-2612160002',
+      warehouseId: 'wh-pt-11-pw2', warehouseName: whName('wh-pt-11-pw2'),
+      items: [
+        { productId: '1', productName: nameOf('1'), qty: 10, qualifiedQty: 10, unqualifiedQty: 0, batchNo: batchNo('wh-pt-11-pw2', '1'), productionDate: '2026-11-20', cost: costOf('1'), location: 'C-05' },
+        { productId: '5', productName: nameOf('5'), qty: 12, qualifiedQty: 12, unqualifiedQty: 0, batchNo: batchNo('wh-pt-11-pw2', '5'), productionDate: '2026-11-22', cost: costOf('5'), location: 'C-06' },
+      ],
+      createTime: '2026-12-16 11:00', operator: '吴仓管', remark: '寄存合作仓（云茶宁波分仓）补货入库',
+    },
   ];
 
   const outbounds: OutboundDoc[] = [
     {
-      id: 'out_seed_1', code: 'XS-2612100001CK01', type: 'sales', sourceCode: 'XS-2612100001',
+      id: 'out_seed_1', code: 'CK-261211-ZY0001', type: 'sales', sourceCode: 'XS-2612100001',
       orderId: 'eo4', orderCode: 'XS-2612100001-LY11', customerName: '浦发银行',
       warehouseId: 'wh-ind-01', warehouseName: whName('wh-ind-01'), consign: false,
       items: [{ productId: '13', productName: nameOf('13'), qty: 10, batchNo: batchNo('wh-ind-01', '13'), cost: costOf('13') }],
@@ -218,7 +299,7 @@ function seedInventoryDocs(warehouses: Warehouse[], batches: StockBatch[]): Seed
       createTime: '2026-12-11 09:10', operator: '王仓管',
     },
     {
-      id: 'out_seed_2', code: 'XS-2612120001CK01', type: 'sales', sourceCode: 'XS-2612120001',
+      id: 'out_seed_2', code: 'CK-261212-HZ0001', type: 'sales', sourceCode: 'XS-2612120001',
       orderId: 'eo3', orderCode: 'XS-2612120001-LY11', customerName: '国网采购中心',
       warehouseId: 'wh-pt-11-pw1', warehouseName: whName('wh-pt-11-pw1'), consign: true,
       items: [{ productId: '36', productName: nameOf('36'), qty: 30, batchNo: batchNo('wh-pt-11-pw1', '36'), cost: costOf('36') }],
@@ -226,14 +307,14 @@ function seedInventoryDocs(warehouses: Warehouse[], batches: StockBatch[]): Seed
       createTime: '2026-12-12 10:30', operator: '周仓管',
     },
     {
-      id: 'out_seed_3', code: 'XS-2612140001CK01', type: 'sales', sourceCode: 'XS-2612140001',
+      id: 'out_seed_3', code: 'CK-261214-ZY0001', type: 'sales', sourceCode: 'XS-2612140001',
       orderId: 'eo9', orderCode: 'XS-2612140001-LY11', customerName: '浦发银行',
       warehouseId: 'wh-ind-01', warehouseName: whName('wh-ind-01'), consign: false,
       items: [{ productId: '13', productName: nameOf('13'), qty: 15 }],
       status: 'pending', createTime: '2026-12-14 10:20', operator: '王仓管',
     },
     {
-      id: 'out_seed_4', code: 'XS-2612060001CK01', type: 'sales', sourceCode: 'XS-2612060001',
+      id: 'out_seed_4', code: 'CK-261206-ZY0001', type: 'sales', sourceCode: 'XS-2612060001',
       orderId: 'eo7', orderCode: 'XS-2612060001-LY11', customerName: '华茗堂茶庄',
       warehouseId: 'wh-ind-01', warehouseName: whName('wh-ind-01'), consign: false,
       items: [{ productId: '1', productName: nameOf('1'), qty: 2 }],
@@ -250,6 +331,101 @@ function seedInventoryDocs(warehouses: Warehouse[], batches: StockBatch[]): Seed
       warehouseId: 'wh-ind-01', warehouseName: whName('wh-ind-01'),
       items: [{ productId: '15', productName: nameOf('15'), qty: 2, batchNo: batchNo('wh-ind-01', '15'), cost: costOf('15'), reason: '包装破损报损' }],
       status: 'done', createTime: '2026-12-06 16:00', operator: '王仓管',
+    },
+    /* ── 寄存代发示例：库存发货选择合作仓（云茶供应链名下合作仓）生成，待合作商在「供货订单」按出库单发货 ── */
+    {
+      id: 'out_seed_7', code: 'CK-261220-HZ0001', type: 'sales', sourceCode: 'XS-2612190001',
+      orderId: 'eo_self_pending_1', orderCode: 'XS-2612190001-LY11', customerName: '华茗堂茶庄',
+      warehouseId: 'wh-pt-11-pw1', warehouseName: whName('wh-pt-11-pw1'), consign: true,
+      items: [{ productId: '1', productName: nameOf('1'), qty: 8, batchNo: batchNo('wh-pt-11-pw1', '1'), cost: costOf('1') }],
+      status: 'pending', createTime: '2026-12-20 09:30', operator: '运营老陈',
+    },
+    {
+      id: 'out_seed_8', code: 'CK-261220-HZ0002', type: 'sales', sourceCode: 'XS-2612190001',
+      orderId: 'eo_self_pending_1', orderCode: 'XS-2612190001-LY11', customerName: '华茗堂茶庄',
+      warehouseId: 'wh-pt-11-pw2', warehouseName: whName('wh-pt-11-pw2'), consign: true,
+      items: [{ productId: '1', productName: nameOf('1'), qty: 4, batchNo: batchNo('wh-pt-11-pw2', '1'), cost: costOf('1') }],
+      status: 'pending', createTime: '2026-12-20 09:32', operator: '运营老陈',
+    },
+    {
+      id: 'out_seed_9', code: 'CK-261220-HZ0003', type: 'sales', sourceCode: 'XS-2612190002',
+      orderId: 'eo_self_pending_2', orderCode: 'XS-2612190002-LY11', customerName: '国网采购中心',
+      warehouseId: 'wh-pt-11-pw1', warehouseName: whName('wh-pt-11-pw1'), consign: true,
+      items: [{ productId: '2', productName: nameOf('2'), qty: 20, batchNo: batchNo('wh-pt-11-pw1', '2'), cost: costOf('2') }],
+      status: 'pending', createTime: '2026-12-20 09:35', operator: '运营老陈',
+    },
+    {
+      id: 'out_seed_10', code: 'CK-261220-HZ0004', type: 'sales', sourceCode: 'XS-2612190002',
+      orderId: 'eo_self_pending_2', orderCode: 'XS-2612190002-LY11', customerName: '国网采购中心',
+      warehouseId: 'wh-pt-11-pw2', warehouseName: whName('wh-pt-11-pw2'), consign: true,
+      items: [{ productId: '5', productName: nameOf('5'), qty: 6, batchNo: batchNo('wh-pt-11-pw2', '5'), cost: costOf('5') }],
+      status: 'pending', createTime: '2026-12-20 09:38', operator: '运营老陈',
+    },
+    /* ── 已完成寄存代发示例：合作商已发货，对应仓储 › 库存流水中的「寄存代发（合作仓出库）」记录 ── */
+    {
+      id: 'out_seed_11', code: 'CK-261218-HZ0001', type: 'sales', sourceCode: 'XS-2612170001',
+      orderCode: 'XS-2612170001-LY11', customerName: '茶里王国',
+      warehouseId: 'wh-pt-11-pw1', warehouseName: whName('wh-pt-11-pw1'), consign: true,
+      items: [{ productId: '15', productName: nameOf('15'), qty: 6, batchNo: batchNo('wh-pt-11-pw1', '15'), cost: costOf('15') }],
+      logisticsCompany: '顺丰速运', trackingNo: 'SF7301255201', status: 'done', createTime: '2026-12-18 14:20', operator: '周仓管',
+    },
+    {
+      id: 'out_seed_12', code: 'CK-261218-HZ0002', type: 'sales', sourceCode: 'XS-2612180001',
+      orderCode: 'XS-2612180001-LY11', customerName: '华茗堂茶庄',
+      warehouseId: 'wh-pt-11-pw1', warehouseName: whName('wh-pt-11-pw1'), consign: true,
+      items: [{ productId: '15', productName: nameOf('15'), qty: 4, batchNo: batchNo('wh-pt-11-pw1', '15'), cost: costOf('15') }],
+      logisticsCompany: '中通快递', trackingNo: 'ZT7301268802', status: 'done', createTime: '2026-12-18 16:10', operator: '周仓管',
+    },
+    {
+      id: 'out_seed_13', code: 'CK-261219-HZ0001', type: 'sales', sourceCode: 'XS-2612190003',
+      orderCode: 'XS-2612190003-LY11', customerName: '浦发银行',
+      warehouseId: 'wh-pt-11-pw2', warehouseName: whName('wh-pt-11-pw2'), consign: true,
+      items: [{ productId: '21', productName: nameOf('21'), qty: 8, batchNo: batchNo('wh-pt-11-pw2', '21'), cost: costOf('21') }],
+      logisticsCompany: '顺丰速运', trackingNo: 'SF7301271103', status: 'done', createTime: '2026-12-19 10:40', operator: '吴仓管',
+    },
+    {
+      id: 'out_seed_14', code: 'CK-261220-HZ0005', type: 'sales', sourceCode: 'XS-2612200001',
+      orderCode: 'XS-2612200001-LY11', customerName: '国网采购中心',
+      warehouseId: 'wh-pt-11-pw1', warehouseName: whName('wh-pt-11-pw1'), consign: true,
+      items: [{ productId: '5', productName: nameOf('5'), qty: 5, batchNo: batchNo('wh-pt-11-pw1', '5'), cost: costOf('5') }],
+      logisticsCompany: '京东物流', trackingNo: 'JD0031889905', status: 'done', createTime: '2026-12-20 16:05', operator: '周仓管',
+    },
+    {
+      id: 'out_seed_15', code: 'CK-261220-HZ0006', type: 'sales', sourceCode: 'XS-2612200002',
+      orderCode: 'XS-2612200002-LY11', customerName: '华茗堂茶庄',
+      warehouseId: 'wh-pt-11-pw2', warehouseName: whName('wh-pt-11-pw2'), consign: true,
+      items: [{ productId: '5', productName: nameOf('5'), qty: 2, batchNo: batchNo('wh-pt-11-pw2', '5'), cost: costOf('5') }],
+      logisticsCompany: '中通快递', trackingNo: 'ZT7301271106', status: 'done', createTime: '2026-12-20 16:20', operator: '吴仓管',
+    },
+    /* ── 外部仓出库示例：待出库（联系外部仓拣货后在此登记发货），销售出库与自营出库作业均展示 ── */
+    {
+      id: 'out_seed_16', code: 'CK-261221-WB0001', type: 'sales', sourceCode: 'XS-2612190001',
+      orderId: 'eo_self_pending_1', orderCode: 'XS-2612190001-LY11', customerName: '华茗堂茶庄',
+      warehouseId: 'wh-ext-01', warehouseName: whName('wh-ext-01'), consign: false,
+      items: [{ productId: '1', productName: nameOf('1'), qty: 8, batchNo: batchNo('wh-ext-01', '1'), cost: costOf('1') }],
+      status: 'pending', createTime: '2026-12-21 09:10', operator: '运营老陈',
+    },
+    {
+      id: 'out_seed_17', code: 'CK-261221-WB0002', type: 'sales', sourceCode: 'XS-2612190002',
+      orderId: 'eo_self_pending_2', orderCode: 'XS-2612190002-LY11', customerName: '国网采购中心',
+      warehouseId: 'wh-ext-01', warehouseName: whName('wh-ext-01'), consign: false,
+      items: [{ productId: '2', productName: nameOf('2'), qty: 10, batchNo: batchNo('wh-ext-01', '2'), cost: costOf('2') }],
+      status: 'pending', createTime: '2026-12-21 09:14', operator: '运营老陈',
+    },
+    {
+      id: 'out_seed_18', code: 'CK-261221-WB0003', type: 'sales', sourceCode: 'XS-2612190002',
+      orderId: 'eo_self_pending_2', orderCode: 'XS-2612190002-LY11', customerName: '国网采购中心',
+      warehouseId: 'wh-ext-01', warehouseName: whName('wh-ext-01'), consign: false,
+      items: [{ productId: '5', productName: nameOf('5'), qty: 4, batchNo: batchNo('wh-ext-01', '5'), cost: costOf('5') }],
+      status: 'pending', createTime: '2026-12-21 09:18', operator: '运营老陈',
+    },
+    /* ── 外部仓已完成示例 ── */
+    {
+      id: 'out_seed_19', code: 'CK-261219-WB0002', type: 'sales', sourceCode: 'XS-2612170001',
+      orderCode: 'XS-2612170001-LY11', customerName: '茶里王国',
+      warehouseId: 'wh-ext-01', warehouseName: whName('wh-ext-01'), consign: false,
+      items: [{ productId: '13', productName: nameOf('13'), qty: 10, batchNo: batchNo('wh-ext-01', '13'), cost: costOf('13') }],
+      logisticsCompany: '京东物流', trackingNo: 'JD0031887710', status: 'done', createTime: '2026-12-19 15:30', operator: '运营老陈',
     },
   ];
 
@@ -332,13 +508,13 @@ function seedInventoryDocs(warehouses: Warehouse[], batches: StockBatch[]): Seed
 
   const salesShipments: SalesShipmentRecord[] = [
     {
-      id: 'ss_seed_1', code: 'PKG-2612100001-01', orderCode: 'XS-2612100001-LY11', outboundCode: 'XS-2612100001-LY11CK01',
+      id: 'ss_seed_1', code: 'PKG-2612100001-01', orderCode: 'XS-2612100001-LY11', outboundCode: 'CK-261211-ZY0001',
       logisticsCompany: '顺丰速运', trackingNo: 'SF7301258801',
       items: [{ productId: '13', productName: nameOf('13'), qty: 10 }],
       time: '2026-12-11 09:40', status: 'delivered',
     },
     {
-      id: 'ss_seed_2', code: 'PKG-2612120001-01', orderCode: 'XS-2612120001-LY11', outboundCode: 'XS-2612120001-LY11CK01',
+      id: 'ss_seed_2', code: 'PKG-2612120001-01', orderCode: 'XS-2612120001-LY11', outboundCode: 'CK-261212-HZ0001',
       logisticsCompany: '顺丰速运', trackingNo: 'SF7301269912',
       items: [{ productId: '36', productName: nameOf('36'), qty: 30 }],
       time: '2026-12-12 11:00', status: 'shipped',
@@ -350,7 +526,7 @@ function seedInventoryDocs(warehouses: Warehouse[], batches: StockBatch[]): Seed
       time: '2026-12-15 09:50', status: 'shipped',
     },
     {
-      id: 'ss_seed_4', code: 'PKG-2612060001-01', orderCode: 'XS-2612060001-LY11', outboundCode: 'XS-2612060001-LY11CK01',
+      id: 'ss_seed_4', code: 'PKG-2612060001-01', orderCode: 'XS-2612060001-LY11', outboundCode: 'CK-261206-ZY0001',
       logisticsCompany: '顺丰速运', trackingNo: 'SF7301240001',
       items: [{ productId: '1', productName: nameOf('1'), qty: 2 }],
       time: '2026-12-08 14:30', status: 'void',
@@ -371,13 +547,25 @@ function seedInventoryDocs(warehouses: Warehouse[], batches: StockBatch[]): Seed
     m('2026-12-01 10:20', '采购入库', 'RK-2612010001', 'wh-ind-01', '21', batchNo('wh-ind-01', '21'), 200, batchOf('wh-ind-01', '21')?.qty ?? 200, '王仓管', '备货采购到货'),
     m('2026-12-02 09:40', '寄存入库', 'RK-2612020001', 'wh-pt-11-pw1', '15', batchNo('wh-pt-11-pw1', '15'), 50, batchOf('wh-pt-11-pw1', '15')?.qty ?? 50, '周仓管', '寄存合作仓'),
     m('2026-12-02 09:40', '寄存入库', 'RK-2612020001', 'wh-pt-11-pw1', '2', batchNo('wh-pt-11-pw1', '2'), 30, batchOf('wh-pt-11-pw1', '2')?.qty ?? 30, '周仓管', '寄存合作仓'),
+    m('2026-12-16 10:00', '寄存入库', 'RK-2612160001', 'wh-pt-11-pw1', '1', batchNo('wh-pt-11-pw1', '1'), 24, batchOf('wh-pt-11-pw1', '1')?.qty ?? 24, '周仓管', '寄存合作仓补货'),
+    m('2026-12-16 10:00', '寄存入库', 'RK-2612160001', 'wh-pt-11-pw1', '5', batchNo('wh-pt-11-pw1', '5'), 15, 15, '周仓管', '寄存合作仓补货'),
+    m('2026-12-16 11:00', '寄存入库', 'RK-2612160002', 'wh-pt-11-pw2', '1', batchNo('wh-pt-11-pw2', '1'), 10, 10, '吴仓管', '寄存合作仓补货'),
+    m('2026-12-16 11:00', '寄存入库', 'RK-2612160002', 'wh-pt-11-pw2', '5', batchNo('wh-pt-11-pw2', '5'), 12, 12, '吴仓管', '寄存合作仓补货'),
     m('2026-12-03 15:10', '退货入库', 'RK-2612030001', 'wh-ind-01', '1', batchNo('wh-ind-01', '1'), 1, (batchOf('wh-ind-01', '1')?.qty ?? 40) + 1, '王仓管', '客户退货质检合格'),
     m('2026-12-04 11:30', '其他入库', 'RK-2612040001', 'wh-ind-02', '10', batchNo('wh-ind-02', '10'), 30, batchOf('wh-ind-02', '10')?.qty ?? 30, '刘仓管', '样品转库存'),
     m('2026-12-05 11:20', '其他入库', 'CCQT-2612050001', 'wh-ind-01', '15', batchNo('wh-ind-01', '15'), 10, (batchOf('wh-ind-01', '15')?.qty ?? 80) + 10, '王仓管', '活动赠品补录'),
     m('2026-12-06 16:00', '其他出库', 'CCQT-2612060001', 'wh-ind-01', '15', batchNo('wh-ind-01', '15'), -2, batchOf('wh-ind-01', '15')?.qty ?? 80, '王仓管', '包装破损报损'),
     m('2026-12-10 18:00', '调拨出库', 'CCDB-2612100001', 'wh-ind-05', '15', batchNo('wh-ind-05', '15'), -20, batchOf('wh-ind-05', '15')?.qty ?? 60, '仓管', '调往杭州总仓'),
-    m('2026-12-11 09:40', '销售出库', 'XS-2612100001CK01', 'wh-ind-01', '13', batchNo('wh-ind-01', '13'), -10, batchOf('wh-ind-01', '13')?.qty ?? 20, '王仓管', '浦发银行订单出库'),
-    m('2026-12-12 11:00', '销售出库', 'XS-2612120001CK01', 'wh-pt-11-pw1', '36', batchNo('wh-pt-11-pw1', '36'), -30, batchOf('wh-pt-11-pw1', '36')?.qty ?? 0, '周仓管', '国网采购中心订单寄存出库'),
+    m('2026-12-11 09:40', '销售出库', 'CK-261211-ZY0001', 'wh-ind-01', '13', batchNo('wh-ind-01', '13'), -10, batchOf('wh-ind-01', '13')?.qty ?? 20, '王仓管', '浦发银行订单出库'),
+    m('2026-12-12 11:00', '销售出库', 'CK-261212-HZ0001', 'wh-pt-11-pw1', '36', batchNo('wh-pt-11-pw1', '36'), -30, batchOf('wh-pt-11-pw1', '36')?.qty ?? 0, '周仓管', '国网采购中心订单寄存出库'),
+    /* 合作仓寄存代发完成流水：来源出库单与 out_seed_11 ~ out_seed_15 一一对应 */
+    m('2026-12-18 14:20', '销售出库', 'CK-261218-HZ0001', 'wh-pt-11-pw1', '15', batchNo('wh-pt-11-pw1', '15'), -6, 44, '周仓管', '寄存代发（合作仓出库）'),
+    m('2026-12-18 16:10', '销售出库', 'CK-261218-HZ0002', 'wh-pt-11-pw1', '15', batchNo('wh-pt-11-pw1', '15'), -4, 40, '周仓管', '寄存代发（合作仓出库）'),
+    m('2026-12-19 10:40', '销售出库', 'CK-261219-HZ0001', 'wh-pt-11-pw2', '21', batchNo('wh-pt-11-pw2', '21'), -8, 32, '吴仓管', '寄存代发（合作仓出库）'),
+    m('2026-12-20 16:05', '销售出库', 'CK-261220-HZ0005', 'wh-pt-11-pw1', '5', batchNo('wh-pt-11-pw1', '5'), -5, 10, '周仓管', '寄存代发（合作仓出库）'),
+    m('2026-12-20 16:20', '销售出库', 'CK-261220-HZ0006', 'wh-pt-11-pw2', '5', batchNo('wh-pt-11-pw2', '5'), -2, 10, '吴仓管', '寄存代发（合作仓出库）'),
+    /* 外部仓出库流水 */
+    m('2026-12-19 15:30', '销售出库', 'CK-261219-WB0002', 'wh-ext-01', '13', batchNo('wh-ext-01', '13'), -10, 8, '运营老陈', '外部仓出库'),
     m('2026-12-12 15:00', '调拨入库', 'CCDB-2612100001', 'wh-ind-01', '15', batchNo('wh-ind-01', '15'), 20, (batchOf('wh-ind-01', '15')?.qty ?? 80) + 20, '王仓管', '云南总仓调入'),
     m('2026-12-15 14:10', '采购退货出库', 'CGTH-2612150001CK01', 'wh-ind-01', '18', batchNo('wh-ind-01', '18'), -4, (batchOf('wh-ind-01', '18')?.qty ?? 60) - 4, '王仓管', '退回云南大益茶业'),
     m('2026-12-15 16:00', '盘盈', 'CCPD-2612140001', 'wh-ind-04', '13', batchNo('wh-ind-04', '13'), 1, (batchOf('wh-ind-04', '13')?.qty ?? 10) + 1, '采购经理', '盘点多出 1 罐'),
@@ -481,6 +669,8 @@ interface InventoryState {
   addSalesShipment: (input: Omit<SalesShipmentRecord, 'id' | 'time' | 'status'>) => SalesShipmentRecord;
   /** 部分发货拆出新履约单后，将内部销售包裹记录关联到新履约单号 */
   updateSalesShipmentOrderCode: (code: string, orderCode: string) => void;
+  /** 部分发货拆单后，将已完成出库单及对应打包记录改挂到新履约单 */
+  reassignOutbound: (id: string, target: { orderId: string; orderCode: string }) => void;
   deliverSalesShipment: (code: string) => void;
 }
 
@@ -825,7 +1015,7 @@ export const useInventoryStore = create<InventoryState>((set, get) => {
           if (available < it.qty) return { ok: false, msg: `${productOf(it.productId)?.name ?? it.productId} 在 ${w.name} 的可用库存不足（可用 ${available}）` };
         }
       }
-      const code = `${orderCode}CK${String(get().outbounds.filter((x) => x.orderCode === orderCode).length + 1).padStart(2, '0')}`;
+      const code = genOutboundCode(w, get().outbounds.map((x) => x.code));
       const doc: OutboundDoc = {
         id: `out_${Date.now()}_${Math.floor(Math.random() * 1000)}`, code, type: 'sales', sourceCode: orderCode, orderId, orderCode, customerName,
         warehouseId, warehouseName: w.name, consign: w.category === 'partner',
@@ -859,6 +1049,10 @@ export const useInventoryStore = create<InventoryState>((set, get) => {
         const picked = picks?.filter((p) => p.productId === it.productId) ?? [];
         const pickQty = picks ? picked.reduce((s, p) => s + p.qty, 0) : it.qty;
         if (pickQty > it.qty) return { ok: false, msg: `${productOf(it.productId)?.name ?? it.productId} 实拣数量不能超过应拣数量（${it.qty}）` };
+        /* 合作仓寄存代发：不支持部分发货 / 短拣，缺货须由合作商自行备货后整单发出 */
+        if (doc.consign && pickQty < it.qty) {
+          return { ok: false, msg: `${productOf(it.productId)?.name ?? it.productId} 寄存代发不支持部分发货，请备齐库存后整单发出` };
+        }
         if (pickQty < it.qty && !shortReason?.trim()) return { ok: false, msg: `${productOf(it.productId)?.name ?? it.productId} 实拣少于应拣，请填写短拣原因` };
         const parts: Part[] = [];
         let assigned = 0;
@@ -886,7 +1080,11 @@ export const useInventoryStore = create<InventoryState>((set, get) => {
           if (exist) exist.qty += take; else parts.push({ batch: b, qty: take });
           left -= take;
         }
-        if (left > 0.001) return { ok: false, msg: `${productOf(it.productId)?.name ?? it.productId} 出库数量超过可用库存` };
+        if (left > 0.001) {
+          return doc.consign
+            ? { ok: false, msg: `${productOf(it.productId)?.name ?? it.productId} 寄存库存不足（缺 ${left}），寄存代发不支持部分发货，请自行备货后整单发出` }
+            : { ok: false, msg: `${productOf(it.productId)?.name ?? it.productId} 出库数量超过可用库存` };
+        }
         plan.push({ productId: it.productId, qty: pickQty, parts });
       }
       /* ── 一次性写入 ── */
@@ -914,7 +1112,9 @@ export const useInventoryStore = create<InventoryState>((set, get) => {
             bizType: '销售出库', docCode: doc.code, warehouseId: doc.warehouseId, warehouseName: doc.warehouseName,
             productId: p.productId, productName: productOf(p.productId)?.name ?? p.productId,
             batchNo: a.batch.batchNo, changeQty: -a.qty, afterQty: after, operator,
-            remark: p.qty < (doc.items.find((x) => x.productId === p.productId)?.qty ?? 0) ? `短拣 · ${shortReason?.trim()}` : undefined,
+            remark: doc.consign
+              ? '寄存代发（合作仓出库）'
+              : p.qty < (doc.items.find((x) => x.productId === p.productId)?.qty ?? 0) ? `短拣 · ${shortReason?.trim()}` : undefined,
           });
         }
       }
@@ -1111,6 +1311,16 @@ export const useInventoryStore = create<InventoryState>((set, get) => {
     updateSalesShipmentOrderCode: (code, orderCode) => set((s) => ({
       salesShipments: s.salesShipments.map((x) => (x.code === code ? { ...x, orderCode, purchaseShipmentCode: code } : x)),
     })),
+    reassignOutbound: (id, target) => set((s) => {
+      const doc = s.outbounds.find((x) => x.id === id);
+      if (!doc) return {};
+      return {
+        outbounds: s.outbounds.map((x) => (x.id === id
+          ? { ...x, orderId: target.orderId, orderCode: target.orderCode }
+          : x)),
+        salesShipments: s.salesShipments.map((x) => (x.outboundCode === doc.code ? { ...x, orderCode: target.orderCode } : x)),
+      };
+    }),
   };
 });
 

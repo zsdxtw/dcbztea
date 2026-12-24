@@ -487,9 +487,9 @@ export interface TeaProfessional {
 
 /**
  * 合作商类型
- * - brand：品牌商，品牌拥有方，平台直接合作（与供应商/服务商互斥）
- * - supplier：供应商，差价模式，平台直接按价格采购、背对背销售
- * - service：服务商，扣点模式，在售价基础上收取服务费，差价由服务商获得
+ * - brand：品牌商，品牌拥有方，淡茶半盏直接合作（与供应商互斥，可与服务商同时选择）
+ * - supplier：供应商，供货为主，淡茶半盏按照价格采购、背对背销售
+ * - service：服务商，营销为主，组织客户营销并获得商品差价，淡茶半盏只收取少部份服务费
  */
 export type SupplierType = 'brand' | 'supplier' | 'service';
 
@@ -987,7 +987,7 @@ export interface SupplierItem {
   id: string;
   /** 合作商编号（HZS-001 顺序号，档案创建时生成） */
   code?: string;
-  /** 合作商类型（可多选：品牌商与供应商/服务商互斥，供应商与服务商可同时选择） */
+  /** 合作商类型（可多选：品牌商与供应商互斥；服务商可与品牌商或供应商同时选择） */
   types: SupplierType[];
   name: string;
   /** 合作商简称（2-5 字，用于生成管理员登录账号、仓库所属展示） */

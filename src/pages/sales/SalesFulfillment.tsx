@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState, type CSSProperties } from 'react';
+import { useEffect, useMemo, useState } from 'react';
 import ContentHeader from '../../components/layout/ContentHeader';
 import Card from '../../components/common/Card';
 import Table from '../../components/common/Table';
@@ -10,7 +10,6 @@ import { usePurchaseStore } from '../../stores/purchaseStore';
 import { useSettlementStore, statementOfOrder } from '../../stores/settlementStore';
 import { useReturnStore } from '../../stores/returnStore';
 import { SalesOrderDetailTabs, LogisticsTrailDialog, logisticsViewOf, type LogisticsView } from './SalesOrderDetail';
-import { CUSTOMER_COL_WIDTH, PARTNER_COL_WIDTH } from './SalesOrders';
 import TakebackDialog from '../../components/business/TakebackDialog';
 import { EXTERNAL_PLATFORM_LABELS, EXTERNAL_CHANNEL_LABELS, SOURCE_TAG_LABELS, platformLabelOf } from '../../data/externalOrders';
 import { regionTextOf } from '../../data/regions';
@@ -23,11 +22,8 @@ import type { ExternalOrder } from '../../types';
 
 const money = (n: number) => `¥${n.toLocaleString()}`;
 
-/** 列内容最小宽度：客户列、履约主体列同销售单列表 */
-const COL_MIN_WIDTHS = { 客户: CUSTOMER_COL_WIDTH, 履约主体: PARTNER_COL_WIDTH };
-
-/** 辅色实心小按钮（同履约单分发列表的「取回」）：列表操作列的 取回 / 确认收货 */
-const SECONDARY_BTN: CSSProperties = { background: 'var(--color-module-current-secondary)', borderColor: 'var(--color-module-current-secondary)', color: '#fff' };
+/** 列表默认列宽（与表头一一对应，打开页面即固定，保证履约状态 / 操作等列恰好覆盖内容） */
+const FULFILL_COL_WIDTHS = [48, 180, 120, 110, 130, 170, 220, 170, 104, 104, 96, 92, 200, 112, 164];
 
 const pill = (bg: string, color: string, text: string) => (
   <span style={{ padding: '2px 8px', borderRadius: 'var(--radius-full)', fontSize: 'var(--text-xs)', fontWeight: 'var(--font-medium)', background: bg, color, whiteSpace: 'nowrap' }}>{text}</span>
@@ -72,6 +68,8 @@ export default function SalesFulfillment() {
   const [actionMsg, setActionMsg] = useState('');
   /** 确认收货弹窗（已妥投履约单，人工确认后全部已妥投包裹 → 已确收） */
   const [confirming, setConfirming] = useState<FulfillRow | null>(null);
+  /** 确认妥投弹窗（运输中履约单，人工确认妥投后已发包裹 → 已妥投） */
+  const [delivering, setDelivering] = useState<FulfillRow | null>(null);
   /** 物流跟踪弹窗（点击列表包裹物流列） */
   const [logView, setLogView] = useState<LogisticsView | null>(null);
 
@@ -156,8 +154,8 @@ export default function SalesFulfillment() {
 
         <Card style={{ padding: 0 }}>
           <Table
-            colMinWidths={COL_MIN_WIDTHS}
-            headers={['序号', '销售履约单号', '订单来源', '销售路径', '客户', '履约主体', '收件人 / 地区', '品类/数量', '金额', '订单进度', '履约状态', '包裹物流', '录入时间', '操作']}
+            defaultColWidths={FULFILL_COL_WIDTHS}
+            headers={['序号', '销售履约单号', '订单来源', '销售路径', '客户', '履约主体', '收货人/电话', '收货地区', '品类/数量', '金额', '订单进度', '履约状态', '包裹物流', '录入时间', '操作']}
             rows={paged.map((r, idx) => {
               const o = r.order;
               const g = matchedGroups.find((x) => x.key === r.groupKey)!;
@@ -171,10 +169,8 @@ export default function SalesFulfillment() {
                       平台单号 {o.externalOrderNo}
                     </span>
                   )}
-                  {r.rowKind === 'stay' && (r.status === 'pending_accept' || r.status === 'accepted') && (
-                    <span style={{ display: 'block', fontWeight: 400, fontSize: 'var(--text-xs)', color: 'var(--color-neutral-400)' }}>
-                      {r.status === 'pending_accept' ? '待接单（未发货）' : `待发剩余 ${r.qty} 件`}
-                    </span>
+                  {r.rowKind === 'stay' && r.status === 'pending_accept' && (
+                    <span style={{ display: 'block', fontWeight: 400, fontSize: 'var(--text-xs)', color: 'var(--color-neutral-400)' }}>待接单（未发货）</span>
                   )}
                 </span>,
                 <span key="src">
@@ -201,10 +197,8 @@ export default function SalesFulfillment() {
                 </span>,
                 <span key="cu" className="cell-emph">{o.customerName}</span>,
                 <span key="pt" style={{ fontSize: 'var(--text-sm)' }}>{o.partnerName ?? (o.path === 'self' ? '淡茶半盏（自营）' : '—')}</span>,
-                <span key="rcv" style={{ minWidth: 0 }}>
-                  <span className="cell-emph" style={{ fontSize: 'var(--text-sm)', display: 'block' }}>{o.receiver}</span>
-                  <span style={{ display: 'block', fontSize: 'var(--text-xs)', color: 'var(--color-neutral-400)', whiteSpace: 'nowrap' }}>{regionTextOf(o.customerRegion, o.receiverAddress)}</span>
-                </span>,
+                <span key="rcv" style={{ fontSize: 'var(--text-sm)', whiteSpace: 'nowrap' }}>{o.receiver} / <span className="mono">{o.receiverPhone}</span></span>,
+                <span key="rg" style={{ fontSize: 'var(--text-sm)' }}>{regionTextOf(o.customerRegion, o.receiverAddress)}</span>,
                 <span key="bq" className="mono" style={{ fontSize: 'var(--text-sm)', whiteSpace: 'nowrap' }}>{categoryQtyOf(o)}</span>,
                 <span key="a" className="mono" style={{ fontWeight: 'var(--font-semibold)' }}>{money(o.totalAmount)}</span>,
                 <span key="pg" style={{ whiteSpace: 'nowrap' }}>{statePill(orderProgressOf(o))}</span>,
@@ -233,13 +227,16 @@ export default function SalesFulfillment() {
                     </span>,
                 <span key="t" className="cell-muted" style={{ whiteSpace: 'nowrap' }}>{o.entryTime.slice(0, 10)}</span>,
                 <div key="act" className="row-actions" style={{ whiteSpace: 'nowrap' }}>
-                  <Button size="sm" variant="ghost" onClick={() => setView({ root: g.salesCode, child: o.code })}>查看</Button>
+                  {r.status === 'shipped' && (
+                    <Button size="sm" onClick={() => { setDelivering(r); setActionMsg(''); }}>妥投</Button>
+                  )}
                   {r.rowKind === 'stay' && (r.status === 'pending_accept' || r.status === 'accepted') && r.remainingQty > 0 && (
-                    <Button size="sm" style={SECONDARY_BTN} onClick={() => { setRecallOf(o); setActionMsg(''); }}>取回</Button>
+                    <Button size="sm" onClick={() => { setRecallOf(o); setActionMsg(''); }}>取回</Button>
                   )}
                   {r.status === 'delivered' && (
-                    <Button size="sm" style={SECONDARY_BTN} onClick={() => setConfirming(r)}>确认收货</Button>
+                    <Button size="sm" onClick={() => setConfirming(r)}>确认收货</Button>
                   )}
+                  <Button size="sm" variant="ghost" onClick={() => setView({ root: g.salesCode, child: o.code })}>查看</Button>
                 </div>,
               ];
             })}
@@ -261,6 +258,35 @@ export default function SalesFulfillment() {
         onClose={() => setRecallOf(null)}
         onDone={(m) => { setActionMsg(m); setTimeout(() => setActionMsg(''), 3600); }}
       />
+
+      {/* 确认妥投弹窗（运输中履约单：人工确认后已发包裹 → 已妥投） */}
+      {delivering && (() => {
+        const shipped = delivering.packages.filter((x) => x.status === 'shipped');
+        const shippedQty = shipped.reduce((s, x) => s + x.items.reduce((a, it) => a + it.qty, 0), 0);
+        return (
+          <div className="category-dialog-overlay" onClick={() => setDelivering(null)}>
+            <div className="category-dialog" onClick={(e) => e.stopPropagation()} style={{ width: 460 }}>
+              <div style={{ fontSize: 'var(--text-lg)', fontWeight: 'var(--font-semibold)', marginBottom: 'var(--space-2)' }}>确认妥投</div>
+              <div style={{ fontSize: 'var(--text-sm)', color: 'var(--color-neutral-500)', marginBottom: 'var(--space-4)', lineHeight: 1.7 }}>
+                确认履约单 <strong className="mono">{delivering.fulfillmentCode}</strong>
+                {shipped.length > 0 ? <> 的 {shipped.length} 个在途包裹（{shippedQty} 件）</> : ''}
+                （{delivering.order.customerName} · {money(delivering.order.totalAmount)}）已妥投？
+                确认后已发包裹变为<strong>已妥投</strong>，履约单进入<strong>已妥投</strong>，待确认收货。
+              </div>
+              <div style={{ display: 'flex', justifyContent: 'flex-end', gap: 'var(--space-3)' }}>
+                <Button variant="ghost" onClick={() => setDelivering(null)}>关闭</Button>
+                <Button onClick={() => {
+                  const store = useOrderFlowStore.getState();
+                  const res = store.deliverSelfShipment(delivering.order.id);
+                  setDelivering(null);
+                  setActionMsg(res.msg);
+                  setTimeout(() => setActionMsg(''), 3600);
+                }}>确认妥投</Button>
+              </div>
+            </div>
+          </div>
+        );
+      })()}
 
       {/* 确认收货弹窗（已妥投履约单：人工确认后全部已妥投包裹 → 已确收） */}
       {confirming && (

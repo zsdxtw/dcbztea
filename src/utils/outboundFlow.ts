@@ -17,6 +17,7 @@ export function shipOutbound(
   const r = inv.pickOutbound(outboundId, { ...input, logisticsCompany: input.logisticsCompany.trim(), trackingNo: input.trackingNo.trim() });
   if (!r.ok || !r.lines) return r;
   if (!doc.orderId) return { ok: false, msg: '出库单未关联履约单，已出库但未回写履约单' };
+  const originalOrder = useOrderFlowStore.getState().orders.find((o) => o.id === doc.orderId);
   const w = useOrderFlowStore.getState().selfOutboundCompleted(doc.orderId, {
     code: doc.code,
     warehouseId: doc.warehouseId, warehouseName: doc.warehouseName,
@@ -25,6 +26,19 @@ export function shipOutbound(
     packageNo: inv.salesShipments.find((x) => x.outboundCode === doc.code)?.code,
   });
   if (!w.ok) return w;
+  if (w.newOrderId && w.newOrderCode) {
+    /* 部分发货拆单：出库单与打包记录改挂新履约单，采购申请 / 未发货采购单按实发数量同步拆分 */
+    inv.reassignOutbound(doc.id, { orderId: w.newOrderId, orderCode: w.newOrderCode });
+    usePurchaseStore.getState().splitSourcesForNewChild(
+      doc.orderId,
+      {
+        childOrderId: w.newOrderId,
+        childOrderCode: w.newOrderCode,
+        motherCode: originalOrder?.parentCode ?? originalOrder?.code ?? doc.orderCode ?? w.newOrderCode,
+      },
+      r.lines,
+    );
+  }
   return { ok: true, msg: `${r.msg}；履约单已同步更新` };
 }
 

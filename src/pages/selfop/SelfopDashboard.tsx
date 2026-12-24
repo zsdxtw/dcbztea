@@ -48,7 +48,8 @@ export default function SelfopDashboard() {
   const toArrange = rows.filter((r) => r.status === 'accepted' && r.ledger.allocatable > 0).length;
   const selfOrderIds = new Set(orders.map((o) => o.id));
   const pendingOutbounds = outbounds.filter((o) => o.status === 'pending' && !!o.orderId && selfOrderIds.has(o.orderId));
-  const toPick = pendingOutbounds.filter((o) => !o.auto).length;
+  /** 出库作业只处理自有仓 / 外部仓出库单，合作仓寄存代发在合作商工作台发货，不计入待拣货 */
+  const toPick = pendingOutbounds.filter((o) => !o.auto && !o.consign).length;
   const toConfirmOutbound = pendingOutbounds.filter((o) => o.auto).length;
   const shipping = countOf('shipped');
   const delivered = countOf('delivered');

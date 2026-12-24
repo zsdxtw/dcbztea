@@ -16,13 +16,13 @@ import { useSupplierStore } from '../../stores/supplierStore';
 import { productDisplayName } from '../../utils/productSpec';
 import { PURCHASE_CONFIRM_LABELS, PURCHASE_EXEC_LABELS, PURCHASE_DESTINATION_LABELS } from '../../types';
 import type {
-  PurchaseConfirmStatus, PurchaseDoc, PurchaseExecStatus, PurchaseShipment, PurchaseShipmentDestination, OutboundDoc,
+  PurchaseConfirmStatus, PurchaseDoc, PurchaseExecStatus, PurchaseShipment, PurchaseShipmentDestination, OutboundDoc, StockBatch,
 } from '../../types';
 
 type SupplyTab = 'pending' | 'accepted' | 'shipped' | 'done' | 'all' | 'return';
 
 const SUPPLY_TABS: { key: SupplyTab; label: string; icon: ReactNode }[] = [
-  { key: 'pending', label: '待确认', icon: <svg viewBox="0 0 20 20" fill="none" style={{ width: 15, height: 15 }}><circle cx="10" cy="10" r="7" stroke="currentColor" strokeWidth="1.3"/><path d="M10 6v4l2.5 1.5" stroke="currentColor" strokeWidth="1.3" strokeLinecap="round"/></svg> },
+  { key: 'pending', label: '待处理', icon: <svg viewBox="0 0 20 20" fill="none" style={{ width: 15, height: 15 }}><circle cx="10" cy="10" r="7" stroke="currentColor" strokeWidth="1.3"/><path d="M10 6v4l2.5 1.5" stroke="currentColor" strokeWidth="1.3" strokeLinecap="round"/></svg> },
   { key: 'accepted', label: '已接单', icon: <svg viewBox="0 0 20 20" fill="none" style={{ width: 15, height: 15 }}><circle cx="10" cy="10" r="7" stroke="currentColor" strokeWidth="1.3"/><path d="M7 10l2 2 4-4" stroke="currentColor" strokeWidth="1.3" strokeLinecap="round" strokeLinejoin="round"/></svg> },
   { key: 'shipped', label: '已发货 · 待寄存入库', icon: <svg viewBox="0 0 20 20" fill="none" style={{ width: 15, height: 15 }}><path d="M3 6.5h9V14H3zM12 9.5h3l2 3V14h-5" stroke="currentColor" strokeWidth="1.3" strokeLinejoin="round"/><circle cx="6.5" cy="15.5" r="1.6" stroke="currentColor" strokeWidth="1.3"/><circle cx="14.5" cy="15.5" r="1.6" stroke="currentColor" strokeWidth="1.3"/></svg> },
   { key: 'done', label: '已完成', icon: <svg viewBox="0 0 20 20" fill="none" style={{ width: 15, height: 15 }}><path d="M10 3l7 3v8l-7 3-7-3V6l7-3z" stroke="currentColor" strokeWidth="1.3" strokeLinejoin="round"/><path d="M7 10.5l2 2 4-4" stroke="currentColor" strokeWidth="1.3" strokeLinecap="round" strokeLinejoin="round"/></svg> },
@@ -52,6 +52,8 @@ export default function PartnerSupplyOrders() {
   const docs = usePurchaseStore((s) => s.docs);
   const returns = usePurchaseStore((s) => s.returns);
   const warehouses = useInventoryStore((s) => s.warehouses);
+  const batches = useInventoryStore((s) => s.batches);
+  const consignAgeDays = useInventoryStore((s) => s.consignAgeDays);
   const outbounds = useInventoryStore((s) => s.outbounds);
   const partner = suppliers.find((s) => s.id === auth?.supplierId) ?? suppliers.find((s) => s.terminal.enabled && s.terminal.username === auth?.username);
   const supplierId = partner?.id ?? '';
@@ -80,29 +82,65 @@ export default function PartnerSupplyOrders() {
   const [dropship, setDropship] = useState<OutboundDoc | null>(null);
 
   const myDocs = useMemo(() => docs.filter((d) => d.supplierId === supplierId && (d.type === 'stock' || d.type === 'sales')), [docs, supplierId]);
-  const myOutbounds = outbounds.filter((o) => o.status === 'pending' && o.consign && myWarehouseIds.has(o.warehouseId));
+  /** 寄存发货：自营库存发货选择本合作商寄存仓后推送的出库单（与采购/以销定采订单融合展示在上方列表） */
+  const myDropships = outbounds.filter((o) => o.consign && o.type === 'sales' && myWarehouseIds.has(o.warehouseId));
+  const myOutbounds = myDropships.filter((o) => o.status === 'pending');
+  /** 寄存明细弹窗：仓储 › 寄存库存 中当前合作商名下合作仓的寄存批次 */
+  const [showConsignDetail, setShowConsignDetail] = useState(false);
+  const consignRows = useMemo(() => (useInventoryStore.getState().consignStockRows() as (StockBatch & { supplierName: string; age: number; value: number })[])
+    .filter((r) => myWarehouseIds.has(r.warehouseId)),
+    [batches, warehouses, supplierId]);
   const myReturns = returns.filter((r) => r.supplierId === supplierId && ['returning', 'pending_supplier'].includes(r.status));
 
-  /** 筛选后的数据：搜索 + 采购类型，再按 Tab 口径过滤 */
+  /** 筛选后的数据：搜索 + 供货类型，再按 Tab 口径过滤（采购单 + 寄存发货出库单融合） */
   const filtered = useMemo(() => {
     const kw = keyword.trim();
     return myDocs.filter((d) => {
+      if (typeFilter === 'dropship') return false;
       if (typeFilter && d.type !== typeFilter) return false;
       if (kw && !d.code.includes(kw) && !d.items.some((it) => it.productName.includes(kw))) return false;
       return true;
     });
   }, [myDocs, keyword, typeFilter]);
+  const filteredDropships = useMemo(() => {
+    const kw = keyword.trim();
+    return myDropships.filter((o) => {
+      if (typeFilter && typeFilter !== 'dropship') return false;
+      if (kw && !o.code.includes(kw) && !(o.orderCode ?? '').includes(kw) && !o.items.some((it) => productDisplayName(it.productName, it.productId).includes(kw))) return false;
+      return true;
+    });
+  }, [myDropships, keyword, typeFilter]);
+  /** 寄存发货出库单 Tab 口径：待处理 = 待发货，已完成 = 已出库，全部 = 全部 */
+  const dropshipMatch = (o: OutboundDoc, t: SupplyTab): boolean => {
+    if (t === 'pending') return o.status === 'pending';
+    if (t === 'done') return o.status === 'done';
+    if (t === 'all') return true;
+    return false;
+  };
 
-  const shown = useMemo(() => (tab === 'return' ? [] : filtered.filter((d) => tabMatch(d, tab))), [filtered, tab]);
+  type SupplyRow = { kind: 'purchase'; d: PurchaseDoc } | { kind: 'dropship'; o: OutboundDoc };
+  const shownRows = useMemo<SupplyRow[]>(() => {
+    if (tab === 'return') return [];
+    const docRows: SupplyRow[] = filtered.filter((d) => tabMatch(d, tab)).map((d) => ({ kind: 'purchase', d }));
+    const outRows: SupplyRow[] = filteredDropships.filter((o) => dropshipMatch(o, tab)).map((o) => ({ kind: 'dropship', o }));
+    return [...docRows, ...outRows].sort((a, b) => {
+      const ta = a.kind === 'purchase' ? a.d.createTime : a.o.createTime;
+      const tb = b.kind === 'purchase' ? b.d.createTime : b.o.createTime;
+      return tb.localeCompare(ta);
+    });
+  }, [filtered, filteredDropships, tab]);
   const counts = useMemo(() => {
-    const out: Record<SupplyTab, number> = { pending: 0, accepted: 0, shipped: 0, done: 0, all: myDocs.length, return: myReturns.length };
-    (['pending', 'accepted', 'shipped', 'done'] as const).forEach((k) => { out[k] = myDocs.filter((d) => tabMatch(d, k)).length; });
+    const out: Record<SupplyTab, number> = { pending: 0, accepted: 0, shipped: 0, done: 0, all: myDocs.length + myDropships.length, return: myReturns.length };
+    out.pending = myDocs.filter((d) => tabMatch(d, 'pending')).length + myDropships.filter((o) => dropshipMatch(o, 'pending')).length;
+    out.accepted = myDocs.filter((d) => tabMatch(d, 'accepted')).length;
+    out.shipped = myDocs.filter((d) => tabMatch(d, 'shipped')).length;
+    out.done = myDocs.filter((d) => tabMatch(d, 'done')).length + myDropships.filter((o) => dropshipMatch(o, 'done')).length;
     return out;
-  }, [myDocs, myReturns.length]);
+  }, [myDocs, myDropships, myReturns.length]);
 
   useEffect(() => { setPage(1); }, [tab, keyword, typeFilter]);
 
-  const pagedShown = shown.slice((page - 1) * pageSize, page * pageSize);
+  const pagedRows = shownRows.slice((page - 1) * pageSize, page * pageSize);
 
   if (!partner) {
     return <div className="pk-page"><PageHead eyebrow="合作商终端 · 订单处理" title="供货订单" desc="当前登录账号未关联合作商档案。" /></div>;
@@ -185,7 +223,7 @@ export default function PartnerSupplyOrders() {
       <PageHead
         eyebrow="合作商终端 · 订单处理"
         title="供货订单"
-        desc="品牌商 / 供应商的备货采购与以销定采采购单：接单、登记发货、确认寄存入库、寄存代发。转派履约的销售订单请到「订单处理 → 销售订单」处理。"
+        desc="品牌商 / 供应商的备货采购与以销定采采购单：接单、登记发货、确认寄存入库；自营库存发货选择本合作商寄存仓后生成的出库单以「寄存发货」类型直接汇总到本列表，由合作商按出库单整单拣货发货并回填物流。转派履约的销售订单请到「订单处理 → 销售订单」处理。"
       />
 
       {/* 状态 Tab 卡片（与销售订单一致的样式） */}
@@ -246,8 +284,10 @@ export default function PartnerSupplyOrders() {
                 <option value="">全部</option>
                 <option value="stock">备货采购</option>
                 <option value="sales">以销定采</option>
+                <option value="dropship">寄存发货</option>
               </select>
-              <span style={{ marginLeft: 'auto', alignSelf: 'center', fontSize: 12, color: 'var(--pk-ink3)' }}>寄存代发 {myOutbounds.length} 单</span>
+              <span style={{ marginLeft: 'auto', alignSelf: 'center', fontSize: 12, color: 'var(--pk-ink3)' }}>寄存发货 {myOutbounds.length} 单</span>
+              <Button size="sm" variant="ghost" onClick={() => setShowConsignDetail(true)}>寄存明细</Button>
             </div>
             <div className="pk-panel-body">
               <div className="pk-table-panel" style={{ margin: 0 }}>
@@ -260,80 +300,64 @@ export default function PartnerSupplyOrders() {
                     </tr>
                   </thead>
                   <tbody>
-                    {pagedShown.map((d, idx) => (
-                      <tr key={d.id}>
+                    {pagedRows.map((row, idx) => (row.kind === 'purchase' ? (
+                      <tr key={row.d.id}>
                         <td className="mono" style={{ color: 'var(--pk-ink3)' }}>{(page - 1) * pageSize + idx + 1}</td>
-                        <td className="cell-mono-emph">{d.code}</td>
-                        <td><Pill tone={d.type === 'stock' ? 'blue' : 'purple'}>{businessTypeLabelOf(d)}</Pill></td>
+                        <td className="cell-mono-emph">{row.d.code}</td>
+                        <td><Pill tone={row.d.type === 'stock' ? 'blue' : 'purple'}>{businessTypeLabelOf(row.d)}</Pill></td>
                         <td style={{ fontSize: 13 }}>
-                          {[...new Set(d.items.flatMap((it) => it.allocations?.length ? it.allocations.map((a) => a.destination) : [it.destination].filter(Boolean)))].map((x) => PURCHASE_DESTINATION_LABELS[x as PurchaseShipmentDestination]).join(' / ') || '—'}
+                          {[...new Set(row.d.items.flatMap((it) => it.allocations?.length ? it.allocations.map((a) => a.destination) : [it.destination].filter(Boolean)))].map((x) => PURCHASE_DESTINATION_LABELS[x as PurchaseShipmentDestination]).join(' / ') || '—'}
                         </td>
-                        <td style={{ fontSize: 13, maxWidth: 240 }}>{d.items.map((it) => `${productDisplayName(it.productName, it.productId)}×${it.quantity}`).join('、')}</td>
-                        <td className="mono">¥{d.amount.toLocaleString()}</td>
-                        <td><Pill tone={CONFIRM_TONE[d.confirmStatus ?? 'pending']}>{PURCHASE_CONFIRM_LABELS[d.confirmStatus ?? 'pending']}</Pill></td>
-                        <td><Pill tone={EXEC_TONE[d.execStatus ?? 'pending_ship']}>{PURCHASE_EXEC_LABELS[d.execStatus ?? 'pending_ship']}</Pill></td>
-                        <td className="cell-muted">{d.createTime}</td>
+                        <td style={{ fontSize: 13, maxWidth: 240 }}>{row.d.items.map((it) => `${productDisplayName(it.productName, it.productId)}×${it.quantity}`).join('、')}</td>
+                        <td className="mono">¥{row.d.amount.toLocaleString()}</td>
+                        <td><Pill tone={CONFIRM_TONE[row.d.confirmStatus ?? 'pending']}>{PURCHASE_CONFIRM_LABELS[row.d.confirmStatus ?? 'pending']}</Pill></td>
+                        <td><Pill tone={EXEC_TONE[row.d.execStatus ?? 'pending_ship']}>{PURCHASE_EXEC_LABELS[row.d.execStatus ?? 'pending_ship']}</Pill></td>
+                        <td className="cell-muted">{row.d.createTime}</td>
                         <td>
                           <div className="row-actions">
-                            {d.confirmStatus === 'pending' && <Button size="sm" onClick={() => usePurchaseStore.getState().confirmDoc(d.id)}>接单</Button>}
-                            {d.confirmStatus === 'pending' && <Button size="sm" variant="ghost" onClick={() => usePurchaseStore.getState().rejectDoc(d.id, '供货方拒绝接单')}>拒绝</Button>}
-                            {d.confirmStatus === 'confirmed' && d.items.some((it) => it.shippedQty < it.quantity) && <Button size="sm" onClick={() => openShip(d)}>{d.items.some((it) => it.allocations?.length) ? '按计划发货' : '登记发货'}</Button>}
-                            {d.settleStatus === 'pending_prepay' && <span style={{ fontSize: 12, color: '#C62828' }}>待预付 · 暂不能发货</span>}
-                            {(d.shipments ?? []).filter((s) => s.status === 'pending_consign').map((s) => (
-                              <Button key={s.id} size="sm" onClick={() => openConsign(d, s)}>确认寄存入库（{s.code}）</Button>
+                            {row.d.confirmStatus === 'pending' && <Button size="sm" onClick={() => usePurchaseStore.getState().confirmDoc(row.d.id)}>接单</Button>}
+                            {row.d.confirmStatus === 'pending' && <Button size="sm" variant="ghost" onClick={() => usePurchaseStore.getState().rejectDoc(row.d.id, '供货方拒绝接单')}>拒绝</Button>}
+                            {row.d.confirmStatus === 'confirmed' && row.d.items.some((it) => it.shippedQty < it.quantity) && <Button size="sm" onClick={() => openShip(row.d)}>{row.d.items.some((it) => it.allocations?.length) ? '按计划发货' : '登记发货'}</Button>}
+                            {row.d.settleStatus === 'pending_prepay' && <span style={{ fontSize: 12, color: '#C62828' }}>待预付 · 暂不能发货</span>}
+                            {(row.d.shipments ?? []).filter((s) => s.status === 'pending_consign').map((s) => (
+                              <Button key={s.id} size="sm" onClick={() => openConsign(row.d, s)}>确认寄存入库（{s.code}）</Button>
                             ))}
                           </div>
                         </td>
                       </tr>
-                    ))}
-                    {shown.length === 0 && (
+                    ) : (
+                      <tr key={row.o.id}>
+                        <td className="mono" style={{ color: 'var(--pk-ink3)' }}>{(page - 1) * pageSize + idx + 1}</td>
+                        <td className="cell-mono-emph">{row.o.code}</td>
+                        <td><Pill tone="green">寄存发货</Pill></td>
+                        <td style={{ fontSize: 13 }}>{row.o.warehouseName}（寄存仓）</td>
+                        <td style={{ fontSize: 13, maxWidth: 240 }}>{row.o.items.map((x) => `${productDisplayName(x.productName, x.productId)}×${x.qty}`).join('、')}</td>
+                        <td className="mono">—</td>
+                        <td style={{ fontSize: 12, color: 'var(--pk-ink3)' }}>—</td>
+                        <td><Pill tone={row.o.status === 'done' ? 'green' : 'amber'}>{row.o.status === 'done' ? '已出库' : row.o.auto ? '待自营确认出库' : '待发货'}</Pill></td>
+                        <td className="cell-muted">{row.o.createTime}</td>
+                        <td>
+                          <div className="row-actions">
+                            {row.o.status === 'pending' && (
+                              <Button size="sm" disabled={!!row.o.auto} title={row.o.auto ? '到货自动生成，需自营运营确认后才能发货' : undefined} onClick={() => openDropship(row.o)}>按出库单发货</Button>
+                            )}
+                            {row.o.status !== 'pending' && <span style={{ fontSize: 12, color: 'var(--pk-ink3)' }}>{row.o.orderCode ? `履约单 ${row.o.orderCode}` : '—'}</span>}
+                          </div>
+                        </td>
+                      </tr>
+                    )))}
+                    {shownRows.length === 0 && (
                       <tr><td colSpan={10} style={{ textAlign: 'center', color: 'var(--pk-ink3)', padding: '28px 0' }}>当前分类下暂无供货订单</td></tr>
                     )}
                   </tbody>
                 </table>
               </HScrollBox>
               </div>
-              {shown.length > 0 && (
-                <Pagination total={shown.length} page={page} pageSize={pageSize} onPage={setPage} onPageSize={setPageSize} label="单供货订单" />
+              {shownRows.length > 0 && (
+                <Pagination total={shownRows.length} page={page} pageSize={pageSize} onPage={setPage} onPageSize={setPageSize} label="单供货订单" />
               )}
             </div>
           </div>
-
-          {myOutbounds.length > 0 && (
-            <div className="pk-panel" style={{ marginTop: 16 }}>
-              <div className="pk-panel-head" style={{ justifyContent: 'space-between' }}>
-                <span style={{ fontSize: 14, fontWeight: 600 }}>寄存代发 · 待发货出库单</span>
-                <span style={{ fontSize: 12, color: 'var(--pk-ink3)' }}>自有仓由仓管出库；寄存并代发的货入库后自动生成出库单，在此填快递发出</span>
-                <span style={{ fontSize: 12, color: 'var(--pk-ink3)' }}>共 {myOutbounds.length} 单</span>
-              </div>
-              <div className="pk-panel-body">
-                <div className="pk-table-panel" style={{ margin: 0 }}>
-                <HScrollBox className="table-wrapper">
-                  <table>
-                    <thead><tr><th>序号</th><th>出库单号</th><th>履约单</th><th>寄存仓</th><th>商品/数量</th><th>状态</th><th>操作</th></tr></thead>
-                    <tbody>
-                      {myOutbounds.map((o, idx) => (
-                        <tr key={o.id}>
-                          <td className="mono" style={{ color: 'var(--pk-ink3)' }}>{idx + 1}</td>
-                          <td className="cell-mono-emph">{o.code}</td>
-                          <td className="mono" style={{ fontSize: 12 }}>{o.orderCode}</td>
-                          <td style={{ fontSize: 13 }}>{o.warehouseName}</td>
-                          <td style={{ fontSize: 13 }}>{o.items.map((x) => `${productDisplayName(x.productName, x.productId)}×${x.qty}`).join('、')}</td>
-                          <td style={{ fontSize: 12, color: o.auto ? '#9A7A1C' : 'var(--pk-ink2)' }}>{o.auto ? '待自营确认出库' : '可发货'}</td>
-                          <td>
-                            <div className="row-actions">
-                              <Button size="sm" disabled={!!o.auto} title={o.auto ? '到货自动生成，需自营运营确认后才能发货' : undefined} onClick={() => openDropship(o)}>按出库单发货</Button>
-                            </div>
-                          </td>
-                        </tr>
-                      ))}
-                    </tbody>
-                  </table>
-                </HScrollBox>
-                </div>
-              </div>
-            </div>
-          )}
         </>
       )}
 
@@ -452,6 +476,53 @@ export default function PartnerSupplyOrders() {
         </div>
       )}
 
+      {/* 寄存明细：仓储 › 寄存库存，仅当前合作商名下合作仓 */}
+      {showConsignDetail && (() => {
+        const totalQty = consignRows.reduce((s, r) => s + r.qty, 0);
+        const aging = consignRows.filter((r) => r.age > consignAgeDays);
+        return (
+          <div className="category-dialog-overlay" onClick={() => setShowConsignDetail(false)}>
+            <div className="category-dialog" onClick={(e) => e.stopPropagation()} style={{ width: 980, maxWidth: '96vw', maxHeight: 'calc(100vh - 48px)', overflowY: 'auto' }}>
+              <div style={{ display: 'flex', alignItems: 'center', gap: 12 }}>
+                <div style={{ fontSize: 18, fontWeight: 600, flex: 1 }}>寄存明细 · {partner.name}</div>
+                <Button size="sm" variant="ghost" onClick={() => setShowConsignDetail(false)}>关闭</Button>
+              </div>
+              <div style={{ fontSize: 13, color: 'var(--color-neutral-500)', margin: '6px 0 12px', lineHeight: 1.7 }}>
+                淡茶半盏寄存在贵司合作仓的商品批次（货权归淡茶半盏，与「仓储 › 寄存库存」同源，仅展示贵司名下合作仓）：
+                共 <strong className="mono">{consignRows.length}</strong> 个批次 · <strong className="mono">{totalQty}</strong> 件
+                {aging.length > 0 && <span style={{ color: '#C13A54' }}> · 库龄超过 {consignAgeDays} 天 {aging.length} 个批次（{aging.reduce((s, r) => s + r.qty, 0)} 件）</span>}
+              </div>
+              <div className="pk-table-panel" style={{ margin: 0 }}>
+                <HScrollBox className="table-wrapper">
+                  <table>
+                    <thead>
+                      <tr><th>序号</th><th>寄存仓</th><th>商品</th><th>批次号</th><th>数量</th><th>可用 / 预留</th><th>入库日期</th><th>库龄</th></tr>
+                    </thead>
+                    <tbody>
+                      {consignRows.map((r, idx) => (
+                        <tr key={r.id}>
+                          <td className="mono" style={{ color: 'var(--pk-ink3)' }}>{idx + 1}</td>
+                          <td style={{ fontSize: 13 }}>{r.warehouseName}</td>
+                          <td style={{ fontSize: 13 }}>{productDisplayName(r.productName, r.productId)}</td>
+                          <td className="mono">{r.batchNo}</td>
+                          <td className="mono" style={{ fontWeight: 600 }}>{r.qty}</td>
+                          <td className="mono">{Math.max(0, r.qty - r.reserved - r.unavailable)} / {r.reserved}</td>
+                          <td className="mono" style={{ fontSize: 12 }}>{r.inboundTime.slice(0, 10)}</td>
+                          <td className="mono" style={{ color: r.age > consignAgeDays ? '#C13A54' : r.age > consignAgeDays / 2 ? '#B26A00' : '#01795D' }}>{r.age} 天</td>
+                        </tr>
+                      ))}
+                      {consignRows.length === 0 && (
+                        <tr><td colSpan={8} style={{ textAlign: 'center', color: 'var(--pk-ink3)', padding: '28px 0' }}>暂无寄存库存。淡茶半盏的寄存入库确认后出现在这里。</td></tr>
+                      )}
+                    </tbody>
+                  </table>
+                </HScrollBox>
+              </div>
+            </div>
+          </div>
+        );
+      })()}
+
       {/* 寄存代发：填快递后与后台共用出库逻辑，回写履约单 */}
       {dropship && (
         <div className="category-dialog-overlay" onClick={() => setDropship(null)}>
@@ -460,6 +531,39 @@ export default function PartnerSupplyOrders() {
             <div style={{ fontSize: 13, color: 'var(--color-neutral-500)', marginBottom: 12 }}>
               履约单 {dropship.orderCode} · 寄存仓 {dropship.warehouseName} · {dropship.items.map((x) => `${productDisplayName(x.productName, x.productId)}×${x.qty}`).join('、')}。发货后履约单的已发货数量与包裹同步更新。
             </div>
+            <div style={{ fontSize: 12, color: '#9A7A1C', background: '#FFF8E6', border: '1px solid #F0E0B0', borderRadius: 8, padding: '8px 12px', marginBottom: 12, lineHeight: 1.7 }}>
+              寄存代发需按出库单<strong>整单一次性发出</strong>，暂不支持部分发货；如本仓库存缺货，请合作商自行备货补齐后一起发货。
+            </div>
+            {(() => {
+              const inv = useInventoryStore.getState();
+              const ownReservedOf = (productId: string) => inv.reservations
+                .filter((r) => r.outboundId === dropship.id && r.status === 'active' && r.productId === productId)
+                .reduce((s, r) => s + r.qty, 0);
+              const rows = dropship.items.map((it) => {
+                const usable = batches
+                  .filter((b) => b.warehouseId === dropship.warehouseId && b.productId === it.productId && b.qty > 0)
+                  .reduce((s, b) => s + Math.max(0, b.qty - b.unavailable - b.reserved), 0) + ownReservedOf(it.productId);
+                return { productId: it.productId, name: productDisplayName(it.productName, it.productId), need: it.qty, usable };
+              });
+              const short = rows.some((r) => r.usable < r.need);
+              return (
+                <>
+                  <div style={{ border: '1px solid var(--color-neutral-200)', borderRadius: 8, padding: '8px 12px', marginBottom: 12, fontSize: 12.5 }}>
+                    {rows.map((r) => (
+                      <div key={r.productId} style={{ display: 'flex', justifyContent: 'space-between', lineHeight: 2 }}>
+                        <span>{r.name} × {r.need}</span>
+                        <span className="mono" style={{ color: r.usable < r.need ? '#C13A54' : '#1E7A4B' }}>本仓可用 {r.usable}{r.usable < r.need ? `（缺 ${r.need - r.usable}）` : ''}</span>
+                      </div>
+                    ))}
+                  </div>
+                  {short && (
+                    <div style={{ padding: '8px 12px', background: '#FDECEA', color: '#C13A54', borderRadius: 8, fontSize: 13, marginBottom: 8 }}>
+                      本仓寄存库存不足，无法整单发出。请先自行备货补齐库存后再发货（寄存代发不支持部分发货）。
+                    </div>
+                  )}
+                </>
+              );
+            })()}
             <div style={{ display: 'flex', gap: 12, marginBottom: 12 }}>
               <div style={{ flex: 1 }}><label className="drawer-label">快递公司 *</label><input className="filter-input" style={{ width: '100%' }} value={company} onChange={(e) => setCompany(e.target.value)} /></div>
               <div style={{ flex: 1 }}><label className="drawer-label">快递单号 *</label><input className="filter-input mono" style={{ width: '100%' }} value={tracking} onChange={(e) => setTracking(e.target.value)} /></div>

@@ -33,9 +33,10 @@ export default function PartnerDashboard() {
   const myId = auth?.supplierId ?? suppliers.find((s) => s.terminal.enabled && s.terminal.username === auth?.username)?.id;
   const mySupplier = suppliers.find((s) => s.id === myId);
   const myName = mySupplier?.name ?? auth?.name ?? '';
-  /** 服务商看销售订单 / 报备；品牌商、供应商看供货订单 / 供货报价 */
+  /** 服务商看销售订单 / 报备；品牌商、供应商、服务商均可看供货订单（服务商名下寄存仓代发）；供货报价仅品牌商 / 供应商 */
   const isService = !!mySupplier?.types.includes('service');
   const isSupply = !!mySupplier?.types.includes('brand') || !!mySupplier?.types.includes('supplier');
+  const isSupplyOrder = isSupply || isService;
   const orderPath = isService ? '/partner/orders' : '/partner/supply-orders';
   /** 报备审批通过后自动转入的订单（仅当前服务商名下） */
   const transferred = getTransferredOrders(isService ? reports.filter((r) => r.partnerName === myName) : []);
@@ -85,9 +86,13 @@ export default function PartnerDashboard() {
           { label: '新增报备', path: '/partner/reports', desc: '报备订单 / 商品 / 客户' },
         ]
       : []),
+    ...(isSupplyOrder
+      ? [
+          { label: '供货订单', path: '/partner/supply-orders', desc: '处理备货采购 / 以销定采采购单与寄存代发' },
+        ]
+      : []),
     ...(isSupply
       ? [
-          { label: '供货订单', path: '/partner/supply-orders', desc: '处理备货采购 / 以销定采采购单' },
           { label: '供货报价', path: '/partner/quotes', desc: '维护商品供货报价与供货状态' },
         ]
       : []),

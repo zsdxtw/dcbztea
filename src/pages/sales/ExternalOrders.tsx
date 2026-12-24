@@ -367,7 +367,7 @@ export default function ExternalOrders() {
         <Card style={{ padding: 0 }}>
           <Table
             colMinWidths={COL_MIN_WIDTHS}
-            headers={['序号', '销售履约单号', '销售单号', '订单来源', '销售路径', '客户', '收件人 / 地区', '品类/数量', '金额', '订单进度', '分发状态', '分发方式', '履约主体', '录入时间', '操作']}
+            headers={['序号', '销售履约单号', '销售单号', '订单来源', '销售路径', '客户', '收货人/电话', '收货地区', '品类/数量', '金额', '订单进度', '分发状态', '分发方式', '履约主体', '录入时间', '操作']}
             rows={pagedOrders.map((o, idx) => [
               <span key="no" className="mono cell-muted">{(page - 1) * pageSize + idx + 1}</span>,
               <span key="c" className="cell-mono-emph" style={{ whiteSpace: 'nowrap' }}>{fulfillmentCodeOf(o)}<span style={{ display: 'block', fontWeight: 400, fontSize: 'var(--text-xs)', color: 'var(--color-neutral-400)' }}>{o.externalOrderNo ?? '—'}</span></span>,
@@ -403,10 +403,8 @@ export default function ExternalOrders() {
                   : pill('#E8F5E9', '#2E7D32', '直接销售')}
               </span>,
               <span key="cu" className="cell-emph">{o.customerName}</span>,
-              <span key="rcv" style={{ minWidth: 0 }}>
-                <span className="cell-emph" style={{ fontSize: 'var(--text-sm)', display: 'block' }}>{o.receiver}</span>
-                <span style={{ display: 'block', fontSize: 'var(--text-xs)', color: 'var(--color-neutral-400)', whiteSpace: 'nowrap' }}>{regionText(o)}</span>
-              </span>,
+              <span key="rcv" style={{ fontSize: 'var(--text-sm)', whiteSpace: 'nowrap' }}>{o.receiver} / <span className="mono">{o.receiverPhone}</span></span>,
+              <span key="rg" style={{ fontSize: 'var(--text-sm)' }}>{regionText(o)}</span>,
               <span key="bq" className="mono" style={{ fontSize: 'var(--text-sm)', whiteSpace: 'nowrap' }}>{categoryQtyOf(o)}</span>,
               <span key="a" className="mono" style={{ fontWeight: 'var(--font-semibold)' }}>{money(o.totalAmount)}</span>,
               <span key="pg" style={{ whiteSpace: 'nowrap' }}>{progressPill(o)}</span>,
