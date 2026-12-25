@@ -113,6 +113,7 @@ import PartnerLayout from './pages/partner/PartnerLayout';
 import PartnerDashboard from './pages/partner/PartnerDashboard';
 import PartnerOrders from './pages/partner/PartnerOrders';
 import PartnerSupplyOrders from './pages/partner/PartnerSupplyOrders';
+import PartnerConsignInOut from './pages/partner/PartnerConsignInOut';
 import PartnerReturns from './pages/partner/PartnerReturns';
 import PartnerQuotes from './pages/partner/PartnerQuotes';
 import PartnerReports from './pages/partner/PartnerReports';
@@ -314,6 +315,7 @@ export const router = createBrowserRouter([
       { path: 'dashboard', element: <PartnerDashboard /> },
       { path: 'orders', element: <PartnerOrders /> },
       { path: 'supply-orders', element: <PartnerSupplyOrders /> },
+      { path: 'consign', element: <PartnerConsignInOut /> },
       { path: 'returns', element: <PartnerReturns /> },
       { path: 'quotes', element: <PartnerQuotes /> },
       { path: 'reports', element: <PartnerReports /> },

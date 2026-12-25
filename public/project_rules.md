@@ -88,7 +88,7 @@
 | 采购退货单 | `CGTH-` + 年月日 6 位 + 4 位顺序号 | `CGTH-2612030001` |
 | 采购结算单 | `CGJS-` + 年月日 6 位 + 4 位顺序号 | `CGJS-2612030001` |
 | 入库单 | `RK-` + 年月日 6 位 + 4 位顺序号 | `RK-2612030001` |
-| 销售出库单（内部） | `CK-` + 年月日 6 位 + 4 位顺序号（独立序列，不嵌履约单号；历史 `履约单号+CKnn` 单号不回收、不改写） | `CK-2612230001` |
+| 销售出库单（内部） | `CK-` + 年月日 6 位 + 发货仓类型码（`ZY` 自有仓 / `HZ` 合作仓 / `WB` 外部仓）+ 当天全局 4 位顺序号（独立序列，不嵌履约单号，序号跨仓库类型共用；历史 `履约单号+CKnn`、`CK-2612230001` 式单号不回收、不改写） | `CK-261224-ZY0001`、`CK-261224-HZ0002` |
 | 调拨单 | `CCDB-` + 年月日 6 位 + 4 位顺序号 | `CCDB-2612030001` |
 | 盘点单 | `CCPD-` + 年月日 6 位 + 4 位顺序号 | `CCPD-2612030001` |
 | 其他出入库单 | `CCQT-` + 年月日 6 位 + 4 位顺序号 | `CCQT-2612030001` |
@@ -128,7 +128,7 @@
 - 已取消不出现在分发状态中，取消后订单进度＝已取消；已取消 / 已退货的履约单在「履约单履约」等订单列表的「已取消/退货」页签查看（见下文「三端订单状态页签」）。
 - 订单进度判定优先级：已取消 → 已办结 → 结算中 → 分发中 → 履约中。
 - 已确收履约单在「销售单管理 → 履约单结算」页发起对账结算（订单进度→结算中），登记收款 / 开票；收款+开票完成自动已办结，已收款未开票可手工办结。
-- **自营待接单（与合作商待接单同口径）**：分发选「自营」后订单进入**待接单**（`processStatus='self_pending'`、`fulfillment.stage='pending_accept'`，只写来单时间），在自营工作台「订单处理 › 自营订单」点击**接单**后才进入**已接单**（写接单时间，`processStatus='processed'`）；待接单不可出库发货 / 以销定采。已接单订单做两件事：**出库发货**、**以销定采**。
+- **自营待接单（与合作商待接单同口径）**：分发选「自营」后订单进入**待接单**（`processStatus='self_pending'`、`fulfillment.stage='pending_accept'`，只写来单时间），在自营工作台「订单管理 › 自营订单」点击**接单**后才进入**已接单**（写接单时间，`processStatus='processed'`）；待接单不可库存发货 / 以销定采。已接单订单做两件事：**库存发货**、**以销定采**。
 - **自营待接单入口**：履约单分发页流程图上路恢复「自营待接单」节点（`self_pending`，可点击筛选、可取回）。
 - **分发已完成（已接单）**：分发状态 `processed` 的列表名称统一为「分发已完成（已接单）」，且该集合**只含尚未产生任何发货单的履约单**——订单一旦进入发货阶段（产生发货单）即自动移出该集合。
 
@@ -148,8 +148,8 @@
 
 #### 自营订单发货处理（现行）
 
-1. **出库发货**：弹窗选仓库 → 按商品填本次发货数量（上限＝可安排与该仓可用库存）→ 生成销售出库单（独立序列 `CK-YYMMDD####`），进入「仓储 → 出入库作业 → 销售出库」；仓管拣货出库填物流后，回写自营包裹并自动更新订单**已发货数量**（`selfOutboundCompleted`）。部分发货拆单时，本次出库单（`orderId/orderCode`）与打包记录自动改挂新履约单并记录「原履约单 → 承接履约单」，同时按实发数量把原履约单未下单采购申请、未发货采购单拆给新履约单（`splitSourcesForNewChild`）；已有发货 / 到货 / 预付的采购单保留在原单不拆，避免拆断应付与对账。
-2. **以销定采**：弹窗按商品填采购数量 + 是否允许直发 + 需求到货时间 → 生成采购申请（`CGSQ-`，`kind='sales'`、`allowDirect`），进入「采购 → 采购管理 → 采购申请」；采购在「生成采购单」时确定供货方、采购价、实际采购数量，并按商品分配**直发 / 入库数量**，两种类型自动拆成两张采购单（一张采购单只含一个类型 + 一个供货方）。直发登记发货后自动计入订单已发货数量；入库到货后数量回到「可安排」并提示自营再次出库发货。
+1. **库存发货**（原「出库发货」）：弹窗选仓库（三类：自有仓 / 合作仓〔仅接受寄存的〕/ 外部仓）→ 按商品填各仓本次发货数量（上限＝待安排与该仓可用库存；「自动分配」现行顺序为外部仓 → 合作仓 → 自有仓，是否调整待拍板）→ 按仓各生成一张销售出库单（独立序列 `CK-yymmdd-ZY/HZ/WBnnnn`，按发货仓类型取 ZY / HZ / WB，当天全局顺序号）并按批次预留。自有仓出库单进入自营工作台「出库作业」或「仓储 → 出入库作业 → 销售出库」，仓管拣货出库填物流；外部仓、合作仓出库单由线下仓库拣货发货后，在「销售出库 / 出库作业」「待登记发货」填快递公司与单号确认（合作仓出库单同时推送合作商工作台「供货订单 · 寄存代发」，须整单发出）；出库完成后回写自营包裹并自动更新订单**已发货数量**（`selfOutboundCompleted`）。部分发货拆单时，本次出库单（`orderId/orderCode`）与打包记录自动改挂新履约单并记录「原履约单 → 承接履约单」，同时按实发数量把原履约单未下单采购申请、未发货采购单拆给新履约单（`splitSourcesForNewChild`）；已有发货 / 到货 / 预付的采购单保留在原单不拆，避免拆断应付与对账。
+2. **以销定采**：弹窗按商品填采购数量 + 是否允许直发 + 需求到货时间 → 生成采购申请（`CGSQ-`，`kind='sales'`、`allowDirect`），进入「采购 → 采购管理 → 采购申请」；采购在「生成采购单」时确定供货方、采购价、实际采购数量，并按商品分配**直发 / 入库数量**，两种类型自动拆成两张采购单（一张采购单只含一个类型 + 一个供货方）。直发登记发货后自动计入订单已发货数量；入库到货后按规则 5 自动预留并生成待确认出库单，自营确认后出库，未计入需求的尾货回到「待安排」。
 3. **数量账（商品维度）**：`已发货 / 待出库 / 采购中 / 可安排`，口径见 `src/utils/selfLedger.ts`；一个订单可多次部分发货、部分采购，未安排数量保留为可安排。
 4. **状态档位**：待接单 → 已接单（未发完含部分发货，副标签显示已发 x/M 件）→ 运输中（已全部发出）→ 已妥投（已全部妥投）→ 已确收（全部发货单已确收）；已取消 / 已退货见对应页签。「部分发货」不作为主状态，口径见下文「多次发货与主状态」。
 5. **职责边界**：自营只决定「发多少、从哪个仓发、采多少、是否允许直发」；供货方、采购价、直发/入库数量由后台采购决定（自营不再指定供货方，采购可替换）。
@@ -182,7 +182,7 @@
 |----|------|------|
 | 管理后台 | 查看 / 取回 | 从自营或合作商主动取回；支持整体取回与部分取回（已接单含部分发货亦可取回未发部分） |
 | 合作商工作台 | 查看 / 接单 / 退回 | 接单需弹窗确认；退回支持整单或部分未发（退回部分生成新履约单，剩余沿用原单号） |
-| 自营订单 | 查看 / 接单 | 接单前只显示「接单」，接单后才显示「出库发货 / 以销定采」 |
+| 自营订单 | 查看 / 接单 / 退回 | 接单前只显示「接单」，接单后才显示「库存发货 / 以销定采」；待接单 / 已接单可退回（整单或部分未发） |
 
 **退回 / 取回与退货规则（`splitBackOrder` 统一实现，术语严格区分）**：
 
@@ -702,7 +702,7 @@ tmallPrice                 vipPrice
 | 合作仓 | 所属合作商或平台客户 | 内部 `kind` 仍保留 `brand` / `service` / `supplier`，UI 不再细分；平台客户仓带 `platformId`、`category: 'partner'` |
 | 外部仓 | 手动填写所属公司 | `category: 'external'`，无供应链关系的纯仓库服务公司，所属公司与简称直接输入 |
 
-- 仓库档案列表「类型」列展示「自有仓 / 合作仓 / 外部仓」，类型筛选含「全部类型 / 自有仓 / 合作仓 / 外部仓」；弹窗类型下拉为「自有仓 / 合作仓 / 外部仓」三项，切换时同步更新 `category / kind / code` 预览。外部仓不计入自有仓（默认收发货仓、自有库存口径、采购/出库等自有仓选择器均排除外部仓）。
+- 仓库档案列表「类型」列展示「自有仓 / 合作仓 / 外部仓」，类型筛选含「全部类型 / 自有仓 / 合作仓 / 外部仓」；弹窗类型下拉为「自有仓 / 合作仓 / 外部仓」三项，切换时同步更新 `category / kind / code` 预览。外部仓不计入自有仓（默认收发货仓、自有库存口径、采购/出库等自有仓选择器均排除外部仓）；外部仓库存可以作为自营订单「库存发货」的发货仓，但不计入「平台可用」（`platformAvailableOf`＝自有仓＋合作仓寄存）。
 - **仓库编号**：自有仓前缀 `CK-ZY`、合作仓与外部仓前缀 `CK-HZ`，序号**全局依次递增**（不再按类别分别计数）；初始自有仓占 `CK-ZY0001`~`CK-ZY0012`（6 个独立仓 + 6 个门店仓），合作仓从 `CK-HZ0013` 起依次编号并固化在 `SupplierWarehouse.code`（平台客户仓、外部仓固化在 `inventoryStore`），自有仓编号固化在 `inventoryStore`；全局序号持久化在 localStorage（`tea_wh_seq`，函数 `peekOwnWarehouseCode / allocateOwnWarehouseCode / peekPartnerWarehouseCode / allocatePartnerWarehouseCode / reserveWarehouseCode`）。删除前登记 `reserveWarehouseCode`，删除后编号**不收回、不复用**。
 - **所属**（原「货权」）：自有仓固定「淡茶半盏」；合作仓取所属合作商简称 `SupplierItem.shortName`（平台客户仓取平台客户简称 `PlatformItem.shortName`，未设时回退名称）；外部仓的所属公司与简称由用户直接输入。列表「所属公司」列合作仓只展示括号内简称（`ownership`，未设简称回退合作商/平台客户名称），外部仓展示手动填写的简称；编辑弹窗展示「所属公司」：自有仓只读显示「淡茶半盏」不可改，合作仓为下拉选择（`optgroup` 分「合作商」「平台客户」，选项 `名称（简称）`），外部仓为文本输入「所属公司」并额外提供「简称」文本输入；弹窗「收货地区」下方提供「接受寄存」滑动开关（自有仓固定为是且禁用，合作仓与外部仓可切换）。
 - **列表列顺序**：`序号、仓库名称、仓库编号、仓库类型、所属公司、联系人、联系电话、仓库地区、接受寄存、状态、操作`（最左为序号列，接受寄存列在状态列前）。
@@ -735,8 +735,8 @@ tmallPrice                 vipPrice
 - **异议闭环**：合作商终端与后台均可提出异议；「有异议」的结算单可「调整明细」（移出采购单、修正金额）后再次确认（`adjustPurchaseStatement`）；已付款或已收票的结算单不能提异议，走采购退货。
 - **收货验收三块**（到货 / 质检 / 差异处理，`InventoryPurchaseInbound`）：实到少于应收可「等待补发」或「关闭短少」（`closeShortage` 核减采购单该行数量，差额回到履约单待安排）；实到大于应收默认拒收，收下需填原因并照价确认；不合格**不进可用库存**，挂在发货单 `rejectPendingQty` 上（换货生成换货方案退货单不冲减；退款生成退款方案退货单并冲减）；批次号必填、不再默认随机值。寄存入库确认在本页「寄存入库」页签办理，实存不能超过发货数量。
 - **到货自动预留（规则 5）**：以销定采计入需求的货到货过账时，`autoReserveByShipment` / 寄存并代发入库时自动为履约单预留并生成出库单（`OutboundDoc.auto = true`），自营订单出现「待确认出库」提示，`confirmAutoOutbound` 确认后仓库才能 `pickOutbound`；尾货留可用。
-- **出库发货**：弹窗支持跨仓分配与「自动分配」（`SelfOutboundDialog`），按仓各生成一张出库单；预留按出库单管理并落到批次（`ReservationRecord.batchId / batchNo / outboundId`，`releaseByOutbound`），一张出库单完成或作废不影响其他出库单的预留。
-- **拣货出库**（`pickOutbound`，页面统一调 `shipOutbound`）：先全部校验再一次性写入；批次可改（`picks` 带 `batchNo`）、可打印拣货单；实拣少于应拣必须填原因（差额回到待安排，出库单按实拣完成）；同一客户同仓多张出库单可合并包裹（`mergePackageCode`）；出库完成统一回写履约单，合作商寄存代发（终端）与后台仓管共用同一逻辑；作废出库单需二次确认并填原因，原因写入履约单轨迹。
+- **库存发货**（原「出库发货」）：弹窗支持三类仓跨仓分配与「自动分配」（`SelfOutboundDialog`）——自有仓（独立仓 / 门店仓）、接受寄存的合作仓、外部仓；自动分配现行顺序为外部仓 → 合作仓 → 自有仓；按仓各生成一张出库单（`CK-yymmdd-ZY/HZ/WBnnnn`）；预留按出库单管理并落到批次（`ReservationRecord.batchId / batchNo / outboundId`，`releaseByOutbound`），一张出库单完成或作废不影响其他出库单的预留。
+- **拣货出库**（`pickOutbound`，页面统一调 `shipOutbound`）：先全部校验再一次性写入；批次可改（`picks` 带 `batchNo`）、可打印拣货单；实拣少于应拣必须填原因（差额回到待安排，出库单按实拣完成）；同一客户同仓多张出库单可合并包裹（`mergePackageCode`）；出库完成统一回写履约单，合作商寄存代发（终端）、合作仓 / 外部仓「待登记发货」与后台仓管共用同一逻辑（`shipOutbound`）；合作仓、外部仓出库单不走拣货弹窗，只登记快递公司与单号，寄存代发须按出库单整单发出；作废出库单需二次确认并填原因，原因写入履约单轨迹。
 - **寄存库存**：寄存的货已买断、货权归淡茶半盏；页面「仓储 › 库存管理 › 寄存库存」按合作商 × 商品 × 批次展示数量、入库日期、库龄、批次成本、金额，处置入口为调拨回自有仓、退回供货方、查看流水；库龄提醒天数在「库存规则」配置（`consignAgeDays`）。术语统一为「寄存」，不再使用「寄售」。
 - **菜单**（D9）：取消「采购单结算」独立菜单（并入「采购对账结算」页的「采购单结算」页签，旧路由 `/purchase/purchase-order-settlement` 重定向）；「采购结算」改名「采购对账结算」并移入「采购管理」分组；「采购 › 直发确认」只保留直发客户的交付确认与差异登记；仓储新增「寄存库存」。新增列表页沿用统一 `Pagination` 与滑动开关样式。
 - 相关文件：`src/stores/purchaseStore.ts`、`src/stores/settlementStore.ts`、`src/stores/inventoryStore.ts`、`src/stores/orderFlowStore.ts`、`src/utils/selfLedger.ts`、`src/utils/outboundFlow.ts`、`src/pages/purchase/`（PurchaseDemand、PurchaseOrders、PurchaseReconciliation、DirectDeliveryConfirm）、`src/pages/inventory/`（InventoryPurchaseInbound、InventorySalesOutbound、InventoryConsignStock）、`src/pages/finance/`（FinancePurchasePayment、FinancePayables、FinanceInvoice、FinanceOverview）、`src/pages/partner/`（PartnerSupplyOrders、PartnerSettlement）、`src/components/selfop/SelfOutboundDialog.tsx`、`src/pages/selfop/SelfopOrders.tsx`、`src/data/modules.tsx`、`src/router.tsx`。
@@ -744,8 +744,8 @@ tmallPrice                 vipPrice
 ## 终端体系与自营工作台规则（2026-12-23）
 
 - **四端**：管理后台 `/`、自营工作台 `/selfop`、合作商工作台 `/partner`、客户采买平台 `/customer`（`src/data/terminals.ts`）；管理后台顶栏「工作台入口」列出后三端并新标签页打开。
-- **自营工作台**：独立终端、沿用管理后台登录态（无独立账号与登录页）。入口为管理后台右上角「工作台入口 › 自营工作台」，以 60 秒一次性票据（`src/services/ssoTicket.ts`）跨标签接管登录态；未登录直接访问回 `/login?redirect=…`；退出登录 / 超时跨标签同步（`authSync`）。外壳参照合作商工作台（复用 `partner.css`，主题 `sales`）。
-- **菜单**：工作台 / 订单处理（自营订单、物流跟踪）/ 采购（采购进度、采购申请）/ 出库作业 / 退货处理 / 结算进度 / 库存查询 / 设置（账号信息）。管理后台不再有「自营履约」菜单；`/sales/selfop-*`、`/sales/order-shipping`、`/purchase/selfop-purchase` 等旧地址跳转到工作台对应页。
-- **嵌入后台页面**：`PurchaseDemand`、`InventorySalesOutbound`、`SalesSettlement`、`InventoryDetail`、`InventoryConsignStock` 通过可选属性 `embedded` / `selfOnly` / `salesOnly` / `readOnly` 接入工作台，不传时管理后台用法不变；共用片段 `src/pages/selfop/selfopChrome.tsx`。
+- **自营工作台**：独立终端，账号沿用管理后台账号，另有独立登录页 `/selfop/login`（验证码、锁定倒计时、记住密码 7 天，`SelfopLogin.tsx`）；也可从管理后台右上角「工作台入口 › 自营工作台」以 60 秒一次性票据（`src/services/ssoTicket.ts`）跨标签接管登录态、新标签页进入；未登录访问 `/selfop/...` 回 `/selfop/login?redirect=…`（只回跳 `/selfop` 内地址）；退出登录 / 超时跨标签同步（`authSync`）。外壳参照合作商工作台（复用 `partner.css`，主题 `product` 翡翠绿，与合作商工作台一致）。
+- **菜单**：工作台 / 订单管理 / 物流跟踪 / 采购（采购进度、采购申请、采购订单、采购收货、直发确认、采购退货、采购对账结算、采购付款、采购收票）/ 出库作业 / 退货处理 / 结算进度 / 库存查询 / 设置（账号信息）；带子菜单的一级可折叠展开。管理后台不再有「自营履约」菜单；`/sales/selfop-*`、`/sales/order-shipping`、`/purchase/selfop-purchase` 等旧地址跳转到工作台对应页。
+- **嵌入后台页面**：`PurchaseDemand`、`InventorySalesOutbound`、`SalesSettlement`、`InventoryDetail`、`InventoryConsignStock`，以及采购执行的 `PurchaseOrders`、`InventoryPurchaseInbound`、`DirectDeliveryConfirm`、`PurchaseReturn`、`InventoryPurchaseReturnOutbound`、`PurchaseReconciliation`、`FinancePurchasePayment`、`FinanceInvoice`（均 `embedded selfOnly`，只看自营订单相关单据）通过可选属性 `embedded` / `selfOnly` / `salesOnly` / `readOnly` 接入工作台，不传时管理后台用法不变；共用片段 `src/pages/selfop/selfopChrome.tsx`，嵌入页用 `useSelfOrderIdSet()`（`selfopShared.ts`）按自营订单过滤。
 - **跨标签数据同步**：`src/services/terminalSync.ts`（管理后台 `AppLayout` 与 `SelfopLayout` 各挂一次），12 个业务 store 走 `storage` 事件同步 + 启动握手；`purchaseStore` 走自身 persist 同步。后端上线后由接口取代。
-- 相关文件：`src/pages/selfop/`（`SelfopLayout.tsx`、`selfop.css`、`selfopChrome.tsx`、`SelfopDashboard/Orders/Logistics/Purchase/Returns/Stock/Account.tsx`、`selfopShared.ts`）、`src/services/`（`ssoTicket.ts`、`terminalSso.ts`、`authSync.ts`、`terminalSync.ts`）、`src/hooks/`（`useTerminalSync.ts`、`useCrossTabLogout.ts`）、`src/stores/authStore.ts`。
+- 相关文件：`src/pages/selfop/`（`SelfopLayout.tsx`、`selfop.css`、`selfopChrome.tsx`、`SelfopLogin/Dashboard/Orders/Logistics/Purchase/Returns/Stock/Account.tsx`、`selfopShared.ts`）、`src/services/`（`ssoTicket.ts`、`terminalSso.ts`、`authSync.ts`、`terminalSync.ts`）、`src/hooks/`（`useTerminalSync.ts`、`useCrossTabLogout.ts`）、`src/stores/authStore.ts`。

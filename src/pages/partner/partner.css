@@ -75,6 +75,21 @@
 }
 .pk-nav-item svg { width: 17px; height: 17px; flex-shrink: 0; }
 .pk-nav-item-text { flex: 1; white-space: nowrap; }
+/* 菜单数字提醒（销售订单待接单条数）：浅色细边胶囊（贴合终端留白 + 细线语言），当前菜单选中时转为实底强调；收起侧边栏时贴图标右上角 */
+.pk-nav-badge {
+  min-width: 18px; height: 18px; padding: 0 6px; margin-left: 4px;
+  border-radius: 6px; background: #FDECEA; color: #C13A54; border: 1px solid #F3C9CE;
+  font-family: var(--font-family-mono); font-size: 11px; font-weight: 600; line-height: 1;
+  display: inline-flex; align-items: center; justify-content: center; flex-shrink: 0;
+  font-variant-numeric: tabular-nums; transition: background 0.15s ease, color 0.15s ease, border-color 0.15s ease;
+}
+.pk-nav-item:hover .pk-nav-badge { border-color: #E9AAB2; }
+.pk-nav-item.active .pk-nav-badge { background: #C13A54; color: #fff; border-color: #C13A54; }
+.pk-side.collapsed .pk-nav-badge {
+  position: absolute; top: 3px; right: 5px; margin-left: 0;
+  min-width: 16px; height: 16px; padding: 0 4px; font-size: 10px; border-radius: 5px;
+  background: #C13A54; color: #fff; border-color: #fff; box-shadow: 0 0 0 2px #fff;
+}
 /* 可折叠一级菜单右侧箭头（参照管理后台侧边栏：收起朝右，展开旋转朝下） */
 .pk-nav-arrow {
   display: inline-flex; align-items: center; justify-content: center;
@@ -503,6 +518,22 @@
 .pk-reg-item-idx { width: 22px; height: 22px; border-radius: 6px; background: rgba(1, 121, 93, 0.1); color: #01795D; font-size: 11px; font-weight: 700; display: flex; align-items: center; justify-content: center; flex-shrink: 0; }
 .pk-reg-item-body { flex: 1; min-width: 0; }
 .pk-reg-item-del { border: none; background: none; color: #C13A54; font-size: 12px; cursor: pointer; flex-shrink: 0; padding: 4px 2px; }
+
+/* 寄存管理：方向切换胶囊（出库单 / 入库单合并展示） */
+.pk-doc-chip {
+  display: inline-flex; align-items: center; padding: 4px;
+  border-radius: 10px; border: 1px solid rgba(1, 121, 93, 0.45);
+  background: linear-gradient(180deg, #F3FAF6 0%, #E4F3EC 100%);
+  white-space: nowrap;
+}
+.pk-dir-options { display: inline-flex; gap: 3px; padding: 2px; border-radius: 8px; background: #EEF1EE; }
+.pk-dir-opt {
+  border: none; background: transparent; cursor: pointer; font-family: inherit;
+  padding: 3px 11px; border-radius: 6px; font-size: 12.5px; font-weight: 600; line-height: 1.4;
+  letter-spacing: 0.04em; color: var(--pk-ink2); transition: all 0.15s ease;
+}
+.pk-dir-opt:hover { color: var(--pk-accent-dark); }
+.pk-dir-opt.active { background: var(--pk-accent); color: #fff; box-shadow: 0 1px 3px rgba(1, 121, 93, 0.3); }
 .pk-reg-item-del:hover { text-decoration: underline; }
 .pk-reg-add { border: 1px dashed #C9D3CC; background: none; border-radius: 10px; padding: 9px 16px; font-size: 12.5px; color: #57625C; cursor: pointer; transition: all 0.15s ease; }
 .pk-reg-add:hover { border-color: #01795D; color: #01795D; background: rgba(1, 121, 93, 0.04); }

@@ -470,7 +470,7 @@ export default function PartnerReports() {
             <DrawerSection title="匹配与转派说明">
               <div style={{ fontSize: 'var(--text-sm)', color: 'var(--color-neutral-600)', lineHeight: 1.8 }}>
                 匹配优先级：<strong>订单报备 &gt; 商品报备 &gt; 地区报备</strong>；报备在<strong>有效日期（含当日）</strong>内参与匹配，过期自动失效。
-                {selected.status === 'approved' && selected.type === 'order' && selected.orderKind === 'self' && !expired(selected) && ' 已通过：命中的订单自动转入「订单处理 → 销售订单」由我方履约。'}
+                {selected.status === 'approved' && selected.type === 'order' && selected.orderKind === 'self' && !expired(selected) && ' 已通过：命中的订单自动转入「销售订单」由我方履约。'}
                 {selected.status === 'approved' && selected.type === 'order' && selected.orderKind === 'no_supply' && !expired(selected) && ' 已通过：命中的订单由平台自营或转派服务商（可指定 / 可比单）履约，本终端同步可见。'}
                 {selected.type === 'product' && selected.status === 'approved' && !expired(selected) && ' 已通过：该客户在报备地区内命中报备商品的新订单自动匹配转给我方。'}
                 {selected.type === 'region' && selected.status === 'approved' && !expired(selected) && ' 已通过：该客户在报备地区内的新订单（含未经营品牌）自动匹配转给我方。'}
