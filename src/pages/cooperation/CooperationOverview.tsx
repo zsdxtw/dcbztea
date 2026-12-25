@@ -105,7 +105,7 @@ export default function CooperationOverview() {
       text: `${pendingApprovals.length} 条合作商注册/信息修改申请待审批`, tag: '注册审批', color: { bg: 'var(--color-module-partner-lightest)', color: 'var(--color-module-partner-base)' }, to: '/cooperation/cooperation-approvals',
     },
     pendingReports.length > 0 && {
-      text: `${pendingReports.length} 单报备待审批（订单 / 商品 / 客户报备，通过后自动转单）`, tag: '报备', color: { bg: '#E8F5E9', color: '#01795D' }, to: '/cooperation/cooperation-reports',
+      text: `${pendingReports.length} 单报备待审批（订单 / 商品 / 客户报备，通过后进入有效报备池，命中订单人工匹配转出）`, tag: '报备', color: { bg: '#E8F5E9', color: '#01795D' }, to: '/cooperation/cooperation-reports',
     },
     qualAlertCount > 0 && {
       text: `${qualAlertCount} 家合作商资质待更新或已过期，请跟进换证`, tag: '资质', color: { bg: '#FFF8E1', color: '#F18F4D' }, to: '/cooperation/cooperation-partners',

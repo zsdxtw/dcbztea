@@ -3,6 +3,7 @@ import ContentHeader from '../../components/layout/ContentHeader';
 import Card from '../../components/common/Card';
 import Button from '../../components/common/Button';
 import Table from '../../components/common/Table';
+import Pagination from '../../components/common/Pagination';
 import StatusTag from '../../components/common/StatusTag';
 import DetailDrawer, { DrawerSection, InfoGrid, InfoItem } from '../../components/common/DetailDrawer';
 import FilterBar from '../../components/business/FilterBar';
@@ -172,6 +173,8 @@ function EmployeeListTab({
   const [keyword, setKeyword] = useState('');
   const [deptFilter, setDeptFilter] = useState('');
   const [statusFilter, setStatusFilter] = useState('');
+  const [currentPage, setCurrentPage] = useState(1);
+  const [pageSize, setPageSize] = useState(10);
 
   const departments = useMemo(() => orgNodes.filter((n) => n.type === 'department'), []);
 
@@ -185,6 +188,11 @@ function EmployeeListTab({
     });
   }, [employeeList, keyword, deptFilter, statusFilter]);
 
+  const paged = useMemo(
+    () => filtered.slice((currentPage - 1) * pageSize, currentPage * pageSize),
+    [filtered, currentPage, pageSize],
+  );
+
   return (
     <div>
       {/* 筛选栏 + 新增按钮 */}
@@ -193,13 +201,13 @@ function EmployeeListTab({
           className="filter-input"
           placeholder="搜索姓名 / 工号"
           value={keyword}
-          onChange={(e) => setKeyword(e.target.value)}
+          onChange={(e) => { setKeyword(e.target.value); setCurrentPage(1); }}
           style={{ width: 220 }}
         />
         <select
           className="filter-select"
           value={deptFilter}
-          onChange={(e) => setDeptFilter(e.target.value)}
+          onChange={(e) => { setDeptFilter(e.target.value); setCurrentPage(1); }}
           style={{ width: 160 }}
         >
           <option value="">全部部门</option>
@@ -210,7 +218,7 @@ function EmployeeListTab({
         <select
           className="filter-select"
           value={statusFilter}
-          onChange={(e) => setStatusFilter(e.target.value)}
+          onChange={(e) => { setStatusFilter(e.target.value); setCurrentPage(1); }}
           style={{ width: 140 }}
         >
           <option value="">全部状态</option>
@@ -236,7 +244,7 @@ function EmployeeListTab({
         ) : (
           <Table
             headers={['工号', '姓名', '性别', '部门', '团队', '职位', '手机号', '入职日期', '状态', '操作']}
-            rows={filtered.map((emp) => [
+            rows={paged.map((emp) => [
               <span key="empNo" className="mono" style={{ fontSize: 'var(--text-sm)' }}>{emp.empNo}</span>,
               <span key="name" className="cell-emph">{emp.name}</span>,
               GENDER_LABELS[emp.gender],
@@ -254,6 +262,7 @@ function EmployeeListTab({
             ])}
           />
         )}
+        <Pagination total={filtered.length} page={currentPage} pageSize={pageSize} onPage={setCurrentPage} onPageSize={setPageSize} label="名员工" />
       </Card>
     </div>
   );

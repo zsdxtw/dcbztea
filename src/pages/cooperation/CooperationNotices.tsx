@@ -3,6 +3,7 @@ import ContentHeader from '../../components/layout/ContentHeader';
 import Card from '../../components/common/Card';
 import Table from '../../components/common/Table';
 import Button from '../../components/common/Button';
+import Pagination from '../../components/common/Pagination';
 import { useNoticeStore, getPublishedNotices } from '../../stores/noticeStore';
 import type { NoticeLevel, PartnerNotice } from '../../types';
 
@@ -41,6 +42,8 @@ export default function CooperationNotices() {
 
   const [keyword, setKeyword] = useState('');
   const [statusFilter, setStatusFilter] = useState('');
+  const [currentPage, setCurrentPage] = useState(1);
+  const [pageSize, setPageSize] = useState(10);
   /** 新增/编辑弹窗（editingId=null 表示新增） */
   const [dialogOpen, setDialogOpen] = useState(false);
   const [editingId, setEditingId] = useState<string | null>(null);
@@ -61,6 +64,11 @@ export default function CooperationNotices() {
       .filter((n) => !kw || n.title.includes(kw) || n.code.includes(kw) || n.content.includes(kw))
       .sort((a, b) => (b.pinned ? 1 : 0) - (a.pinned ? 1 : 0) || (b.publishTime ?? b.createTime).localeCompare(a.publishTime ?? a.createTime));
   }, [notices, keyword, statusFilter]);
+
+  const paged = useMemo(
+    () => filtered.slice((currentPage - 1) * pageSize, currentPage * pageSize),
+    [filtered, currentPage, pageSize],
+  );
 
   const openCreate = () => {
     setEditingId(null);
@@ -96,8 +104,8 @@ export default function CooperationNotices() {
 
         {/* 工具栏 */}
         <div style={{ display: 'flex', alignItems: 'center', gap: 'var(--space-2)', marginBottom: 'var(--space-5)', flexWrap: 'wrap' }}>
-          <input className="filter-input" placeholder="搜索标题、编号、内容..." value={keyword} onChange={(e) => setKeyword(e.target.value)} style={{ width: 260 }} />
-          <select className="filter-select" value={statusFilter} onChange={(e) => setStatusFilter(e.target.value)}>
+          <input className="filter-input" placeholder="搜索标题、编号、内容..." value={keyword} onChange={(e) => { setKeyword(e.target.value); setCurrentPage(1); }} style={{ width: 260 }} />
+          <select className="filter-select" value={statusFilter} onChange={(e) => { setStatusFilter(e.target.value); setCurrentPage(1); }}>
             <option value="">全部状态</option>
             <option value="draft">草稿</option>
             <option value="published">已发布</option>
@@ -110,7 +118,7 @@ export default function CooperationNotices() {
         <Card style={{ padding: 0 }}>
           <Table
             headers={['编号', '公告标题', '级别', '状态', '置顶', '发布时间', '发布人', '操作']}
-            rows={filtered.map((n) => [
+            rows={paged.map((n) => [
               <span key="c" className="mono">{n.code}</span>,
               <span key="t" className="cell-emph" style={{ cursor: 'pointer' }} title="点击预览" onClick={() => setPreviewing(n)}>
                 {n.pinned && n.status === 'published' && <span style={{ color: 'var(--color-module-current-base)', marginRight: 4 }}>[置顶]</span>}
@@ -148,13 +156,14 @@ export default function CooperationNotices() {
           {filtered.length === 0 && (
             <div style={{ padding: 'var(--space-6)', textAlign: 'center', fontSize: 'var(--text-sm)', color: 'var(--color-neutral-400)' }}>暂无符合条件的公告</div>
           )}
+          <Pagination total={filtered.length} page={currentPage} pageSize={pageSize} onPage={setCurrentPage} onPageSize={setPageSize} label="条公告" />
         </Card>
       </div>
 
       {/* 新增/编辑弹窗 */}
       {dialogOpen && (
         <div className="category-dialog-overlay" onClick={() => setDialogOpen(false)}>
-          <div className="category-dialog" onClick={(e) => e.stopPropagation()} style={{ width: 560, maxWidth: '94vw', maxHeight: '85vh', display: 'flex', flexDirection: 'column' }}>
+          <div className="category-dialog" onClick={(e) => e.stopPropagation()} style={{ width: 560, maxWidth: '94vw', height: '85vh', maxHeight: 'calc(100vh - 48px)', display: 'flex', flexDirection: 'column', overflow: 'hidden' }}>
             <h3 style={{ fontSize: 'var(--text-lg)', fontWeight: 'var(--font-semibold)', marginBottom: 'var(--space-4)' }}>{editingId ? '编辑公告' : '新增公告'}</h3>
             <div style={{ flex: 1, minHeight: 0, overflowY: 'auto', display: 'flex', flexDirection: 'column', gap: 'var(--space-3)' }}>
               <div>
@@ -194,7 +203,7 @@ export default function CooperationNotices() {
       {/* 预览弹窗（工作台所见样式） */}
       {previewing && (
         <div className="category-dialog-overlay" onClick={() => setPreviewing(null)}>
-          <div className="category-dialog" onClick={(e) => e.stopPropagation()} style={{ width: 560, maxWidth: '94vw', maxHeight: '80vh', display: 'flex', flexDirection: 'column' }}>
+          <div className="category-dialog" onClick={(e) => e.stopPropagation()} style={{ width: 560, maxWidth: '94vw', height: '80vh', maxHeight: 'calc(100vh - 48px)', display: 'flex', flexDirection: 'column', overflow: 'hidden' }}>
             <h3 style={{ fontSize: 'var(--text-lg)', fontWeight: 'var(--font-semibold)', marginBottom: 6 }}>
               {previewing.pinned && previewing.status === 'published' && <span style={{ color: 'var(--color-module-current-base)', marginRight: 4 }}>[置顶]</span>}
               {previewing.title}

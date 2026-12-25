@@ -1,10 +1,11 @@
 import { useState, useMemo, useEffect, useRef } from 'react';
 import Pagination from '../../components/common/Pagination';
+import HScrollBox from '../../components/common/HScrollBox';
 import { PageHead, Pill } from './PartnerUI';
 import { getPartnerAuth } from './PartnerLayout';
-import { CUSTOMER_TYPE_LABELS } from '../../data/customers';
 import { getInitials } from '../../utils/pinyinInitials';
-import { useCustomerStore } from '../../stores/customerStore';
+import { productDisplayName } from '../../utils/productSpec';
+import { useCustomerStore, dachaRateSettingOfCustomer } from '../../stores/customerStore';
 import { usePriceStore, effectiveCustomerQuote } from '../../stores/priceStore';
 import { useSupplierStore } from '../../stores/supplierStore';
 import type { TeaProduct } from '../../types';
@@ -18,7 +19,7 @@ function ProductThumb({ p }: { p: TeaProduct }) {
   const src = p.mainImages?.[0];
   if (!src || failed) {
     return (
-      <div style={{ width: 70, height: 70, borderRadius: 'var(--radius-sm)', background: 'var(--color-neutral-100)', display: 'flex', alignItems: 'center', justifyContent: 'center', flexShrink: 0 }} title={p.name}>
+      <div style={{ width: 70, height: 70, borderRadius: 'var(--radius-sm)', background: 'var(--color-neutral-100)', display: 'flex', alignItems: 'center', justifyContent: 'center', flexShrink: 0 }} title={productDisplayName(p.name, p.id)}>
         <svg viewBox="0 0 20 20" fill="none" style={{ width: 18, height: 18, color: 'var(--color-neutral-300)' }}>
           <path d="M10 3C6.8 6.5 5 9.2 5 11.4a5 5 0 0010 0C15 9.2 13.2 6.5 10 3z" stroke="currentColor" strokeWidth="1.3" />
         </svg>
@@ -27,9 +28,9 @@ function ProductThumb({ p }: { p: TeaProduct }) {
   }
   return (
     <img
-      src={src} alt={p.name}
+      src={src} alt={productDisplayName(p.name, p.id)}
       onError={() => setFailed(true)}
-      style={{ width: 70, height: 70, objectFit: 'cover', borderRadius: 'var(--radius-sm)', border: '1px solid var(--color-neutral-100)', display: 'block', flexShrink: 0 }}
+      style={{ width: 70, height: 70, minWidth: 70, maxWidth: 70, objectFit: 'cover', borderRadius: 'var(--radius-sm)', border: '1px solid var(--color-neutral-100)', display: 'block', flexShrink: 0, boxSizing: 'border-box' }}
     />
   );
 }
@@ -107,10 +108,10 @@ export default function PartnerCustomers() {
       : suppliers.find((s) => s.terminal.enabled && s.terminal.username === auth?.username);
   }, [suppliers, auth]);
 
-  /** 经营地区：默认合作商注册地址所在的省/市/县 */
-  const [selProv, setSelProv] = useState(partner?.registeredProvince ?? '');
-  const [selCity, setSelCity] = useState(partner?.registeredCity ?? '');
-  const [selDist, setSelDist] = useState(partner?.registeredDistrict ?? '');
+  /** 经营地区：默认全部地区（省/市/区县均为空），可自由切换 */
+  const [selProv, setSelProv] = useState('');
+  const [selCity, setSelCity] = useState('');
+  const [selDist, setSelDist] = useState('');
   const [keyword, setKeyword] = useState('');
   const [selected, setSelected] = useState<CustomerItem | null>(null);
   const [brand, setBrand] = useState('');
@@ -188,7 +189,30 @@ export default function PartnerCustomers() {
       <PageHead
         eyebrow="合作商终端 · 客户池"
         title="客户池"
-        desc="经营地区默认取贵司注册地址所在的省/市/县，可自由切换。展示入合作池范围覆盖当前经营地区的客户（入合作池=是）；点击客户卡片，上方展示平台设置的合作规则（基础要求/订单流程/发货要求/结算规则/推品规则/注意事项），下方展示该客户报品商品与报价（由平台报品报（调）价统一设置）。"
+        desc={(
+          <>
+            {/* 不在客户池的购买需求提示 */}
+            <div
+              role="note"
+              style={{
+                display: 'inline-flex', alignItems: 'center', gap: 6,
+                padding: '3px 10px', marginTop: 4, marginBottom: 8, borderRadius: 6,
+                background: '#FFF8E6', border: '1px solid #F2C46D',
+                color: '#7A4B00', fontSize: 12.5, fontWeight: 600, lineHeight: 1.5,
+              }}
+            >
+              <svg viewBox="0 0 20 20" fill="none" aria-hidden="true" style={{ width: 14, height: 14, flexShrink: 0 }}>
+                <circle cx="10" cy="10" r="8" stroke="#D98B00" strokeWidth="1.8" />
+                <path d="M10 9v5" stroke="#D98B00" strokeWidth="1.8" strokeLinecap="round" />
+                <circle cx="10" cy="6.2" r="1.1" fill="#D98B00" />
+              </svg>
+              <span>如客户不在客户池内，但有购买需求的，请联系客服</span>
+            </div>
+            <div>
+              经营地区默认全部地区，可自由切换。展示入合作池范围覆盖当前经营地区的客户（入合作池=是）；点击客户卡片，上方展示平台设置的合作规则（基础要求/订单流程/发货要求/结算规则/推品规则/注意事项），下方展示该客户报品商品与报价（由平台报品报（调）价统一设置）。
+            </div>
+          </>
+        )}
       />
 
       {/* 经营地区筛选 */}
@@ -241,8 +265,8 @@ export default function PartnerCustomers() {
                   地区：{poolScopeText(cfg)}
                 </div>
                 <div style={{ borderTop: '1px dashed var(--pk-line)', paddingTop: 5, display: 'flex', flexDirection: 'column', gap: 2, fontSize: 11, lineHeight: 1.5 }}>
-                  <span style={{ color: 'var(--pk-ink2)' }} title="客户扣点：扣点模式采购价 = 销售实价 ×（1 − 客户扣点 − 平台扣点〔仅经平台销售〕）">
-                    客户扣点：<strong style={{ color: '#01795D' }}>{c.customerRate !== undefined ? `${c.customerRate}%` : '未设置'}</strong>
+                  <span style={{ color: 'var(--pk-ink2)' }} title="淡茶扣点：扣点模式采购价 = 销售实价 ×（1 − 平台扣点 − 淡茶扣点）">
+                    淡茶扣点：<strong style={{ color: '#01795D' }}>{dachaRateSettingOfCustomer(c, partner?.id) !== null ? `${dachaRateSettingOfCustomer(c, partner?.id)}%` : '未设置'}</strong>
                   </span>
                   <span style={{ color: 'var(--pk-ink3)' }}>差价模式：视具体订单情况</span>
                 </div>
@@ -293,7 +317,7 @@ export default function PartnerCustomers() {
             <div className="pk-panel-title">
               {selected.shortName || selected.name}
               <span style={{ fontSize: 12, fontWeight: 500, color: 'var(--pk-ink3)' }}>
-                {CUSTOMER_TYPE_LABELS[selected.type]} · {selected.level} · 可报商品 {orderableProducts.length} 款 · 报价由平台「报品报（调）价」设置
+                {selected.level} · 可报商品 {orderableProducts.length} 款 · 报价由平台「报品报（调）价」设置
               </span>
             </div>
             <input className="filter-input" placeholder="搜索商品名称..." style={{ width: 180, height: 32, fontSize: 13 }} value={brand} onChange={(e) => setBrand(e.target.value)} />
@@ -364,10 +388,11 @@ export default function PartnerCustomers() {
               {/* 右侧商品列表（分页位于其下方） */}
               <div style={{ flex: 1, minWidth: 0, display: 'flex', flexDirection: 'column', gap: 10 }}>
               <div className="pk-table-panel" style={{ margin: 0 }}>
+              <HScrollBox className="table-wrapper">
                 <table>
                   <thead>
                     <tr>
-                      <th>序号</th><th style={{ width: 82 }}>图片</th><th>商品编号</th><th>客户侧商品编号</th><th>商品名称</th><th>品牌</th><th>分类</th>
+                      <th>序号</th><th style={{ width: 108 }}>图片</th><th>商品编号</th><th>客户侧商品编号</th><th>商品名称</th><th>品牌</th><th>分类</th>
                       <th>市场价</th><th>客户采购价</th>
                     </tr>
                   </thead>
@@ -398,7 +423,7 @@ export default function PartnerCustomers() {
                               </div>
                             )}
                           </td>
-                          <td className="cell-emph">{p.name}</td>
+                          <td className="cell-emph">{productDisplayName(p.name, p.id)}</td>
                           <td>{p.brand}</td>
                           <td className="cell-muted">{p.category}</td>
                           <td className="mono">{money(p.marketPrice)}</td>
@@ -413,6 +438,7 @@ export default function PartnerCustomers() {
                     )}
                   </tbody>
                 </table>
+              </HScrollBox>
               </div>
               {(brandProducts.length > 0) && (
                 <Pagination total={brandProducts.length} page={prodPage} pageSize={prodPageSize} onPage={setProdPage} onPageSize={setProdPageSize} label="款商品" />

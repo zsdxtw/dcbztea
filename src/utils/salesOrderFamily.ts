@@ -12,6 +12,7 @@
  * - 订单状态（4 态）：未处理（尚未送分发，未生成履约单）/ 处理中 / 已办结（全部履约单办结）/ 已取消（全部取消）
  * - 进度聚合：分发进度 / 履约进度 / 结算进度（按履约单维度，x/y 分母为有效履约单数）
  */
+import { compareFulfillmentCodes, fulfillmentNoOf } from './orderCodes';
 import type { ExternalOrder } from '../types';
 import { stageOfOrder } from './fulfillment';
 
@@ -21,7 +22,7 @@ export interface OrderFamily {
   rootCode: string;
   /** 母销售单（parentCode 为空；极端情况下家族无母单时退化为首个子单） */
   mother: ExternalOrder;
-  /** 子履约单（按编号升序：LY01、LY02…） */
+  /** 子履约单（按编号数值升序：LY11、LY12…LY1z、LY21…） */
   children: ExternalOrder[];
   /** 家族全部单（母销售单 + 子履约单） */
   all: ExternalOrder[];
@@ -36,12 +37,21 @@ export function buildFamilies(orders: ExternalOrder[]): OrderFamily[] {
   }
   return [...map.entries()].map(([rootCode, list]) => {
     const mother = list.find((x) => !x.parentCode) ?? list[0];
-    const children = list.filter((x) => x.parentCode).sort((a, b) => a.code.localeCompare(b.code));
+    const children = list.filter((x) => x.parentCode).sort((a, b) => compareFulfillmentCodes(a.code, b.code));
     return { rootCode, mother, children, all: [mother, ...children] };
   }).sort((a, b) => b.mother.entryTime.localeCompare(a.mother.entryTime));
 }
 
 /* ── 履约单单元（默认履约单01 + 拆单后真实子履约单） ── */
+
+/**
+ * 已拆单且自身不再承担履约的母销售单（只作聚合，不在履约类列表出现）。
+ * 注意：部分转出后原单仍保留履约身份（partnerId / path / fulfillment），不属于聚合母单，不会被隐藏。
+ */
+export function isAggregateMother(o: ExternalOrder, orders: ExternalOrder[]): boolean {
+  const hasChild = orders.some((x) => x.parentCode === o.code);
+  return hasChild && !o.partnerId && !o.path && !o.fulfillment;
+}
 
 /**
  * 履约单单元：已送分发的订单按子履约单展示；未拆分的母销售单本身即默认履约单01（虚拟）。
@@ -52,7 +62,7 @@ export interface FulfillmentUnit {
   underlying: ExternalOrder;
   /** 序号（1 起） */
   seq: number;
-  /** 履约单号：未拆分 = 母销售单号 + -LY01；拆分后 = 子履约单号 */
+  /** 履约单号：未拆分 = 母销售单号本身；拆分后 = 子履约单号 */
   code: string;
   /** 是否默认履约单（未拆分，虚拟挂在母销售单上） */
   virtual: boolean;
@@ -65,20 +75,30 @@ export interface FulfillmentUnit {
 /** 推导某销售单（家族）的履约单列表 */
 export function fulfillmentUnitsOf(family: OrderFamily): FulfillmentUnit[] {
   if (family.children.length > 0) {
-    return family.children.map((c, i) => ({
+    const list: Omit<FulfillmentUnit, 'seq'>[] = family.children.map((c) => ({
       underlying: c,
-      seq: i + 1,
       code: c.code,
       virtual: false,
       createdAt: c.history?.[0]?.time ?? c.entryTime,
       amount: c.totalAmount,
     }));
+    /* 方案 A 部分发货/部分退回后：母单仍保留履约身份（原履约单号 LY11 承接未发剩余），作为虚拟履约单与子单一并展示 */
+    if (!isAggregateMother(family.mother, family.all) && (family.mother.partnerId || family.mother.path || family.mother.fulfillment)) {
+      list.push({
+        underlying: family.mother,
+        code: fulfillmentNoOf(family.mother.code, family.mother.parentCode),
+        virtual: true,
+        createdAt: family.mother.entryTime,
+        amount: family.mother.totalAmount,
+      });
+    }
+    return list.sort((a, b) => compareFulfillmentCodes(a.code, b.code)).map((u, i) => ({ ...u, seq: i + 1 }));
   }
   if (family.mother.dispatchState === 'unprocessed') return [];
   return [{
     underlying: family.mother,
     seq: 1,
-    code: family.mother.code + '-LY01',
+    code: fulfillmentNoOf(family.mother.code, family.mother.parentCode),
     virtual: true,
     createdAt: family.mother.entryTime,
     amount: family.mother.totalAmount,
@@ -292,7 +312,7 @@ export const FAMILY_STATE_COLORS = {
   '分发完成': { bg: '#E8F5E9', color: '#01795D' },
   /* 分发状态 5 态 */
   '待分发': { bg: '#FFF3E0', color: '#E65100' },
-  '自营待接单': { bg: '#E3F2FD', color: '#0F64B5' },
+  '自营待接单': { bg: '#FFF4E5', color: '#B26A00' },
   '转派比单中': { bg: '#F3E5F5', color: '#7B1FA2' },
   '转派待接单': { bg: '#E0F2F1', color: '#00695C' },
   '分发已完成': { bg: '#E8F5E9', color: '#01795D' },

@@ -1,8 +1,9 @@
-import { useState } from 'react';
-import { specOfProduct } from '../../utils/productSpec';
+import { useEffect, useMemo, useState } from 'react';
+import { specOfProduct, productDisplayName } from '../../utils/productSpec';
 import { useLocation, useNavigate } from 'react-router-dom';
 import Table from '../../components/common/Table';
 import Button from '../../components/common/Button';
+import Pagination from '../../components/common/Pagination';
 import DetailDrawer, { DrawerSection, InfoGrid, InfoItem } from '../../components/common/DetailDrawer';
 import { PageHead, Pill, CUST_ORDER_STATUS_TONE, getCustomerAuth } from './CustomerUI';
 import { useCustomerStore } from '../../stores/customerStore';
@@ -33,6 +34,8 @@ export default function CustomerOrders() {
 
   const [tab, setTab] = useState('');
   const [keyword, setKeyword] = useState('');
+  const [currentPage, setCurrentPage] = useState(1);
+  const [pageSize, setPageSize] = useState(10);
   const [selected, setSelected] = useState<CustomerOrder | null>(null);
   /** 刚下单的提示 */
   const placedCode = (location.state as { placed?: string } | null)?.placed ?? '';
@@ -42,6 +45,10 @@ export default function CustomerOrders() {
     if (keyword && !o.code.includes(keyword) && !o.items.some(it => it.productName.includes(keyword))) return false;
     return true;
   });
+
+  const paged = useMemo(() => filtered.slice((currentPage - 1) * pageSize, currentPage * pageSize), [filtered, currentPage, pageSize]);
+
+  useEffect(() => { setCurrentPage(1); }, [tab, keyword, pageSize]);
 
   const countOf = (key: string) => key ? orders.filter(o => o.status === key).length : orders.length;
 
@@ -91,10 +98,10 @@ export default function CustomerOrders() {
       <div className="pk-table-panel">
         <Table
           headers={['订单编号', '商品', '件数', '订单金额', '状态', '下单日期', '操作']}
-          rows={filtered.map(o => [
+          rows={paged.map(o => [
             <span key="code" className="cell-mono-emph">{o.code}</span>,
             <span key="prod" className="cell-emph" style={{ whiteSpace: 'nowrap' }}>
-              {o.items[0].productName}{o.items.length > 1 ? ` 等 ${o.items.length} 种` : ''}
+              {productDisplayName(o.items[0].productName, o.items[0].productId)}{o.items.length > 1 ? ` 等 ${o.items.length} 种` : ''}
             </span>,
             <span key="qty" className="mono">{o.items.reduce((sum, it) => sum + it.quantity, 0)} 件</span>,
             <span key="amt" className="mono" style={{ fontWeight: 'var(--font-semibold)', color: 'var(--pk-accent)' }}>¥{o.totalAmount.toLocaleString()}</span>,
@@ -110,6 +117,7 @@ export default function CustomerOrders() {
             </div>,
           ])}
         />
+        <Pagination total={filtered.length} page={currentPage} pageSize={pageSize} onPage={setCurrentPage} onPageSize={setPageSize} label="张订单" />
       </div>
 
       {/* 订单详情抽屉 */}
@@ -155,7 +163,7 @@ export default function CustomerOrders() {
                 <tbody>
                   {current.items.map((it, i) => (
                     <tr key={i}>
-                      <td style={{ fontWeight: 'var(--font-medium)' }}>{it.productName}</td>
+                      <td style={{ fontWeight: 'var(--font-medium)' }}>{productDisplayName(it.productName, it.productId)}</td>
                       <td>{specOfProduct(it.productId, it.spec)}</td>
                       <td className="mono">{it.quantity}</td>
                       <td className="mono">¥{it.price.toLocaleString()}</td>

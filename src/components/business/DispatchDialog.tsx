@@ -1,17 +1,19 @@
 import { useEffect, useMemo, useState } from 'react';
-import { specOfProduct } from '../../utils/productSpec';
+import { productDisplayName, specOfProduct } from '../../utils/productSpec';
 import Button from '../common/Button';
 import SplitDraftBuilder, { type DraftFulfillment, REMAINDER_DRAFT_ID } from './SplitDraftBuilder';
 import { ReportMatchPicker } from './ReportMatchDialog';
 import { useOrderFlowStore } from '../../stores/orderFlowStore';
 import { usePriceStore } from '../../stores/priceStore';
 import { useSupplierStore } from '../../stores/supplierStore';
-import { useCustomerStore, customerRateOf, orderPlatformRate } from '../../stores/customerStore';
+import { customerRateOf, orderPlatformRate } from '../../stores/customerStore';
 import { useScoreStore, getScoreSummary } from '../../stores/scoreStore';
 import { PROVINCE_NAMES, getCities, getDistricts, regionTextOf } from '../../data/regions';
 import { useInventoryStore } from '../../stores/inventoryStore';
-import { commissionPriceOf, dachaRateOf, profitOfCommission } from '../../utils/purchasePricing';
+import { commissionPriceOf, dachaRateSettingOf, profitOfCommission } from '../../utils/purchasePricing';
+import { maxQuoteUnitOf, round2 } from '../../utils/compareScoring';
 import type { ExternalOrder, ExternalOrderItem, RegionScope, SupplierItem } from '../../types';
+import { partnerInRegion } from '../../types';
 
 const money = (n: number) => `¥${n.toLocaleString()}`;
 const PAGE_SIZE = 10;
@@ -24,8 +26,15 @@ interface TabConfig {
   direction: Direction;
   supplierId?: string;
   supplierMode?: CoopMode;
-  floorType?: 'discount' | 'price';
+  /** 比单底价方式：discount=按售价折扣 / unitPrice=逐商品最低单价 */
+  floorType?: 'discount' | 'unitPrice';
+  /** discount 模式的折扣（%） */
   floorValue?: string;
+  /** unitPrice 模式：逐商品最低单价（商品 ID → 输入值） */
+  floorUnitPrices?: Record<string, string>;
+  /** 比单评分权重快照（百分比，合计 100）：报价 / 积分 */
+  wQuote?: number;
+  wScore?: number;
   scope?: { province?: string; city?: string; district?: string };
   /** 报备匹配：人工勾选的报备编号（可多选，转给首家勾选报备的合作商） */
   reportCodes?: string[];
@@ -56,7 +65,6 @@ const partnerTypeLabel = (s: SupplierItem) => (s.types.includes('service') ? '�
 export default function DispatchDialog({ order, mode, onClose, onDone, onGoSplit }: Props) {
   const products = usePriceStore((s) => s.products);
   const suppliers = useSupplierStore((s) => s.suppliers);
-  const customers = useCustomerStore((s) => s.customers);
   const scoreEntries = useScoreStore((s) => s.entries);
   const settings = useOrderFlowStore((s) => s.settings);
   const invBatches = useInventoryStore((s) => s.batches);
@@ -75,8 +83,13 @@ export default function DispatchDialog({ order, mode, onClose, onDone, onGoSplit
   const [direction, setDirection] = useState<Direction>('self');
   const [supplierId, setSupplierId] = useState('');
   const [supplierMode, setSupplierMode] = useState<'' | CoopMode>('');
-  const [floorType, setFloorType] = useState<'discount' | 'price'>('discount');
+  const [floorType, setFloorType] = useState<'discount' | 'unitPrice'>('discount');
   const [floorValue, setFloorValue] = useState('88');
+  /** 比单底价=逐商品最低单价（商品 ID → 输入值） */
+  const [floorUnitPrices, setFloorUnitPrices] = useState<Record<string, string>>({});
+  /** 比单评分权重（百分比，两框联动合计 100）：随本单快照固化 */
+  const [wQuote, setWQuote] = useState(settings.compareWeights.quote);
+  const [wScore, setWScore] = useState(settings.compareWeights.score);
   const [scopeProv, setScopeProv] = useState('');
   const [scopeCity, setScopeCity] = useState('');
   const [scopeDist, setScopeDist] = useState('');
@@ -97,6 +110,9 @@ export default function DispatchDialog({ order, mode, onClose, onDone, onGoSplit
     setSupplierMode(c?.supplierMode ?? '');
     setFloorType(c?.floorType ?? 'discount');
     setFloorValue(c?.floorValue ?? '88');
+    setFloorUnitPrices(c?.floorUnitPrices ?? {});
+    setWQuote(c?.wQuote ?? settings.compareWeights.quote);
+    setWScore(c?.wScore ?? settings.compareWeights.score);
     setScopeProv(c?.scope?.province ?? '');
     setScopeCity(c?.scope?.city ?? '');
     setScopeDist(c?.scope?.district ?? '');
@@ -176,7 +192,7 @@ export default function DispatchDialog({ order, mode, onClose, onDone, onGoSplit
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [order, tabs, selected]);
 
-  /* 转去自营：库存 / 采购缺口（平台可用 = 自有仓 + 寄售；采购取价统一走合作商报价） */
+  /* 转去自营：库存 / 采购缺口（平台可用 = 自有仓 + 寄存；采购取价统一走合作商报价） */
   const selfPlan = useMemo(() => {
     const inv = useInventoryStore.getState();
     return unitItems.map((it) => {
@@ -217,15 +233,38 @@ export default function DispatchDialog({ order, mode, onClose, onDone, onGoSplit
 
   /* ── 指定转派：仅服务商，合作模式由用户选择扣点 / 差价 ── */
   const selSupplier = suppliers.find((s) => s.id === supplierId);
-  /** 淡茶扣点 = 客户扣点 + 平台扣点 */
-  const dachaRate = order ? dachaRateOf(order) : 0;
-  const custRate = order ? customerRateOf(order.customerCode, order.customerName) : 0;
+  /** 淡茶扣点 = 服务商淡茶扣点 + 平台扣点；未配置时为空 */
   const platRate = order ? orderPlatformRate(order) : 0;
-  const hasCustomerRate = useMemo(() => {
-    if (!order) return true;
-    const c = customers.find((x) => (order.customerCode && x.customerCode === order.customerCode) || x.name === order.customerName);
-    return typeof c?.customerRate === 'number';
-  }, [customers, order]);
+  const defaultDachaRate = order ? dachaRateSettingOf(order) : null;
+  const selectedDachaRate = selSupplier ? (order ? dachaRateSettingOf(order, selSupplier.id) : null) : defaultDachaRate;
+  /** 比单最高报价单价 =（1 − 平台扣点 − 淡茶扣点）× 售价（defaultDachaRate 即平台扣点 + 淡茶扣点合计，直接销售平台扣点为 0） */
+  const maxQuoteOf = (it: ExternalOrderItem) => maxQuoteUnitOf(it.price, defaultDachaRate ?? 0);
+
+  /** 比单最高折扣（= 单个商品最高报价 ÷ 售价，各商品扣点一致故相同） */
+  const compareMaxDiscount = useMemo(() => {
+    const it = unitItems[0];
+    if (!it || it.price <= 0) return 0;
+    return round2((maxQuoteOf(it) / it.price) * 100);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [unitItems, defaultDachaRate]);
+
+  /** 参与地区内可参与比单的服务商数量 */
+  const regionSupplierCount = useMemo(() => suppliers.filter((s) => (
+    s.status === 'active'
+    && s.types.includes('service')
+    && partnerInRegion(s, {
+      province: scopeProv || undefined,
+      city: scopeCity || undefined,
+      district: scopeDist || undefined,
+    })
+  )).length, [suppliers, scopeProv, scopeCity, scopeDist]);
+  const dachaRate = selectedDachaRate ?? 0;
+  const custRate = order ? customerRateOf(order.customerCode, order.customerName, selSupplier?.id) : 0;
+  const hasCustomerRate = selectedDachaRate !== null;
+
+  /** 差价模式采购价上限：直接销售 < 销售价；经平台销售 < 销售价 ×（1 − 平台扣点） */
+  const isViaPlatform = order?.salesPath === 'via_platform';
+  const diffCapOf = (it: ExternalOrderItem) => (isViaPlatform ? it.price * (1 - platRate / 100) : it.price);
 
   /** 单行采购价 / 淡茶利润：扣点模式按淡茶扣点计算；差价模式手工输入 */
   const priceRowOf = (it: ExternalOrderItem) => {
@@ -249,6 +288,9 @@ export default function DispatchDialog({ order, mode, onClose, onDone, onGoSplit
     supplierMode: (supplierMode || undefined) as CoopMode | undefined,
     floorType,
     floorValue,
+    floorUnitPrices,
+    wQuote,
+    wScore,
     scope: { province: scopeProv || undefined, city: scopeCity || undefined, district: scopeDist || undefined },
     purchasePrices: manualPrices,
   });
@@ -273,13 +315,38 @@ export default function DispatchDialog({ order, mode, onClose, onDone, onGoSplit
     if (direction === 'assign') {
       if (!supplierId) return '请选择服务商（转派-指定仅支持服务商）';
       if (!supplierMode) return '请选择本单合作模式（扣点 / 差价）';
+      if (selectedDachaRate === null) return '该客户未配置所选服务商的淡茶扣点，请先到「客户 → 扣点设置」配置';
       for (const it of unitItems) {
         const row = priceRowOf(it);
-        if (row.manualRequired && !(row.purchase > 0)) return `请填写「${it.productName}」的采购价`;
+        if (row.manualRequired) {
+          if (!(row.purchase > 0)) return `请填写「${productDisplayName(it.productName, it.productId)}」的采购价`;
+          const cap = diffCapOf(it);
+          if (row.purchase >= cap) {
+            return isViaPlatform
+              ? `「${productDisplayName(it.productName, it.productId)}」采购价需小于销售价 ×（1 − 平台扣点）¥${cap.toFixed(2)}`
+              : `「${productDisplayName(it.productName, it.productId)}」采购价需小于销售价 ¥${it.price}`;
+          }
+        }
       }
     }
     if (direction === 'compare') {
-      if (!(Number(floorValue) > 0)) return '请填写有效底价';
+      if (defaultDachaRate === null) return '该客户未配置淡茶扣点，请先到「客户 → 扣点设置」配置后再发起比单';
+      if (floorType === 'discount') {
+        const v = Number(floorValue);
+        if (!(v > 0 && v < 100)) return '最低报价折扣需大于 0 且小于 100';
+        for (const it of unitItems) {
+          const floorUnit = round2((it.price * v) / 100);
+          if (floorUnit > maxQuoteOf(it)) {
+            return `最低报价不得高于最高报价：商品「${productDisplayName(it.productName, it.productId)}」最低单价 ¥${floorUnit} 高于最高报价 ¥${maxQuoteOf(it)}`;
+          }
+        }
+      } else {
+        for (const it of unitItems) {
+          const u = Number(floorUnitPrices[it.productId]);
+          if (!(u > 0)) return `商品「${productDisplayName(it.productName, it.productId)}」最低单价需大于 0`;
+          if (u > maxQuoteOf(it)) return `最低报价不得高于最高报价：商品「${productDisplayName(it.productName, it.productId)}」最低单价 ¥${u} 高于最高报价 ¥${maxQuoteOf(it)}`;
+        }
+      }
     }
     return '';
   };
@@ -301,7 +368,14 @@ export default function DispatchDialog({ order, mode, onClose, onDone, onGoSplit
       if (mode === 'supplier') {
         for (const it of items) {
           const v = Number(cfg.purchasePrices?.[it.productId]);
-          if (Number.isFinite(v) && v > 0) prices[it.productId] = v;
+          if (!(Number.isFinite(v) && v > 0)) return `请填写「${productDisplayName(it.productName, it.productId)}」的采购价`;
+          const cap = diffCapOf(it);
+          if (v >= cap) {
+            return isViaPlatform
+              ? `「${productDisplayName(it.productName, it.productId)}」采购价需小于销售价 ×（1 − 平台扣点）¥${cap.toFixed(2)}`
+              : `「${productDisplayName(it.productName, it.productId)}」采购价需小于销售价 ¥${it.price}`;
+          }
+          prices[it.productId] = v;
         }
       }
       const r = store.getState().assignPartner(
@@ -311,13 +385,27 @@ export default function DispatchDialog({ order, mode, onClose, onDone, onGoSplit
       return r.ok ? '' : r.msg;
     }
     if (cfg.direction === 'compare') {
-      const v = Number(cfg.floorValue);
-      if (!(v > 0)) return '底价无效';
       const region: RegionScope | undefined = cfg.scope && (cfg.scope.province || cfg.scope.city || cfg.scope.district)
         ? cfg.scope
         : undefined;
-      // 比单固定：仅服务商 · 扣点模式
-      const r = store.getState().startCompare(targetId, { type: cfg.floorType ?? 'discount', value: v }, region);
+      // 比单固定：仅服务商 · 扣点模式；权重随本单快照固化；底价按折扣或逐商品最低单价
+      const floorRule = cfg.floorType === 'unitPrice'
+        ? {
+            type: 'unitPrice' as const,
+            value: 0,
+            unitPrices: Object.fromEntries(
+              items
+                .map((it) => [it.productId, Number(cfg.floorUnitPrices?.[it.productId])] as const)
+                .filter(([, u]) => Number.isFinite(u) && u > 0),
+            ),
+          }
+        : { type: 'discount' as const, value: Number(cfg.floorValue) || 0 };
+      const r = store.getState().startCompare(
+        targetId,
+        floorRule,
+        { quote: cfg.wQuote ?? 70, score: cfg.wScore ?? 30 },
+        region,
+      );
       return r.ok ? '' : r.msg;
     }
     const r = store.getState().matchReportManual(targetId, cfg.reportCodes ?? []);
@@ -399,7 +487,7 @@ export default function DispatchDialog({ order, mode, onClose, onDone, onGoSplit
         if (err) { setNoticeOk(false); setNotice(`「${labelOf(REMAINDER_DRAFT_ID)}」分发失败：${err}`); return; }
         onDone('已整单分发（该销售单即一张履约单）');
       } else {
-        onDone(`已生成 1 张履约单（${o.code}-LY01），进入待分发`);
+        onDone(`已生成 1 张履约单（${o.code}），进入待分发`);
       }
       onClose();
       return;
@@ -453,9 +541,11 @@ export default function DispatchDialog({ order, mode, onClose, onDone, onGoSplit
         <div className="category-dialog" onClick={(e) => e.stopPropagation()} style={{ width: 980, maxWidth: '94vw', height: '90vh', padding: 0, display: 'flex', flexDirection: 'column', overflow: 'hidden' }}>
           <div style={{ padding: 'var(--space-4) var(--space-5) var(--space-3)', borderBottom: '1px solid var(--color-neutral-100)', flexShrink: 0 }}>
             <div style={{ fontSize: 'var(--text-lg)', fontWeight: 'var(--font-semibold)' }}>分发 · {order.code}</div>
-            <div style={{ fontSize: 'var(--text-sm)', color: 'var(--color-neutral-500)', marginTop: 2 }}>
-              {order.customerName} · {regionTextOf(order.customerRegion, order.receiverAddress)} · {money(order.totalAmount)} · 当前分发单元：
-              <strong> {currentTab?.label ?? '整单'}</strong>
+            <div style={{ fontSize: 'var(--text-sm)', color: 'var(--color-module-current-base)', marginTop: 2 }}>
+              {order.customerName} · {regionTextOf(order.customerRegion, order.receiverAddress)} ·{' '}
+              <strong>{order.salesPath === 'via_platform' ? `经平台销售（${order.platformCustomerName ?? '—'}）` : '直接销售'}</strong>
+              {' · '}
+              <strong>{money(order.totalAmount)}</strong>
               <span style={{ marginLeft: 8 }}>{mode === 'sales' ? '已预确定' : '已确定'} {confirmedIds.length} / {tabs.length} 张</span>
             </div>
           </div>
@@ -484,7 +574,7 @@ export default function DispatchDialog({ order, mode, onClose, onDone, onGoSplit
                 />
                 <div style={{ marginTop: 'var(--space-2)', fontSize: 'var(--text-xs)', color: 'var(--color-neutral-400)' }}>
                   {drafts.length === 0
-                    ? `未拆出履约单 TAB：确认后整个销售单作为一张履约单（${order.code}-LY01）；未预确定分发方式的进入待分发。`
+                    ? `未拆出履约单 TAB：确认后整个销售单作为一张履约单（${order.code}）；未预确定分发方式的进入待分发。`
                     : '剩余部分以虚线 TAB 排在末尾，可与其他 TAB 分别预确定分发方式；未预确定的履约单确认后进入待分发。'}
                 </div>
               </>
@@ -511,14 +601,15 @@ export default function DispatchDialog({ order, mode, onClose, onDone, onGoSplit
             {direction === 'self' && (
               <div>
                 <div style={{ fontSize: 'var(--text-sm)', color: 'var(--color-neutral-500)', marginBottom: 'var(--space-2)', lineHeight: 1.7 }}>
-                  自营仓优先发货，库存不足部分按以销定采生成采购需求。
+                  选择自营后订单进入<strong>自营待接单</strong>，由自营在自营工作台「订单处理 › 自营订单」<strong>接单</strong>后决定出库发货（选仓选商品）与以销定采（选商品数量、是否允许直发）；
+                  供货方与直发 / 入库数量由后台采购在生成采购单时确定。下表为库存分布参考。
                 </div>
                 <table className="detail-inline-table">
                   <thead><tr><th>商品名称</th><th>订单数量</th><th>当前库存</th><th>仓库分布</th><th>需采购</th><th>市场价</th></tr></thead>
                   <tbody>
                     {selfPlan.map((r) => (
                       <tr key={r.it.productId}>
-                        <td style={{ fontWeight: 'var(--font-medium)' }}>{r.it.productName}</td>
+                        <td style={{ fontWeight: 'var(--font-medium)' }}>{productDisplayName(r.it.productName, r.it.productId)}</td>
                         <td className="mono">{r.it.quantity}</td>
                         <td className="mono" style={{ color: r.stock > 0 ? '#01795D' : '#C62828' }}>{r.stock}</td>
                         <td style={{ fontSize: 'var(--text-sm)' }}>{r.wh.length ? r.wh.map((w) => `${w.warehouseName} ${w.qty}`).join(' / ') : '—'}</td>
@@ -613,13 +704,13 @@ export default function DispatchDialog({ order, mode, onClose, onDone, onGoSplit
 
                     {supplierMode === 'service' && (
                       <div style={{ fontSize: 'var(--text-xs)', color: 'var(--color-neutral-500)', marginBottom: 'var(--space-2)' }}>
-                        客户扣点 {custRate}% · 平台扣点 {platRate}% · 淡茶扣点 {dachaRate}% · 采购价 = 销售实价 ×（1 − 淡茶扣点）
-                        {!hasCustomerRate && <span style={{ color: '#B26A00' }}>（该客户未设置客户扣点，采购价暂无扣点空间）</span>}
+                        服务商淡茶扣点 {custRate}% · 平台扣点 {platRate}% · 客户扣点 {selectedDachaRate !== null ? `${dachaRate}%` : '未配置'} · 结算价 = 销售实价 ×（1 − 客户扣点）
+                        {!hasCustomerRate && <span style={{ color: '#B26A00' }}>（该客户未配置所选服务商的淡茶扣点，请先到扣点设置配置）</span>}
                       </div>
                     )}
                     {supplierMode === 'supplier' && (
                       <div style={{ fontSize: 'var(--text-xs)', color: 'var(--color-neutral-500)', marginBottom: 'var(--space-2)' }}>
-                        差价模式：请逐行手工输入采购价（必填）。
+                        差价模式：请逐行手工输入采购价（必填）；{isViaPlatform ? `采购价需小于销售价 ×（1 − 平台扣点 ${platRate}%）` : '采购价需小于销售价'}。
                       </div>
                     )}
 
@@ -636,7 +727,7 @@ export default function DispatchDialog({ order, mode, onClose, onDone, onGoSplit
                             const row = priceRowOf(it);
                             return (
                               <tr key={it.productId}>
-                                <td style={{ fontWeight: 'var(--font-medium)' }}>{it.productName}<span style={{ color: 'var(--color-neutral-400)', marginLeft: 4, fontSize: 'var(--text-xs)' }}>{specOfProduct(it.productId, it.spec)}</span></td>
+                                <td style={{ fontWeight: 'var(--font-medium)' }}>{productDisplayName(it.productName, it.productId)}<span style={{ color: 'var(--color-neutral-400)', marginLeft: 4, fontSize: 'var(--text-xs)' }}>{specOfProduct(it.productId, it.spec)}</span></td>
                                 <td className="mono">{it.quantity}</td>
                                 <td className="mono">{money(it.price)}</td>
                                 <td>
@@ -667,53 +758,11 @@ export default function DispatchDialog({ order, mode, onClose, onDone, onGoSplit
 
             {direction === 'compare' && (
               <div>
-                <div style={{ padding: 'var(--space-2) var(--space-3)', background: 'var(--color-module-current-lightest)', borderRadius: 'var(--radius-md)', fontSize: 'var(--text-sm)', color: 'var(--color-neutral-600)', marginBottom: 'var(--space-3)' }}>
-                  比单固定：<strong>仅服务商参加 · 扣点模式</strong>。采购价 = 比单报价 ×（1 − 淡茶扣点），淡茶扣点 = 客户扣点 + 平台扣点（直接销售平台扣点为 0）。
+                <div style={{ padding: 'var(--space-2) var(--space-3)', background: 'var(--color-module-current-lightest)', borderRadius: 'var(--radius-md)', fontSize: 'var(--text-sm)', color: 'var(--color-neutral-600)', marginBottom: 'var(--space-3)', lineHeight: 1.8 }}>
+                  比单固定：<strong>仅服务商参加</strong>。最高报价 = 售价 ×（1 − 平台扣点 − 淡茶扣点）{defaultDachaRate !== null ? `（本单扣点合计 ${defaultDachaRate}%）` : ''}，直接销售平台扣点按 0 计，随比单发起快照固化；
+                  比单路径下向服务商的<strong>采购价 / 结算价即比单报价</strong>，淡茶利润 = 销售单价 ×（1 − 平台扣点）− 报价（直接销售平台扣点按 0 计）。
                 </div>
-                <div style={{ display: 'flex', gap: 'var(--space-3)', alignItems: 'flex-end', flexWrap: 'wrap', marginBottom: 'var(--space-3)' }}>
-                  <div>
-                    <label className="drawer-label">底价方式</label>
-                    <select className="filter-select" value={floorType} onChange={(e) => setFloorType(e.target.value as 'discount' | 'price')}>
-                      <option value="discount">按折扣</option>
-                      <option value="price">按具体价格</option>
-                    </select>
-                  </div>
-                  <div>
-                    <label className="drawer-label">{floorType === 'discount' ? '最低折扣（%）' : '最低价格（元）'}</label>
-                    <input className="filter-input mono" type="number" min={1} value={floorValue} onChange={(e) => setFloorValue(e.target.value)} style={{ width: 140 }} />
-                  </div>
-                  <div>
-                    <label className="drawer-label">报名时长（分钟）</label>
-                    <input
-                      className="filter-input mono" type="number" min={1} value={settings.compareMinutes}
-                      onChange={(e) => store.getState().updateSettings({ compareMinutes: Math.max(1, Number(e.target.value) || 30) })}
-                      style={{ width: 120 }}
-                    />
-                  </div>
-                  <div>
-                    <label className="drawer-label">评分权重（报价 / 积分）</label>
-                    <div style={{ display: 'flex', gap: 'var(--space-2)' }}>
-                      <input
-                        className="filter-input mono" type="number" min={0} max={10} value={settings.compareWeights.quote}
-                        onChange={(e) => store.getState().updateSettings({
-                          compareWeights: { ...settings.compareWeights, quote: Math.max(0, Number(e.target.value) || 0) },
-                        })}
-                        style={{ width: 80 }}
-                      />
-                      <input
-                        className="filter-input mono" type="number" min={0} max={10} value={settings.compareWeights.score}
-                        onChange={(e) => store.getState().updateSettings({
-                          compareWeights: { ...settings.compareWeights, score: Math.max(0, Number(e.target.value) || 0) },
-                        })}
-                        style={{ width: 80 }}
-                      />
-                    </div>
-                  </div>
-                  <div style={{ fontSize: 'var(--text-sm)', color: 'var(--color-neutral-500)', flex: 1, minWidth: 200 }}>
-                    评分 = 报价 {settings.compareWeights.quote}0% + 积分 {settings.compareWeights.score}0%，调整后立即生效。
-                  </div>
-                </div>
-                <div style={{ display: 'flex', gap: 'var(--space-2)', alignItems: 'center', flexWrap: 'wrap' }}>
+                <div style={{ display: 'flex', gap: 'var(--space-2)', alignItems: 'center', flexWrap: 'wrap', marginBottom: 'var(--space-3)' }}>
                   <span style={{ fontSize: 'var(--text-sm)', fontWeight: 'var(--font-medium)' }}>参与地区：</span>
                   <select className="filter-select" value={scopeProv} onChange={(e) => { setScopeProv(e.target.value); setScopeCity(''); setScopeDist(''); }}>
                     <option value="">全部省份</option>
@@ -727,7 +776,116 @@ export default function DispatchDialog({ order, mode, onClose, onDone, onGoSplit
                     <option value="">全部区县</option>
                     {scopeDistOpts.map((d) => <option key={d} value={d}>{d}</option>)}
                   </select>
+                  <span style={{ marginLeft: 'auto', fontSize: 'var(--text-sm)', color: 'var(--color-neutral-600)' }}>
+                    该区域有 <strong className="mono" style={{ color: '#C62828' }}>{regionSupplierCount}</strong> 家服务商
+                  </span>
                 </div>
+                <div style={{ display: 'flex', gap: 'var(--space-5)', alignItems: 'flex-end', flexWrap: 'wrap', marginBottom: 'var(--space-3)' }}>
+                  <div>
+                    <label className="drawer-label">评分权重（合计 100%）</label>
+                    <div style={{ display: 'flex', gap: 'var(--space-2)', alignItems: 'center' }}>
+                      <input
+                        className="filter-input mono" type="number" min={0} max={100} value={wQuote}
+                        title="报价得分权重（%）"
+                        onChange={(e) => {
+                          const v = Math.min(100, Math.max(0, Math.round(Number(e.target.value) || 0)));
+                          setWQuote(v); setWScore(100 - v);
+                        }}
+                        style={{ width: 74 }}
+                      />
+                      <span style={{ fontSize: 'var(--text-xs)', color: 'var(--color-neutral-400)' }}>报价 /</span>
+                      <input
+                        className="filter-input mono" type="number" min={0} max={100} value={wScore}
+                        title="积分得分权重（%）"
+                        onChange={(e) => {
+                          const v = Math.min(100, Math.max(0, Math.round(Number(e.target.value) || 0)));
+                          setWScore(v); setWQuote(100 - v);
+                        }}
+                        style={{ width: 74 }}
+                      />
+                      <span style={{ fontSize: 'var(--text-xs)', color: 'var(--color-neutral-400)' }}>积分（%）</span>
+                    </div>
+                  </div>
+                  <div>
+                    <label className="drawer-label">报名时长（分钟）</label>
+                    <input
+                      className="filter-input mono" type="number" min={1} value={settings.compareMinutes}
+                      onChange={(e) => store.getState().updateSettings({ compareMinutes: Math.max(1, Number(e.target.value) || 30) })}
+                      style={{ width: 120 }}
+                    />
+                  </div>
+                </div>
+                <div style={{ display: 'flex', gap: 'var(--space-3)', alignItems: 'flex-end', flexWrap: 'wrap', marginBottom: 'var(--space-2)' }}>
+                  <div>
+                    <label className="drawer-label">最低报价设置</label>
+                    <select className="filter-select" value={floorType} onChange={(e) => setFloorType(e.target.value as 'discount' | 'unitPrice')}>
+                      <option value="discount">按售价折扣</option>
+                      <option value="unitPrice">按输入价格</option>
+                    </select>
+                  </div>
+                  {floorType === 'discount' ? (
+                    <>
+                      <div>
+                        <label className="drawer-label">最低报价折扣（%）</label>
+                        <input className="filter-input mono" type="number" min={1} max={99} value={floorValue} onChange={(e) => setFloorValue(e.target.value)} style={{ width: 140 }} />
+                      </div>
+                      <div style={{ paddingBottom: 7, fontSize: 'var(--text-sm)', color: 'var(--color-neutral-600)' }}>
+                        最高报价折扣：<strong className="mono" style={{ color: '#C62828' }}>{compareMaxDiscount}%</strong>
+                      </div>
+                    </>
+                  ) : (
+                    <div style={{ paddingBottom: 7, fontSize: 'var(--text-sm)', color: 'var(--color-neutral-500)' }}>
+                      最低报价：在下方列表中逐商品输入单价
+                    </div>
+                  )}
+                </div>
+                <div style={{ fontSize: 'var(--text-sm)', color: 'var(--color-neutral-500)', marginBottom: 'var(--space-2)' }}>
+                  总分（10 分制）= 报价得分 × {wQuote}% + 积分得分 × {wScore}%，<strong>随本单快照固化</strong>；到时自动按商品评分定标。
+                  {floorType === 'discount' ? ` 各商品最低报价单价 = 售价 × ${floorValue}%；` : ' 各商品最低报价单价在下方列表中逐商品输入；'}报名按商品单价，单价区间 = 最低报价 ~ 最高报价。
+                </div>
+                <table className="detail-inline-table" style={{ marginTop: 'var(--space-2)' }}>
+                  <thead>
+                    <tr>
+                      <th>商品</th><th>数量</th><th>售价</th><th>最高报价（元）</th>
+                      <th>最低报价（元）</th>
+                      <th>最低报价折扣</th>
+                    </tr>
+                  </thead>
+                  <tbody>
+                    {unitItems.map((it) => {
+                      const maxQ = maxQuoteOf(it);
+                      const v = Number(floorValue);
+                      const u = floorType === 'discount'
+                        ? round2((it.price * v) / 100)
+                        : Number(floorUnitPrices[it.productId]);
+                      const okU = floorType === 'discount'
+                        ? (v > 0 && v < 100 && u > 0 && u <= maxQ)
+                        : (Number.isFinite(u) && u > 0 && u <= maxQ);
+                      const discountPct = it.price > 0 && u > 0 ? round2((u / it.price) * 100) : 0;
+                      return (
+                        <tr key={it.productId}>
+                          <td style={{ fontWeight: 'var(--font-medium)' }}>{productDisplayName(it.productName, it.productId)}<span style={{ color: 'var(--color-neutral-400)', marginLeft: 4, fontSize: 'var(--text-xs)' }}>{specOfProduct(it.productId, it.spec)}</span></td>
+                          <td className="mono">{it.quantity}</td>
+                          <td className="mono">{money(it.price)}</td>
+                          <td className="mono">{money(maxQ)}</td>
+                          {floorType === 'discount' ? (
+                            <td className="mono" style={{ color: okU ? undefined : '#C62828' }}>{u > 0 ? money(u) : '—'}</td>
+                          ) : (
+                            <td>
+                              <input
+                                className="filter-input mono" type="number" min={0} step="0.01" placeholder={`不高于 ${maxQ}`}
+                                value={floorUnitPrices[it.productId] ?? ''}
+                                onChange={(e) => setFloorUnitPrices((m) => ({ ...m, [it.productId]: e.target.value }))}
+                                style={{ width: 130, borderColor: floorUnitPrices[it.productId] !== undefined && !okU ? '#C62828' : undefined }}
+                              />
+                            </td>
+                          )}
+                          <td className="mono" style={{ color: okU ? undefined : '#C62828' }}>{discountPct > 0 ? `${discountPct}%` : '—'}</td>
+                        </tr>
+                      );
+                    })}
+                  </tbody>
+                </table>
               </div>
             )}
 
@@ -736,8 +894,8 @@ export default function DispatchDialog({ order, mode, onClose, onDone, onGoSplit
                 <div style={{ padding: 'var(--space-3) var(--space-4)', background: 'var(--color-module-current-lightest)', borderRadius: 'var(--radius-md)', fontSize: 'var(--text-sm)', color: 'var(--color-neutral-600)', lineHeight: 1.8, marginBottom: 'var(--space-3)' }}>
                   报备匹配由<strong>人工处理</strong>：下方直接展示全部已通过的报备记录（订单报备 / 商品报备 / 地区报备），请人工勾选命中的报备。
                   {mode === 'sales'
-                    ? '勾选报备后点击「预确定」锁定该履约单 TAB；确认拆单时同步转出报备合作商。'
-                    : '点击底部「确认分发」后整单直接转出至所选报备合作商。'}
+                    ? '勾选报备后点击「预确定」锁定该履约单 TAB；确认拆单时同步转出报备服务商。'
+                    : '点击底部「确认分发」后整单直接转出至所选报备服务商。'}
                   无货源订单报备确认后订单退回待分发，由平台自营或转派服务商。
                 </div>
                 <ReportMatchPicker

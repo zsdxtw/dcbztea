@@ -3,10 +3,19 @@ import ContentHeader from '../../components/layout/ContentHeader';
 import Card from '../../components/common/Card';
 import Table from '../../components/common/Table';
 import Button from '../../components/common/Button';
+import Pagination from '../../components/common/Pagination';
 import StatusTag from '../../components/common/StatusTag';
 import { useSupplierStore } from '../../stores/supplierStore';
 import { brandItems } from '../../data/brands';
 import type { NewArrivalReminder, NewArrivalStatus } from '../../types';
+import { productDisplayName } from '../../utils/productSpec';
+
+/** 新品提醒商品展示名：统一显示为 [品牌名]商品名称 */
+const reminderDisplayName = (r: NewArrivalReminder) => {
+  const name = productDisplayName(r.productName);
+  if (name !== r.productName) return name;
+  return /^\[[^\]]+\]/.test(r.productName) ? name : `[${r.brand}]${r.productName}`;
+};
 
 /** 状态 → StatusTag 映射 */
 const statusTag = (status: NewArrivalStatus) => {
@@ -31,6 +40,8 @@ export default function CooperationNewArrivals() {
   const [statusTab, setStatusTab] = useState<'' | NewArrivalStatus>('');
   const [keyword, setKeyword] = useState('');
   const [filterBrand, setFilterBrand] = useState('');
+  const [currentPage, setCurrentPage] = useState(1);
+  const [pageSize, setPageSize] = useState(10);
   const [dialog, setDialog] = useState<HandleDialog | null>(null);
   const [toast, setToast] = useState('');
 
@@ -55,6 +66,11 @@ export default function CooperationNewArrivals() {
     return true;
   }), [arrivalReminders, statusTab, filterBrand, keyword]);
 
+  const paged = useMemo(
+    () => filtered.slice((currentPage - 1) * pageSize, currentPage * pageSize),
+    [filtered, currentPage, pageSize],
+  );
+
   const openDialog = (reminder: NewArrivalReminder, action: 'listed' | 'dismissed') => {
     setDialog({ reminder, action, note: action === 'listed' ? '已上架至商品管理' : '' });
   };
@@ -63,8 +79,8 @@ export default function CooperationNewArrivals() {
     if (!dialog) return;
     handleArrivalReminder(dialog.reminder.id, dialog.action, dialog.note.trim());
     setToast(dialog.action === 'listed'
-      ? `已标记「${dialog.reminder.productName}」为已上架`
-      : `已忽略「${dialog.reminder.productName}」的提醒`);
+      ? `已标记「${reminderDisplayName(dialog.reminder)}」为已上架`
+      : `已忽略「${reminderDisplayName(dialog.reminder)}」的提醒`);
     setDialog(null);
     window.setTimeout(() => setToast(''), 2600);
   };
@@ -80,22 +96,22 @@ export default function CooperationNewArrivals() {
       <div className="content-body">
         {/* 状态 Tab 卡片 */}
         <div style={{ display: 'flex', gap: 'var(--space-3)', marginBottom: 'var(--space-4)' }}>
-          <button className={`tab-card-simple${statusTab === '' ? ' active' : ''}`} onClick={() => setStatusTab('')}>
+          <button className={`tab-card-simple${statusTab === '' ? ' active' : ''}`} onClick={() => { setStatusTab(''); setCurrentPage(1); }}>
             <svg viewBox="0 0 20 20" fill="none" style={{ width: 15, height: 15 }}><path d="M10 3a5 5 0 015 5v3l2 2H3l2-2V8a5 5 0 015-5z" stroke="currentColor" strokeWidth="1.3" strokeLinejoin="round"/><path d="M8 15a2 2 0 004 0" stroke="currentColor" strokeWidth="1.3"/></svg>
             全部提醒
             <span className="tab-card-simple-count">{counts.all} 条</span>
           </button>
-          <button className={`tab-card-simple${statusTab === 'pending' ? ' active' : ''}`} onClick={() => setStatusTab('pending')}>
+          <button className={`tab-card-simple${statusTab === 'pending' ? ' active' : ''}`} onClick={() => { setStatusTab('pending'); setCurrentPage(1); }}>
             <svg viewBox="0 0 20 20" fill="none" style={{ width: 15, height: 15 }}><circle cx="10" cy="10" r="7" stroke="currentColor" strokeWidth="1.3"/><path d="M10 6v4l2.5 1.5" stroke="currentColor" strokeWidth="1.3" strokeLinecap="round"/></svg>
             待处理
             <span className="tab-card-simple-count">{counts.pending} 条</span>
           </button>
-          <button className={`tab-card-simple${statusTab === 'listed' ? ' active' : ''}`} onClick={() => setStatusTab('listed')}>
+          <button className={`tab-card-simple${statusTab === 'listed' ? ' active' : ''}`} onClick={() => { setStatusTab('listed'); setCurrentPage(1); }}>
             <svg viewBox="0 0 20 20" fill="none" style={{ width: 15, height: 15 }}><circle cx="10" cy="10" r="7" stroke="currentColor" strokeWidth="1.3"/><path d="M7 10l2 2 4-4" stroke="currentColor" strokeWidth="1.3" strokeLinecap="round" strokeLinejoin="round"/></svg>
             已上架
             <span className="tab-card-simple-count">{counts.listed} 条</span>
           </button>
-          <button className={`tab-card-simple${statusTab === 'dismissed' ? ' active' : ''}`} onClick={() => setStatusTab('dismissed')}>
+          <button className={`tab-card-simple${statusTab === 'dismissed' ? ' active' : ''}`} onClick={() => { setStatusTab('dismissed'); setCurrentPage(1); }}>
             <svg viewBox="0 0 20 20" fill="none" style={{ width: 15, height: 15 }}><path d="M4 4l12 12M16 4L4 16" stroke="currentColor" strokeWidth="1.3" strokeLinecap="round"/></svg>
             已忽略
             <span className="tab-card-simple-count">{counts.dismissed} 条</span>
@@ -108,9 +124,9 @@ export default function CooperationNewArrivals() {
             className="filter-input"
             placeholder="搜索提醒编号、商品名称、合作商、提报人..."
             value={keyword}
-            onChange={e => setKeyword(e.target.value)}
+            onChange={e => { setKeyword(e.target.value); setCurrentPage(1); }}
           />
-          <select className="filter-select" value={filterBrand} onChange={e => setFilterBrand(e.target.value)}>
+          <select className="filter-select" value={filterBrand} onChange={e => { setFilterBrand(e.target.value); setCurrentPage(1); }}>
             <option value="">全部品牌</option>
             {reminderBrands.map(b => <option key={b} value={b}>{b}</option>)}
           </select>
@@ -125,10 +141,10 @@ export default function CooperationNewArrivals() {
           ) : (
           <Table
             headers={['提醒编号', '品牌', '商品名称', '电商平台链接', '提报合作商', '提报人', '提报时间', '状态', '处理备注', '操作']}
-            rows={filtered.map(r => [
+            rows={paged.map(r => [
               <span className="cell-mono-emph">{r.code}</span>,
               <span className="cell-emph">{r.brand}</span>,
-              <span className="cell-emph" title={r.productName}>{r.productName}</span>,
+              <span className="cell-emph" title={reminderDisplayName(r)}>{reminderDisplayName(r)}</span>,
               <a
                 href={r.productUrl}
                 target="_blank"
@@ -158,6 +174,7 @@ export default function CooperationNewArrivals() {
             ])}
           />
           )}
+          <Pagination total={filtered.length} page={currentPage} pageSize={pageSize} onPage={setCurrentPage} onPageSize={setPageSize} label="条提醒" />
         </Card>
 
         <div style={{ fontSize: 'var(--text-xs)', color: 'var(--color-neutral-400)', marginTop: 'var(--space-3)', lineHeight: 1.7 }}>
@@ -173,7 +190,7 @@ export default function CooperationNewArrivals() {
                 {dialog.action === 'listed' ? '标记为已上架' : '忽略该提醒'}
               </h3>
               <div style={{ fontSize: 'var(--text-xs)', color: 'var(--color-text-tertiary)', marginBottom: 'var(--space-4)' }}>
-                {dialog.reminder.code} · {dialog.reminder.brand} · {dialog.reminder.productName} · 提报方：{dialog.reminder.supplierName}
+                {dialog.reminder.code} · {dialog.reminder.brand} · {reminderDisplayName(dialog.reminder)} · 提报方：{dialog.reminder.supplierName}
               </div>
               <label className="drawer-label" style={{ display: 'block', marginBottom: 6 }}>处理备注</label>
               <textarea

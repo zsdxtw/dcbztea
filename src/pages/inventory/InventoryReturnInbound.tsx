@@ -10,6 +10,7 @@ import Button from '../../components/common/Button';
 import { useReturnStore } from '../../stores/returnStore';
 import { useInventoryStore } from '../../stores/inventoryStore';
 import { teaProducts } from '../../data/teaProducts';
+import { productDisplayName } from '../../utils/productSpec';
 
 const today = () => new Date().toISOString().slice(0, 10);
 
@@ -71,7 +72,7 @@ export default function InventoryReturnInbound() {
               <span key="c" className="cell-mono-emph">{r.code}</span>,
               <span key="o" className="mono" style={{ fontSize: 'var(--text-sm)' }}>{r.sourceOrderCode}</span>,
               <span key="cu" style={{ fontSize: 'var(--text-sm)' }}>{r.customerName}</span>,
-              <span key="i" style={{ fontSize: 'var(--text-sm)' }}>{r.items.map((it) => `${it.productName}×${it.quantity}`).join('、')}</span>,
+              <span key="i" style={{ fontSize: 'var(--text-sm)' }}>{r.items.map((it) => `${productDisplayName(it.productName, it.productId)}×${it.quantity}`).join('、')}</span>,
               <span key="s" style={{ fontSize: 'var(--text-sm)' }}>{r.solution === 'refund' ? '退款' : '换货'}</span>,
               <span key="l" style={{ fontSize: 'var(--text-sm)' }}>{r.returnLogistics ? `${r.returnLogistics.company} ${r.returnLogistics.trackingNo}` : '—'}</span>,
               <span key="st" style={{ padding: '2px 8px', borderRadius: 'var(--radius-full)', fontSize: 'var(--text-xs)', background: '#E1F5FE', color: '#0277BD' }}>待质检</span>,
@@ -84,14 +85,14 @@ export default function InventoryReturnInbound() {
 
       {current && (
         <div className="category-dialog-overlay" onClick={() => setInspecting(null)}>
-          <div className="category-dialog" onClick={(e) => e.stopPropagation()} style={{ width: 900, maxWidth: '94vw', maxHeight: '90vh', overflowY: 'auto' }}>
+          <div className="category-dialog" onClick={(e) => e.stopPropagation()} style={{ width: 900, maxWidth: '94vw', height: '90vh', maxHeight: 'calc(100vh - 48px)', overflowY: 'auto' }}>
             <div style={{ fontSize: 'var(--text-lg)', fontWeight: 'var(--font-semibold)', marginBottom: 'var(--space-2)' }}>退货质检入库 · {current.code}</div>
             <table className="detail-inline-table" style={{ marginBottom: 'var(--space-3)' }}>
               <thead><tr><th>商品</th><th>退货数量</th><th>良品</th><th>次品</th><th>批次号</th><th>生产日期</th></tr></thead>
               <tbody>
                 {lines.map((l, i) => (
                   <tr key={l.productId + i}>
-                    <td style={{ fontWeight: 'var(--font-medium)' }}>{l.productName}</td>
+                    <td style={{ fontWeight: 'var(--font-medium)' }}>{productDisplayName(l.productName, l.productId)}</td>
                     <td className="mono">{l.qty}</td>
                     <td><input className="filter-input mono" style={{ width: 80 }} type="number" min={0} value={l.good} onChange={(e) => setLines((ls) => ls.map((x, j) => (j === i ? { ...x, good: e.target.value } : x)))} /></td>
                     <td><input className="filter-input mono" style={{ width: 80 }} type="number" min={0} value={l.bad} onChange={(e) => setLines((ls) => ls.map((x, j) => (j === i ? { ...x, bad: e.target.value } : x)))} /></td>

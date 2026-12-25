@@ -1,24 +1,25 @@
 import { useMemo, useState, useEffect, type ReactNode } from 'react';
-import { useCustomerStore, customerPlatformRate } from '../../stores/customerStore';
+import { useCustomerStore, platformDeductionOf, platformRateSettingOf } from '../../stores/customerStore';
 import { CUSTOMER_TYPE_LABELS } from '../../data/customers';
 import { useNavigate } from 'react-router-dom';
 import ContentHeader from '../../components/layout/ContentHeader';
 import Card from '../../components/common/Card';
 import Button from '../../components/common/Button';
+import { ZoomImage } from '../../components/common/ZoomImage';
 import { useOrderFlowStore } from '../../stores/orderFlowStore';
 import { usePriceStore, effectiveCustomerQuote } from '../../stores/priceStore';
 import { calcPlatformNetPrice } from '../../data/prices';
 import { productCategoryLabels } from '../../data/productCategories';
-import { specOfProduct, specWithBox } from '../../utils/productSpec';
+import { productDisplayName, specOfProduct, specWithBox } from '../../utils/productSpec';
 import { getSalesDefaultPrice, getPersonalMinPrice } from '../../data/prices';
 import { PROVINCE_NAMES, getCityNames, getDistricts } from '../../data/regions';
-import type { ExternalOrder, ExternalOrderItem } from '../../types';
+import type { ExternalOrder, ExternalOrderItem, PartnerDeliveryMode } from '../../types';
 
 const money = (n: number) => `¥${n.toLocaleString()}`;
 
 const DIRECT_TYPES = ['直营客户', '渠道客户', '平台客户', '个人客户'];
 
-interface CustomerOption { id: string; name: string; typeLabel: string; level: string; contactPerson: string; contactPhone: string; contactAddress: string }
+interface CustomerOption { id: string; name: string; typeLabel: string; contactPerson: string; contactPhone: string; contactAddress: string }
 
 const nowLocal = () => {
   const d = new Date();
@@ -32,7 +33,14 @@ const nowLocal = () => {
  * 客户匹配带出类型/联系人/默认价；保存后进入「销售单处理」，不自动匹配报备（报备转派由分发时人工勾选）。
  * embedded=true 时用于销售单列表的弹窗内嵌展示（不渲染页头与页容器）。
  */
-export default function OrderEntry({ embedded = false, onClose }: { embedded?: boolean; onClose?: () => void }) {
+export default function OrderEntry({ embedded = false, onClose, selfopMode = false, onCreated }: {
+  embedded?: boolean;
+  onClose?: () => void;
+  /** 自营工作台内新建：保存后同时生成 1 张自营履约单（待接单），成功页文案与按钮按工作台口径展示 */
+  selfopMode?: boolean;
+  /** 保存并生成销售单后的回调（自营工作台用于紧接着生成自营履约单） */
+  onCreated?: (order: ExternalOrder) => void;
+}) {
   const customerItems = useCustomerStore((st) => st.customers);
   const platformItems = useCustomerStore((st) => st.platforms);
   const navigate = useNavigate();
@@ -58,6 +66,15 @@ export default function OrderEntry({ embedded = false, onClose }: { embedded?: b
   const [receiver, setReceiver] = useState('');
   const [receiverPhone, setReceiverPhone] = useState('');
   const [receiverAddress, setReceiverAddress] = useState('');
+  /** 配送方式：direct=直送客户（默认）/ warehouse=入仓配送（随销售单、履约单全局携带） */
+  const [deliveryMode, setDeliveryMode] = useState<PartnerDeliveryMode>('direct');
+  /** 入仓配送：入仓收货信息（形式同收货信息） */
+  const [whReceiver, setWhReceiver] = useState('');
+  const [whPhone, setWhPhone] = useState('');
+  const [whProv, setWhProv] = useState('');
+  const [whCity, setWhCity] = useState('');
+  const [whDist, setWhDist] = useState('');
+  const [whAddress, setWhAddress] = useState('');
   const [remark, setRemark] = useState('');
   const [items, setItems] = useState<ExternalOrderItem[]>([]);
   const [error, setError] = useState('');
@@ -75,30 +92,29 @@ export default function OrderEntry({ embedded = false, onClose }: { embedded?: b
 
   const isVia = salesPath === 'via_platform';
 
-  /** 全部客户(直接销售选择用) */
+  /** 全部客户（直接销售选择用）：客户档案 + 平台客户主数据，平台客户不再重复建档 */
   const customerOptions: CustomerOption[] = useMemo(() => [
-    ...customerItems.map((c) => ({ id: c.id, name: c.name, typeLabel: CUSTOMER_TYPE_LABELS[c.type], level: c.level || '—', contactPerson: c.contactPerson, contactPhone: c.contactPhone, contactAddress: c.contactAddress || c.region })),
-    ...platformItems.map((p) => ({ id: p.id, name: p.name, typeLabel: '平台客户', level: '—', contactPerson: p.contactPerson, contactPhone: p.contactPhone, contactAddress: p.contactAddress })),
-  ], []);
+    ...customerItems.filter((c) => c.type !== 'platform').map((c) => ({ id: c.id, name: c.name, typeLabel: CUSTOMER_TYPE_LABELS[c.type], contactPerson: c.contactPerson, contactPhone: c.contactPhone, contactAddress: c.contactAddress || c.region })),
+    ...platformItems.map((p) => ({ id: p.id, name: p.name, typeLabel: '平台客户', contactPerson: p.contactPerson, contactPhone: p.contactPhone, contactAddress: p.contactAddress })),
+  ], [customerItems, platformItems]);
 
-  /** 经平台销售的终端客户（有经平台标记的客户，携带真实客户类型标签） */
+  /** 经平台销售的终端客户：全部直营客户（不再依赖客户级经平台标记） */
   const viaCustomerOptions: CustomerOption[] = useMemo(
-    () => customerItems.filter((c) => c.viaPlatform).map((c) => ({ id: c.id, name: c.name, typeLabel: CUSTOMER_TYPE_LABELS[c.type], level: c.level || '—', contactPerson: c.contactPerson, contactPhone: c.contactPhone, contactAddress: c.contactAddress || c.region })),
-    [],
-  );
-  /** 经平台销售下的客户类型选项：来源于有经平台销售客户的客户类型去重 */
-  const VIA_TYPES = useMemo(
-    () => [...new Set(viaCustomerOptions.map((c) => c.typeLabel))],
-    [viaCustomerOptions],
+    () => customerItems.filter((c) => c.type === 'direct').map((c) => ({ id: c.id, name: c.name, typeLabel: '直营客户', contactPerson: c.contactPerson, contactPhone: c.contactPhone, contactAddress: c.contactAddress || c.region })),
+    [customerItems],
   );
 
-  /** 客户名称下拉：按当前所选客户类型过滤（直接销售=全部在库客户；经平台销售=有经平台标记的客户） */
+  /** 客户名称下拉：直接销售按客户类型过滤；经平台销售仅直营客户 */
   const searchPool = useMemo(
-    () => (isVia ? viaCustomerOptions : customerOptions).filter((c) => c.typeLabel === customerType),
+    () => (isVia ? viaCustomerOptions : customerOptions.filter((c) => c.typeLabel === customerType)),
     [isVia, viaCustomerOptions, customerOptions, customerType],
   );
 
   const matchedCustomer = matchedCustomerId ? searchPool.find((c) => c.id === matchedCustomerId) ?? customerOptions.find((c) => c.id === matchedCustomerId) ?? null : null;
+  /** 当前选中客户的档案（客户档案或平台客户主数据） */
+  const matchedCustomerRecord = matchedCustomerId
+    ? customerItems.find((c) => c.id === matchedCustomerId) ?? platformItems.find((p) => p.id === matchedCustomerId)
+    : undefined;
   /** 客户下拉列表：点击展开全部在库客户，输入即过滤（可手输搜索） */
   const customerSuggestions = useMemo(() => {
     const kw = customerSearch.trim();
@@ -114,17 +130,21 @@ export default function OrderEntry({ embedded = false, onClose }: { embedded?: b
    */
   const quoteOf = (productId: string): number | undefined => {
     if (!matchedCustomerId) return undefined;
-    const cust = customerItems.find((c) => c.id === matchedCustomerId);
-    if (cust?.type === 'personal') return undefined;
+    if (matchedCustomerRecord && 'type' in matchedCustomerRecord && matchedCustomerRecord.type === 'personal') return undefined;
     return effectiveCustomerQuote(customerQuotes, matchedCustomerId, productId, products);
   };
 
-  /** 经平台订单的销平台实价 = 销售实价 ×(1−扣点)；扣点取客户在所选平台配置的扣点 */
+  /** 经平台订单的平台扣点（仅启用且已配置时返回值；0% 为有效值） */
+  const platformRateOfSelected = (): number | null => {
+    if (!isVia || !platformCustomerId || !matchedCustomerRecord) return null;
+    return platformRateSettingOf(matchedCustomerRecord, platformCustomerId);
+  };
+
+  /** 经平台订单的销平台实价 = 销售实价 ×(1−扣点)；扣点取客户在所选平台配置的平台扣点 */
   const platformNetOf = (salesPrice: number): number | undefined => {
-    if (!isVia || !platformCustomerId || !matchedCustomerId) return undefined;
-    const cust = customerItems.find((c) => c.id === matchedCustomerId);
-    const rate = cust?.platformCommissionRates?.[platformCustomerId] ?? '0%';
-    return calcPlatformNetPrice(salesPrice, rate);
+    const rate = platformRateOfSelected();
+    if (rate === null) return undefined;
+    return calcPlatformNetPrice(salesPrice, String(rate));
   };
 
   const defaultPriceOf = (productId: string): number => {
@@ -133,10 +153,7 @@ export default function OrderEntry({ embedded = false, onClose }: { embedded?: b
     // 默认销售实价 = 该客户销售报价 > VIP/销售默认价 > 销售价
     const q = quoteOf(productId);
     if (q !== undefined) return q;
-    if (matchedCustomer) {
-      const cust = customerItems.find((c) => c.id === matchedCustomer.id);
-      if (cust) return getSalesDefaultPrice(p.id, cust.id).price;
-    }
+    if (matchedCustomerRecord) return getSalesDefaultPrice(p.id, matchedCustomerRecord.id).price;
     return p.salesPrice;
   };
 
@@ -161,11 +178,9 @@ export default function OrderEntry({ embedded = false, onClose }: { embedded?: b
   };
 
   const minPriceWarning = (it: ExternalOrderItem): string => {
-    if (!matchedCustomer) return '';
-    const cust = customerItems.find((c) => c.id === matchedCustomer!.id);
-    if (!cust || cust.type !== 'personal') return '';
-    const min = getPersonalMinPrice(it.productId, cust.level || 'C级');
-    if (min > 0 && it.price < min) return `低于该客户等级（${cust.level}）最低价 ${money(min)}`;
+    if (!matchedCustomerRecord || !('type' in matchedCustomerRecord) || matchedCustomerRecord.type !== 'personal') return '';
+    const min = getPersonalMinPrice(it.productId, matchedCustomerRecord.level || 'C级');
+    if (min > 0 && it.price < min) return `低于该客户最低价 ${money(min)}`;
     return '';
   };
 
@@ -210,9 +225,6 @@ const l1OfProduct = (p: { category: string; categories?: string[] }): string =>
   };
 
   const switchPath = (path: 'direct' | 'via_platform') => {
-    // 切换路径后类型不在可用选项中时重置为首项
-    const pool = path === 'via_platform' ? [...new Set(customerItems.filter((c) => c.viaPlatform).map((c) => CUSTOMER_TYPE_LABELS[c.type]))] : DIRECT_TYPES;
-    setCustomerType((t) => (pool.includes(t) ? t : pool[0] ?? t));
     setSalesPath(path);
     setPlatformCustomerId('');
     setExternalOrderNo('');
@@ -226,6 +238,8 @@ const l1OfProduct = (p: { category: string; categories?: string[] }): string =>
     setCustomerOrderTime(nowLocal());
     setCustomerSearch(''); setMatchedCustomerId(''); setRegionProv(''); setRegionCity(''); setRegionDist('');
     setReceiver(''); setReceiverPhone(''); setReceiverAddress(''); setRemark(''); setItems([]); setError('');
+    setDeliveryMode('direct');
+    setWhReceiver(''); setWhPhone(''); setWhProv(''); setWhCity(''); setWhDist(''); setWhAddress('');
   };
 
   const saveOrder = () => {
@@ -233,8 +247,28 @@ const l1OfProduct = (p: { category: string; categories?: string[] }): string =>
       setError('经平台销售：来源平台（平台客户）、平台订单号为必填');
       return;
     }
+    if (isVia && (!matchedCustomerId || !matchedCustomerRecord)) {
+      setError('经平台销售：请选择直营客户');
+      return;
+    }
+    if (isVia && matchedCustomerRecord) {
+      const setting = platformDeductionOf(matchedCustomerRecord, platformCustomerId);
+      if (!setting?.enabled) {
+        setError(`该客户未启用经【${selectedPlatformCustomer?.name ?? '所选平台'}】销售，请先到「客户 → 扣点设置」启用并配置平台扣点`);
+        return;
+      }
+      if (typeof setting.rate !== 'number') {
+        setError(`该客户未配置经【${selectedPlatformCustomer?.name ?? '所选平台'}】销售的平台扣点，请先到「客户 → 扣点设置」配置`);
+        return;
+      }
+    }
     if (!customerSearch.trim() || !regionProv.trim() || !receiver.trim() || !receiverPhone.trim()) {
       setError('客户名称、客户区域（省份）、收货人、收货电话为必填');
+      return;
+    }
+    /* 入仓配送：入仓收货人 / 电话 / 入仓地区（省份）为必填 */
+    if (deliveryMode === 'warehouse' && (!whReceiver.trim() || !whPhone.trim() || !whProv.trim())) {
+      setError('入仓配送：入仓收货人、入仓收货电话、入仓地址（省份）为必填');
       return;
     }
     if (items.length === 0 || items.some((it) => it.quantity <= 0)) {
@@ -242,7 +276,7 @@ const l1OfProduct = (p: { category: string; categories?: string[] }): string =>
       return;
     }
     if (hasMinPriceWarning) {
-      setError('存在低于客户等级最低价的销售实价，请调整后再保存');
+      setError('存在低于客户最低价的销售实价，请调整后再保存');
       return;
     }
     const order = store.getState().addExternalOrder({
@@ -251,16 +285,23 @@ const l1OfProduct = (p: { category: string; categories?: string[] }): string =>
       platformCustomerId: isVia ? platformCustomerId : undefined,
       platformCustomerName: isVia ? (selectedPlatformCustomer?.name ?? '') : undefined,
       // 订单价格快照规则：平台扣点下单即固化（销平台报价/实价随单不再随档案扣点调整变化）
-      platformRateSnapshot: isVia ? customerPlatformRate(customerSearch.trim(), platformCustomerId) : undefined,
+      platformRateSnapshot: isVia ? (platformRateOfSelected() ?? 0) : undefined,
       customerOrderTime: customerOrderTime || undefined,
       customerOrderNo: customerOrderNo.trim() || undefined,
-      // 客户档案关联：按名称精确匹配档案时回填编号（销售单按客户编号关联客户）
-      customerId: customerItems.find((c) => c.name === customerSearch.trim())?.id,
-      customerCode: customerItems.find((c) => c.name === customerSearch.trim())?.customerCode,
-      customerName: customerSearch.trim(),
-      customerType,
+      // 客户档案关联：按客户 ID 回填编号（平台客户取自平台主数据）
+      customerId: matchedCustomerRecord?.id,
+      customerCode: matchedCustomerRecord && 'customerCode' in matchedCustomerRecord
+        ? matchedCustomerRecord.customerCode
+        : matchedCustomerRecord && 'code' in matchedCustomerRecord ? matchedCustomerRecord.code : undefined,
+      customerName: matchedCustomer?.name ?? customerSearch.trim(),
+      customerType: isVia ? '直营客户' : (matchedCustomer?.typeLabel ?? customerType),
       customerRegion: [regionProv, regionCity, regionDist].filter(Boolean).join(''),
       items,
+      deliveryMode,
+      warehouseReceiver: deliveryMode === 'warehouse' ? whReceiver.trim() : undefined,
+      warehousePhone: deliveryMode === 'warehouse' ? whPhone.trim() : undefined,
+      warehouseRegion: deliveryMode === 'warehouse' ? [whProv, whCity, whDist].filter(Boolean).join('') : undefined,
+      warehouseAddress: deliveryMode === 'warehouse' ? (whAddress.trim() || '—') : undefined,
       receiver: receiver.trim(),
       receiverPhone: receiverPhone.trim() || '—',
       receiverAddress: receiverAddress.trim() || '—',
@@ -268,6 +309,7 @@ const l1OfProduct = (p: { category: string; categories?: string[] }): string =>
       operator: '运营人员',
       sourceChannel: 'manual',
     });
+    onCreated?.(order);
     resetForm();
     setCreatedOrder(order);
   };
@@ -283,6 +325,7 @@ const l1OfProduct = (p: { category: string; categories?: string[] }): string =>
     { label: '客户名称', value: createdOrder.customerName },
     { label: '客户类型', value: createdOrder.customerType },
     { label: '销售路径', value: createdOrder.salesPath === 'via_platform' ? '经平台销售' : '直接销售' },
+    { label: '配送方式', value: createdOrder.deliveryMode === 'warehouse' ? '入仓配送' : '直送客户' },
     { label: '订单金额', value: money(createdOrder.totalAmount), mono: true },
     { label: '商品种数', value: `${createdOrder.items.length} 种` },
     { label: '下单时间', value: createdOrder.entryTime, mono: true },
@@ -291,6 +334,11 @@ const l1OfProduct = (p: { category: string; categories?: string[] }): string =>
     ...(createdOrder.externalOrderNo ? [{ label: '平台订单号', value: createdOrder.externalOrderNo, mono: true }] : []),
     ...(createdOrder.customerOrderNo ? [{ label: '客户侧单号', value: createdOrder.customerOrderNo, mono: true }] : []),
     { label: '收货地址', value: createdOrder.receiverAddress, span: true },
+    ...(createdOrder.deliveryMode === 'warehouse' ? [
+      { label: '入仓收货人', value: createdOrder.warehouseReceiver ?? '—' },
+      { label: '入仓收货电话', value: createdOrder.warehousePhone ?? '—', mono: true },
+      { label: '入仓地址', value: `${createdOrder.warehouseRegion ?? ''}${createdOrder.warehouseAddress ?? ''}`, span: true },
+    ] : []),
   ] : [];
 
   /** 表单最低宽度：宽度不足时整体横向滚动（经平台销售多一列「销平台实价」） */
@@ -302,7 +350,9 @@ const l1OfProduct = (p: { category: string; categories?: string[] }): string =>
       <div style={{ marginBottom: 'var(--space-4)', fontSize: 'var(--text-sm)', color: 'var(--color-neutral-500)', padding: 'var(--space-3) var(--space-4)', background: 'var(--color-module-current-lightest)', borderRadius: 'var(--radius-md)', lineHeight: 1.7 }}>
         新建销售单用于创建<strong>手工录入</strong>类型的销售订单（三个入口：<strong>本页手工录入</strong> / <strong>平台直连推送</strong> / <strong>报备商机转入</strong>）。
         首先选择<strong>销售路径</strong>：直接销售（直营 / 渠道 / 平台 / 个人客户）或经平台销售（淡茶 → 平台客户 → 直营客户）；
-        保存后进入「销售单处理」；订单进入不自动匹配报备，如需报备转派请在分发弹窗中人工匹配。
+        {selfopMode
+          ? '保存后直接生成 1 张销售单 + 1 张自营履约单（默认自营履约，进入待接单）；新生成的销售单在管理后台同步展示。'
+          : '保存后进入「销售单处理」；订单进入不自动匹配报备，如需报备转派请在分发弹窗中人工匹配。'}
       </div>
 
         <Card title="订单信息">
@@ -358,15 +408,19 @@ const l1OfProduct = (p: { category: string; categories?: string[] }): string =>
           <div style={{ display: 'flex', gap: 'var(--space-3)', marginBottom: 'var(--space-3)' }}>
             <div style={{ width: 190, flexShrink: 0 }}>
               {label('客户类型', true)}
-              <select className="filter-input" value={customerType} onChange={(e) => changeCustomerType(e.target.value)} style={{ width: '100%' }}>
-                {(isVia ? VIA_TYPES : DIRECT_TYPES).map((t) => <option key={t} value={t}>{t}</option>)}
-              </select>
+              {isVia ? (
+                <input className="filter-input" value="直营客户" readOnly style={{ width: '100%', background: 'var(--color-neutral-50)' }} />
+              ) : (
+                <select className="filter-input" value={customerType} onChange={(e) => changeCustomerType(e.target.value)} style={{ width: '100%' }}>
+                  {DIRECT_TYPES.map((t) => <option key={t} value={t}>{t}</option>)}
+                </select>
+              )}
             </div>
             <div style={{ flex: 1.4, minWidth: 0, position: 'relative' }}>
             {label('客户名称', true)}
             <div style={{ position: 'relative' }}>
               <input
-                className="filter-input" placeholder={isVia ? '点击选择经平台客户，或输入名称搜索' : '点击选择客户，或输入名称搜索'} style={{ width: '100%', paddingRight: 56 }}
+                className="filter-input" placeholder={isVia ? '点击选择直营客户，或输入名称搜索' : '点击选择客户，或输入名称搜索'} style={{ width: '100%', paddingRight: 56 }}
                 value={customerSearch}
                 onChange={(e) => { setCustomerSearch(e.target.value); setMatchedCustomerId(''); setError(''); setCustDropOpen(true); }}
                 onFocus={() => setCustDropOpen(true)} onClick={() => setCustDropOpen(true)}
@@ -389,7 +443,7 @@ const l1OfProduct = (p: { category: string; categories?: string[] }): string =>
               {custDropOpen && (
                 <div style={{ position: 'absolute', top: '100%', left: 0, right: 0, marginTop: 4, maxHeight: 260, overflowY: 'auto', background: '#fff', border: '1px solid var(--color-border-primary)', borderRadius: 'var(--radius-md)', zIndex: 20, boxShadow: '0 4px 12px rgba(0,0,0,0.1)' }}>
                   <div style={{ padding: '6px 12px', fontSize: 'var(--text-xs)', color: 'var(--color-neutral-400)', borderBottom: '1px solid var(--color-neutral-100)', position: 'sticky', top: 0, background: '#fff' }}>
-                    {isVia ? '在库经平台客户' : '在库客户'} 共 {searchPool.length} 家{customerSearch.trim() ? ` · 匹配 ${customerSuggestions.length} 家` : ''}
+                    {isVia ? '在库直营客户' : '在库客户'} 共 {searchPool.length} 家{customerSearch.trim() ? ` · 匹配 ${customerSuggestions.length} 家` : ''}
                   </div>
                   {customerSuggestions.length === 0 && (
                     <div style={{ padding: '12px', fontSize: 'var(--text-sm)', color: 'var(--color-neutral-400)', textAlign: 'center' }}>未找到匹配客户（可换关键词或直接使用该名称）</div>
@@ -407,16 +461,22 @@ const l1OfProduct = (p: { category: string; categories?: string[] }): string =>
                       onMouseLeave={(e) => { if (matchedCustomer?.id !== c.id) e.currentTarget.style.background = 'transparent'; }}
                     >
                       <span>{c.name}</span>
-                      <span style={{ fontSize: 'var(--text-xs)', color: 'var(--color-text-tertiary)', whiteSpace: 'nowrap' }}>{c.typeLabel} · {c.level}</span>
+                      <span style={{ fontSize: 'var(--text-xs)', color: 'var(--color-text-tertiary)', whiteSpace: 'nowrap' }}>{c.typeLabel}</span>
                     </div>
                   ))}
                 </div>
               )}
             </div>
             {matchedCustomer && (
-              <div style={{ display: 'flex', gap: 'var(--space-4)', padding: 'var(--space-2) var(--space-3)', background: 'var(--color-module-current-lightest)', borderRadius: 'var(--radius-md)', marginTop: 'var(--space-2)', fontSize: 'var(--text-sm)' }}>
+              <div style={{ display: 'flex', gap: 'var(--space-4)', padding: 'var(--space-2) var(--space-3)', background: 'var(--color-module-current-lightest)', borderRadius: 'var(--radius-md)', marginTop: 'var(--space-2)', fontSize: 'var(--text-sm)', flexWrap: 'wrap' }}>
                 <span>联系人：{matchedCustomer.contactPerson || '—'}{matchedCustomer.contactPhone ? `（${matchedCustomer.contactPhone}）` : ''}</span>
-                <span>等级：{matchedCustomer.level}</span>
+                {isVia && (() => {
+                  if (!platformCustomerId) return <span style={{ color: 'var(--color-neutral-400)' }}>请先选择来源平台</span>;
+                  const setting = platformDeductionOf(matchedCustomerRecord, platformCustomerId);
+                  if (!setting?.enabled) return <span style={{ color: '#C62828' }}>该客户未启用经【{selectedPlatformCustomer?.name ?? '所选平台'}】销售</span>;
+                  if (typeof setting.rate !== 'number') return <span style={{ color: '#B26A00' }}>平台扣点未设置</span>;
+                  return <span style={{ color: '#0F64B5', fontWeight: 'var(--font-medium)' }}>平台扣点：{setting.rate}%</span>;
+                })()}
               </div>
             )}
             </div>
@@ -462,6 +522,55 @@ const l1OfProduct = (p: { category: string; categories?: string[] }): string =>
             </div>
           </div>
 
+          {/* 配送方式（整段置于入仓收货人之前，与入仓收货人 / 入仓收货电话同一行；直送客户时只显示配送方式） */}
+          <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr 1fr', gap: 'var(--space-3)', marginBottom: 'var(--space-3)' }}>
+            <div>
+              {label('配送方式', true)}
+              <select
+                className="filter-input" value={deliveryMode}
+                onChange={(e) => { setDeliveryMode(e.target.value as PartnerDeliveryMode); setError(''); }}
+                style={{ width: '100%' }}
+              >
+                <option value="direct">直送客户</option>
+                <option value="warehouse">入仓配送</option>
+              </select>
+            </div>
+            {deliveryMode === 'warehouse' && (
+              <>
+                <div>
+                  {label('入仓收货人', true)}
+                  <input className="filter-input" placeholder="入仓收货人姓名" value={whReceiver} onChange={(e) => { setWhReceiver(e.target.value); setError(''); }} style={{ width: '100%' }} />
+                </div>
+                <div>
+                  {label('入仓收货电话', true)}
+                  <input className="filter-input" placeholder="入仓收货电话" value={whPhone} onChange={(e) => { setWhPhone(e.target.value); setError(''); }} style={{ width: '100%' }} />
+                </div>
+              </>
+            )}
+          </div>
+
+          {/* 入仓配送：入仓地址（形式同收货地址） */}
+          {deliveryMode === 'warehouse' && (
+            <div style={{ marginBottom: 'var(--space-3)' }}>
+              {label('入仓地址', true)}
+              <div style={{ display: 'flex', gap: 'var(--space-3)' }}>
+                <select className="filter-input" value={whProv} onChange={(e) => { setWhProv(e.target.value); setWhCity(''); setWhDist(''); setError(''); }} style={{ width: 100, flexShrink: 0 }} title="省份">
+                  <option value="">省份</option>
+                  {PROVINCE_NAMES.map((p) => <option key={p} value={p}>{p}</option>)}
+                </select>
+                <select className="filter-input" disabled={!whProv} value={whCity} onChange={(e) => { setWhCity(e.target.value); setWhDist(''); setError(''); }} style={{ width: 100, flexShrink: 0 }} title="地市">
+                  <option value="">地市</option>
+                  {whProv && getCityNames(whProv).map((c) => <option key={c} value={c}>{c}</option>)}
+                </select>
+                <select className="filter-input" disabled={!whCity} value={whDist} onChange={(e) => { setWhDist(e.target.value); setError(''); }} style={{ width: 100, flexShrink: 0 }} title="区县">
+                  <option value="">区县</option>
+                  {whProv && whCity && getDistricts(whProv, whCity).map((d) => <option key={d} value={d}>{d}</option>)}
+                </select>
+                <input className="filter-input" placeholder="入仓详细地址（仓库名称、街道、门牌号）" value={whAddress} onChange={(e) => { setWhAddress(e.target.value); setError(''); }} style={{ flex: 1, minWidth: 0 }} />
+              </div>
+            </div>
+          )}
+
           {/* 备注（多行） */}
           <div>
             {label('备注')}
@@ -505,12 +614,12 @@ const l1OfProduct = (p: { category: string; categories?: string[] }): string =>
                     }}
                   >
                     {img ? (
-                      <img src={img} alt={p.name} style={{ width: 44, height: 44, objectFit: 'cover', borderRadius: 'var(--radius-sm)', flexShrink: 0, border: '1px solid var(--color-neutral-100)' }} />
+                      <ZoomImage src={img} alt={productDisplayName(p.name, p.id)} size={44} />
                     ) : (
                       <span style={{ width: 44, height: 44, borderRadius: 'var(--radius-sm)', background: 'var(--color-neutral-100)', flexShrink: 0, display: 'flex', alignItems: 'center', justifyContent: 'center', fontSize: 10, color: 'var(--color-neutral-400)' }}>无图</span>
                     )}
                     <span style={{ flex: 1, minWidth: 0 }}>
-                      <span style={{ display: 'block', fontSize: 'var(--text-sm)', fontWeight: 'var(--font-medium)', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>{p.name}</span>
+                      <span style={{ display: 'block', fontSize: 'var(--text-sm)', fontWeight: 'var(--font-medium)', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>{productDisplayName(p.name, p.id)}</span>
                       <span style={{ display: 'block', fontSize: 'var(--text-xs)', color: 'var(--color-neutral-400)', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>{p.brand} · {specWithBox(p)}</span>
                       <span className="mono" style={{ display: 'block', fontSize: 'var(--text-xs)', color: 'var(--color-module-current-base)' }}>{money(defaultPriceOf(p.id))}{added ? ' · 已添加' : ''}</span>
                     </span>
@@ -553,9 +662,9 @@ const l1OfProduct = (p: { category: string; categories?: string[] }): string =>
                   return (
                     <tr key={it.productId}>
                       <td className="mono" style={{ color: 'var(--color-neutral-400)' }}>{idx + 1}</td>
-                      <td>{img ? <img src={img} alt={it.productName} style={{ width: 44, height: 44, objectFit: 'cover', borderRadius: 'var(--radius-sm)', border: '1px solid var(--color-neutral-100)' }} /> : <span style={{ display: 'inline-flex', width: 44, height: 44, borderRadius: 'var(--radius-sm)', background: 'var(--color-neutral-100)', alignItems: 'center', justifyContent: 'center', fontSize: 10, color: 'var(--color-neutral-400)' }}>无图</span>}</td>
+                      <td>{img ? <ZoomImage src={img} alt={productDisplayName(it.productName, it.productId)} size={44} /> : <span style={{ display: 'inline-flex', width: 44, height: 44, borderRadius: 'var(--radius-sm)', background: 'var(--color-neutral-100)', alignItems: 'center', justifyContent: 'center', fontSize: 10, color: 'var(--color-neutral-400)' }}>无图</span>}</td>
                       <td>
-                        <div style={{ fontWeight: 'var(--font-medium)' }}>{it.productName}</div>
+                        <div style={{ fontWeight: 'var(--font-medium)' }}>{productDisplayName(it.productName, it.productId)}</div>
                         {warn && <div style={{ fontSize: 'var(--text-xs)', color: '#CB405D' }}>⚠ {warn}</div>}
                       </td>
                       <td style={{ overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }} title={p?.brand ?? ''}>{p?.brand ?? '—'}</td>
@@ -658,7 +767,9 @@ const l1OfProduct = (p: { category: string; categories?: string[] }): string =>
                 {createdOrder.code}
               </div>
               <div style={{ fontSize: 'var(--text-sm)', color: 'var(--color-neutral-500)', marginTop: 'var(--space-2)', textAlign: 'center', lineHeight: 1.7 }}>
-                已进入「销售单处理」，送去分发后生成履约单并进入「履约单分发-待分发」
+                {selfopMode
+                  ? '已生成销售单，并同时生成 1 张自营履约单；履约单默认为自营履约，已进入「待接单」状态，可在自营订单中接单'
+                  : '已进入「销售单处理」，送去分发后生成履约单并进入「履约单分发-待分发」'}
               </div>
             </div>
 
@@ -678,7 +789,9 @@ const l1OfProduct = (p: { category: string; categories?: string[] }): string =>
               {embedded && onClose && (
                 <Button variant="ghost" onClick={() => { setCreatedOrder(null); onClose(); }}>完成</Button>
               )}
-              <Button onClick={() => { setCreatedOrder(null); onClose?.(); navigate('/sales/sales-order-processing'); }}>去销售单处理</Button>
+              {!selfopMode && (
+                <Button onClick={() => { setCreatedOrder(null); onClose?.(); navigate('/sales/sales-order-processing'); }}>去销售单处理</Button>
+              )}
             </div>
           </div>
         </div>

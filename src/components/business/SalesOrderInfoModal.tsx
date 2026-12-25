@@ -38,12 +38,17 @@ export default function SalesOrderInfoModal({ code, onClose }: { code: string | 
   }
   return (
     <div className="category-dialog-overlay" onClick={onClose}>
-      <div className="category-dialog" onClick={(e) => e.stopPropagation()} style={{ width: 980, maxWidth: '94vw' }}>
-        <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: 'var(--space-3)' }}>
+      <div
+        className="category-dialog category-dialog--fixed"
+        onClick={(e) => e.stopPropagation()}
+        style={{ width: 980, maxWidth: '94vw', height: '80vh', maxHeight: 'calc(100vh - 48px)' }}
+      >
+        <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: 'var(--space-3)', flexShrink: 0 }}>
           <div style={{ fontSize: 'var(--text-lg)', fontWeight: 'var(--font-semibold)' }}>销售单信息 · {code}</div>
           <span className="mono" style={{ fontSize: 'var(--text-xs)', color: 'var(--color-neutral-400)' }}>母销售单（聚合其下 {split ? `${fam.children.length} 张` : '1 张'}履约单）</span>
         </div>
 
+        <div className="category-dialog__body">
         <DrawerSection title="订单信息">
           <InfoGrid cols={4}>
             <InfoItem label="销售单号" mono emph>{fam.rootCode}</InfoItem>
@@ -87,7 +92,9 @@ export default function SalesOrderInfoModal({ code, onClose }: { code: string | 
           />
         </DrawerSection>
 
-        <div style={{ display: 'flex', justifyContent: 'flex-end', marginTop: 'var(--space-3)' }}>
+        </div>
+
+        <div className="category-dialog__footer" style={{ display: 'flex', justifyContent: 'flex-end', paddingTop: 'var(--space-3)' }}>
           <Button variant="ghost" onClick={onClose}>关闭</Button>
         </div>
       </div>

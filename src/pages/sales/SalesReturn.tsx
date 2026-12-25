@@ -1,11 +1,11 @@
 /**
  * 销售 · 销售退货（管理后台退货管理）
  * 退货唯一发起入口：基于已发货及之后的销售履约单发起（支持部分退货），
- * 按履约主体自动推送至「合作商工作台」或「自营工作台」受理与后续联系/收货/换货补发；
+ * 按履约主体自动推送至「合作商工作台」或「自营履约」受理与后续联系/收货/换货补发；
  * 管理后台保留「撤回（待受理）」与兜底「代处理」能力。
  */
 import { useMemo, useState } from 'react';
-import { specOfProduct } from '../../utils/productSpec';
+import { productDisplayName, specOfProduct } from '../../utils/productSpec';
 import ContentHeader from '../../components/layout/ContentHeader';
 import Card from '../../components/common/Card';
 import Table from '../../components/common/Table';
@@ -16,7 +16,10 @@ import SalesReturnCreateDialog from '../../components/business/SalesReturnCreate
 import { useReturnStore } from '../../stores/returnStore';
 import { usePurchaseStore } from '../../stores/purchaseStore';
 import { useSettlementStore } from '../../stores/settlementStore';
-import { soRootOf } from '../../utils/orderCodes';
+import { useOrderFlowStore } from '../../stores/orderFlowStore';
+import { soRootOf, fulfillmentNoOf } from '../../utils/orderCodes';
+import { buildFamilies } from '../../utils/salesOrderFamily';
+import { SalesOrderDetailTabs } from './SalesOrderDetail';
 import type { PartnerReturn, PartnerReturnStatus } from '../../types';
 
 const money = (n: number) => `¥${n.toLocaleString()}`;
@@ -51,6 +54,10 @@ export default function SalesReturn() {
   const [handlerFilter, setHandlerFilter] = useState<HandlerFilter>('');
   const [keyword, setKeyword] = useState('');
   const [view, setView] = useState<string | null>(null);
+  /** 共享销售单/履约单详情（默认定位当前退货关联履约单标签） */
+  const [sharedView, setSharedView] = useState<{ root: string; child?: string } | null>(null);
+  const flowOrders = useOrderFlowStore((s) => s.orders);
+  const families = useMemo(() => buildFamilies(flowOrders), [flowOrders]);
   const [createOpen, setCreateOpen] = useState(false);
   const [proxyModal, setProxyModal] = useState<ProxyModalState | null>(null);
   const [proxyCompany, setProxyCompany] = useState('顺丰速运');
@@ -141,7 +148,7 @@ export default function SalesReturn() {
           <select className="filter-select" value={handlerFilter} onChange={(e) => setHandlerFilter(e.target.value as HandlerFilter)} style={{ width: 130 }}>
             <option value="">全部处理方</option>
             <option value="partner">合作商工作台</option>
-            <option value="self">自营工作台</option>
+            <option value="self">自营履约</option>
           </select>
           <input className="filter-input" placeholder="搜索退货单号、客户、销售单号、处理方..." value={keyword} onChange={(e) => setKeyword(e.target.value)} style={{ width: 280 }} />
           <span style={{ marginLeft: 'auto', display: 'flex', gap: 'var(--space-2)' }}>
@@ -172,7 +179,7 @@ export default function SalesReturn() {
                   {r2.supplierName}
                 </span>,
                 <span key="i" style={{ fontSize: 'var(--text-sm)' }}>
-                  {r2.items.map((it) => `${it.productName}×${it.quantity}${it.orderQty && it.quantity < it.orderQty ? `/${it.orderQty}` : ''}`).join('、')}
+                  {r2.items.map((it) => `${productDisplayName(it.productName, it.productId)}×${it.quantity}${it.orderQty && it.quantity < it.orderQty ? `/${it.orderQty}` : ''}`).join('、')}
                 </span>,
                 <span key="a" className="mono" style={{ color: '#CB405D', fontWeight: 'var(--font-medium)' }}>{money(r2.refundAmount)}</span>,
                 <StatusTag key="sl" variant={r2.solution === 'refund' ? 'warning' : 'info'} label={r2.solution === 'refund' ? '退款' : '换货'} />,
@@ -216,7 +223,7 @@ export default function SalesReturn() {
       <SalesReturnCreateDialog
         open={createOpen}
         onClose={() => setCreateOpen(false)}
-        onCreated={(ret) => flash(`退货单 ${ret.code} 已发起并推送至${ret.handlerType === 'self' ? '自营工作台' : ret.supplierName}`)}
+        onCreated={(ret) => flash(`退货单 ${ret.code} 已发起并推送至${ret.handlerType === 'self' ? '自营履约' : ret.supplierName}`)}
       />
 
       {/* 管理后台兜底代处理弹窗 */}
@@ -225,7 +232,7 @@ export default function SalesReturn() {
           <div className="category-dialog" onClick={(e) => e.stopPropagation()} style={{ width: 520, maxWidth: '94vw' }}>
             <h3 style={{ fontSize: 'var(--text-lg)', fontWeight: 'var(--font-semibold)', marginBottom: 'var(--space-3)' }}>{proxyModal.title}</h3>
             <div style={{ fontSize: 'var(--text-xs)', color: 'var(--color-neutral-500)', marginBottom: 'var(--space-3)' }}>
-              兜底代处理操作将同步更新至{proxyModal.ret.handlerType === 'self' ? '自营工作台' : '合作商工作台'}，并在轨迹中注明「管理后台代处理」。
+              兜底代处理操作将同步更新至{proxyModal.ret.handlerType === 'self' ? '自营履约' : '合作商工作台'}，并在轨迹中注明「管理后台代处理」。
             </div>
             {proxyModal.needLogistics && (
               <div style={{ display: 'grid', gridTemplateColumns: '1fr 1.4fr', gap: 'var(--space-3)', marginBottom: 'var(--space-3)' }}>
@@ -269,7 +276,7 @@ export default function SalesReturn() {
             <h3 style={{ fontSize: 'var(--text-lg)', fontWeight: 'var(--font-semibold)', marginBottom: 'var(--space-3)' }}>撤回退货单 · {withdrawOf.code}</h3>
             <div style={{ fontSize: 'var(--text-sm)', color: 'var(--color-neutral-600)', lineHeight: 1.8 }}>
               仅待受理的退货单可撤回。撤回后该退货单将从
-              {withdrawOf.handlerType === 'self' ? '自营工作台' : `合作商工作台（${withdrawOf.supplierName}）`}
+              {withdrawOf.handlerType === 'self' ? '自营履约' : `合作商工作台（${withdrawOf.supplierName}）`}
               的待受理列表移除，且不可恢复。
             </div>
             <div style={{ display: 'flex', justifyContent: 'flex-end', gap: 'var(--space-2)', marginTop: 'var(--space-4)' }}>
@@ -297,11 +304,23 @@ export default function SalesReturn() {
           return (
             <>
               <DrawerSection title="退货信息">
+                <div style={{ display: 'flex', justifyContent: 'flex-end', marginBottom: 'var(--space-2)' }}>
+                  <Button
+                    size="sm"
+                    variant="ghost"
+                    onClick={() => {
+                      const fam = families.find((f) => f.all.some((o) => o.code === current.sourceOrderCode || o.id === current.sourceOrderId));
+                      if (!fam) { flash('未找到关联履约单'); return; }
+                      const target = fam.all.find((o) => o.code === current.sourceOrderCode || o.id === current.sourceOrderId);
+                      setSharedView({ root: fam.rootCode, child: target?.code ?? fam.mother.code });
+                    }}
+                  >查看履约单</Button>
+                </div>
                 <InfoGrid cols={4}>
                   <InfoItem label="退货单号" emph mono>{current.code}</InfoItem>
-                  <InfoItem label="关联履约单" mono>{current.sourceOrderCode}</InfoItem>
+                  <InfoItem label="关联履约单" mono>{fulfillmentNoOf(current.sourceOrderCode)}</InfoItem>
                   <InfoItem label="客户" emph>{current.customerName}</InfoItem>
-                  <InfoItem label="推送处理方">{current.handlerType === 'self' ? '自营工作台（淡茶半盏自营）' : current.supplierName}</InfoItem>
+                  <InfoItem label="推送处理方">{current.handlerType === 'self' ? '自营履约（淡茶半盏自营）' : current.supplierName}</InfoItem>
                   <InfoItem label="客户联系人">{current.customerContact ? `${current.customerContact.name} ${current.customerContact.phone}` : '—'}</InfoItem>
                   <InfoItem label="处理方案"><StatusTag variant={current.solution === 'refund' ? 'warning' : 'info'} label={current.solution === 'refund' ? '退款' : '换货'} /></InfoItem>
                   <InfoItem label="退款/货值金额" mono valueStyle={{ color: '#CB405D', fontWeight: 'var(--font-semibold)' }}>{money(current.refundAmount)}</InfoItem>
@@ -314,7 +333,7 @@ export default function SalesReturn() {
                   )}
                   {current.items.map((it, i) => (
                     <InfoItem key={i} label={`退货商品${current.items.length > 1 ? i + 1 : ''}`} span={2} emph>
-                      {it.productName}（{specOfProduct(it.productId, it.spec)}）× {it.quantity}{it.orderQty ? `（原单 ${it.orderQty}）` : ''} · 单价 {money(it.price)}
+                      {productDisplayName(it.productName, it.productId)}（{specOfProduct(it.productId, it.spec)}）× {it.quantity}{it.orderQty ? `（原单 ${it.orderQty}）` : ''} · 单价 {money(it.price)}
                     </InfoItem>
                   ))}
                 </InfoGrid>
@@ -369,6 +388,31 @@ export default function SalesReturn() {
                 </div>
               </DrawerSection>
             </>
+          );
+        })()}
+      </DetailDrawer>
+
+      {/* 共享销售单/履约单详情抽屉：由退货单「查看履约单」显式进入，默认定位当前履约单标签 */}
+      <DetailDrawer
+        open={!!sharedView}
+        onClose={() => setSharedView(null)}
+        badge="XS"
+        title={sharedView?.root ?? ''}
+        subtitle={sharedView?.child ? `履约单 ${sharedView.child}` : undefined}
+        mode="view"
+      >
+        {sharedView && (() => {
+          const fam = families.find((f) => f.rootCode === sharedView.root);
+          if (!fam) return <div style={{ padding: 'var(--space-4)', fontSize: 'var(--text-sm)', color: 'var(--color-neutral-400)' }}>未找到销售单。</div>;
+          return (
+            <SalesOrderDetailTabs
+              key={`${fam.rootCode}-${sharedView.child ?? 'sales'}`}
+              family={fam}
+              poDocs={poDocs}
+              salesOrderCode={fam.rootCode}
+              fulfillmentCode={sharedView.child}
+              defaultTab={sharedView.child ? 'fulfillment' : 'sales'}
+            />
           );
         })()}
       </DetailDrawer>

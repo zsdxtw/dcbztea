@@ -1,25 +1,32 @@
 /**
- * 合作商工作台 · 订单管理 · 供货订单
- * 给品牌商和供应商开放：备货采购 / 以销定采的采购单在这里接单、登记发货、确认寄存入库、给寄售库存代发货。
- * 页面结构与「销售订单」保持一致；转派履约仍在「订单管理 → 销售订单」。
+ * 合作商工作台 · 供货订单
+ * 给品牌商和供应商开放：备货采购 / 以销定采的采购单在这里接单、登记发货、确认收回退货。
+ * 寄存管理（寄存代发、调库、采购寄存入库确认、调库入库收货）在「寄存管理」处理；页面结构与「销售订单」保持一致；转派履约仍在「销售订单」。
  */
 import { useEffect, useMemo, useState, type ReactNode } from 'react';
+import { useNavigate } from 'react-router-dom';
 import { PageHead, Pill, type PillTone } from './PartnerUI';
 import Button from '../../components/common/Button';
 import Pagination from '../../components/common/Pagination';
 import { getPartnerAuth } from './PartnerLayout';
-import { usePurchaseStore } from '../../stores/purchaseStore';
+import { usePurchaseStore, businessTypeLabelOf, prepayDueOf, prepaidOf, isPrepaidEnough } from '../../stores/purchaseStore';
+import { completePurchaseReturn } from '../../utils/outboundFlow';
+import HScrollBox from '../../components/common/HScrollBox';
 import { useInventoryStore } from '../../stores/inventoryStore';
 import { useSupplierStore } from '../../stores/supplierStore';
+import { productDisplayName } from '../../utils/productSpec';
 import { PURCHASE_CONFIRM_LABELS, PURCHASE_EXEC_LABELS, PURCHASE_DESTINATION_LABELS } from '../../types';
 import type {
-  PurchaseConfirmStatus, PurchaseDoc, PurchaseExecStatus, PurchaseShipment, PurchaseShipmentDestination,
+  PurchaseConfirmStatus, PurchaseDoc, PurchaseExecStatus, PurchaseShipmentDestination,
 } from '../../types';
 
 type SupplyTab = 'pending' | 'accepted' | 'shipped' | 'done' | 'all' | 'return';
 
+
+
+
 const SUPPLY_TABS: { key: SupplyTab; label: string; icon: ReactNode }[] = [
-  { key: 'pending', label: '待确认', icon: <svg viewBox="0 0 20 20" fill="none" style={{ width: 15, height: 15 }}><circle cx="10" cy="10" r="7" stroke="currentColor" strokeWidth="1.3"/><path d="M10 6v4l2.5 1.5" stroke="currentColor" strokeWidth="1.3" strokeLinecap="round"/></svg> },
+  { key: 'pending', label: '待处理', icon: <svg viewBox="0 0 20 20" fill="none" style={{ width: 15, height: 15 }}><circle cx="10" cy="10" r="7" stroke="currentColor" strokeWidth="1.3"/><path d="M10 6v4l2.5 1.5" stroke="currentColor" strokeWidth="1.3" strokeLinecap="round"/></svg> },
   { key: 'accepted', label: '已接单', icon: <svg viewBox="0 0 20 20" fill="none" style={{ width: 15, height: 15 }}><circle cx="10" cy="10" r="7" stroke="currentColor" strokeWidth="1.3"/><path d="M7 10l2 2 4-4" stroke="currentColor" strokeWidth="1.3" strokeLinecap="round" strokeLinejoin="round"/></svg> },
   { key: 'shipped', label: '已发货 · 待寄存入库', icon: <svg viewBox="0 0 20 20" fill="none" style={{ width: 15, height: 15 }}><path d="M3 6.5h9V14H3zM12 9.5h3l2 3V14h-5" stroke="currentColor" strokeWidth="1.3" strokeLinejoin="round"/><circle cx="6.5" cy="15.5" r="1.6" stroke="currentColor" strokeWidth="1.3"/><circle cx="14.5" cy="15.5" r="1.6" stroke="currentColor" strokeWidth="1.3"/></svg> },
   { key: 'done', label: '已完成', icon: <svg viewBox="0 0 20 20" fill="none" style={{ width: 15, height: 15 }}><path d="M10 3l7 3v8l-7 3-7-3V6l7-3z" stroke="currentColor" strokeWidth="1.3" strokeLinejoin="round"/><path d="M7 10.5l2 2 4-4" stroke="currentColor" strokeWidth="1.3" strokeLinecap="round" strokeLinejoin="round"/></svg> },
@@ -45,14 +52,13 @@ const tabMatch = (d: PurchaseDoc, tab: SupplyTab): boolean => {
 
 export default function PartnerSupplyOrders() {
   const auth = getPartnerAuth();
+  const navigate = useNavigate();
   const suppliers = useSupplierStore((s) => s.suppliers);
   const docs = usePurchaseStore((s) => s.docs);
   const returns = usePurchaseStore((s) => s.returns);
   const warehouses = useInventoryStore((s) => s.warehouses);
-  const outbounds = useInventoryStore((s) => s.outbounds);
   const partner = suppliers.find((s) => s.id === auth?.supplierId) ?? suppliers.find((s) => s.terminal.enabled && s.terminal.username === auth?.username);
   const supplierId = partner?.id ?? '';
-  const myWarehouseIds = new Set(warehouses.filter((w) => w.supplierId === supplierId).map((w) => w.id));
 
   const [tab, setTab] = useState<SupplyTab>('pending');
   const [keyword, setKeyword] = useState('');
@@ -66,11 +72,7 @@ export default function PartnerSupplyOrders() {
   const [company, setCompany] = useState('顺丰速运');
   const [tracking, setTracking] = useState('');
   const [notice, setNotice] = useState('');
-  const [consignShipment, setConsignShipment] = useState<{ doc: PurchaseDoc; shipment: PurchaseShipment } | null>(null);
-  const [consignQty, setConsignQty] = useState<Record<string, string>>({});
-
   const myDocs = useMemo(() => docs.filter((d) => d.supplierId === supplierId && (d.type === 'stock' || d.type === 'sales')), [docs, supplierId]);
-  const myOutbounds = outbounds.filter((o) => o.status === 'pending' && o.consign && myWarehouseIds.has(o.warehouseId));
   const myReturns = returns.filter((r) => r.supplierId === supplierId && ['returning', 'pending_supplier'].includes(r.status));
 
   /** 筛选后的数据：搜索 + 采购类型，再按 Tab 口径过滤 */
@@ -82,29 +84,47 @@ export default function PartnerSupplyOrders() {
       return true;
     });
   }, [myDocs, keyword, typeFilter]);
-
-  const shown = useMemo(() => (tab === 'return' ? [] : filtered.filter((d) => tabMatch(d, tab))), [filtered, tab]);
+  const shownRows = useMemo<PurchaseDoc[]>(() => {
+    if (tab === 'return') return [];
+    return filtered.filter((d) => tabMatch(d, tab)).sort((a, b) => b.createTime.localeCompare(a.createTime));
+  }, [filtered, tab]);
   const counts = useMemo(() => {
     const out: Record<SupplyTab, number> = { pending: 0, accepted: 0, shipped: 0, done: 0, all: myDocs.length, return: myReturns.length };
-    (['pending', 'accepted', 'shipped', 'done'] as const).forEach((k) => { out[k] = myDocs.filter((d) => tabMatch(d, k)).length; });
+    out.pending = myDocs.filter((d) => tabMatch(d, 'pending')).length;
+    out.accepted = myDocs.filter((d) => tabMatch(d, 'accepted')).length;
+    out.shipped = myDocs.filter((d) => tabMatch(d, 'shipped')).length;
+    out.done = myDocs.filter((d) => tabMatch(d, 'done')).length;
     return out;
   }, [myDocs, myReturns.length]);
 
   useEffect(() => { setPage(1); }, [tab, keyword, typeFilter]);
 
-  const pagedShown = shown.slice((page - 1) * pageSize, page * pageSize);
+  const pagedRows = shownRows.slice((page - 1) * pageSize, page * pageSize);
 
   if (!partner) {
-    return <div className="pk-page"><PageHead eyebrow="合作商终端 · 订单管理" title="供货订单" desc="当前登录账号未关联合作商档案。" /></div>;
+    return <div className="pk-page"><PageHead eyebrow="合作商终端 · 供货订单" title="供货订单" desc="当前登录账号未关联合作商档案。" /></div>;
   }
 
+  const rowsOf = (d: PurchaseDoc) => d.items.flatMap((it) => (it.allocations?.length ? it.allocations : [undefined]).map((a) => ({ it, a })));
+  const rowKey = (productId: string, allocationId?: string) => `${productId}|${allocationId ?? ''}`;
+  const remainingOfRow = (d: PurchaseDoc, productId: string, allocationId?: string) => {
+    const it = d.items.find((x) => x.productId === productId);
+    if (!it) return 0;
+    if (!allocationId) return it.quantity - it.shippedQty;
+    const alloc = it.allocations?.find((x) => x.id === allocationId);
+    if (!alloc) return 0;
+    const shipped = (d.shipments ?? []).filter((s) => s.status !== 'void')
+      .reduce((s, sh) => s + sh.items.filter((x) => x.productId === productId && x.allocationId === allocationId).reduce((b, x) => b + x.qty, 0), 0);
+    return alloc.qty - shipped;
+  };
   const openShip = (d: PurchaseDoc) => {
     setShipping(d);
     const first = d.items[0];
-    setDestination((first?.destination as PurchaseShipmentDestination) ?? 'own_warehouse');
+    const firstAlloc = first?.allocations?.[0];
+    setDestination(firstAlloc?.destination ?? first?.destination ?? 'own_warehouse');
     /* 采购单未指定寄存仓时留空，由合作商在发货时选择自己名下的合作仓 */
-    setWarehouseId(first?.warehouseId ?? '');
-    setQtys(Object.fromEntries(d.items.map((it) => [it.productId, String(Math.max(0, it.quantity - it.shippedQty))])));
+    setWarehouseId(firstAlloc?.warehouseId ?? first?.warehouseId ?? '');
+    setQtys({});
     setCompany('顺丰速运'); setTracking(''); setNotice('');
   };
   const submitShip = () => {
@@ -113,10 +133,13 @@ export default function PartnerSupplyOrders() {
       setNotice(destination === 'consign' ? '请选择寄存的本合作商仓库' : '请选择收货仓');
       return;
     }
+    const rows = rowsOf(shipping).filter(({ it, a }) => (a?.destination ?? it.destination) === destination
+      && (destination === 'customer' || !a?.warehouseId || a.warehouseId === warehouseId));
+    const items = rows.map(({ it, a }) => ({ productId: it.productId, allocationId: a?.id, qty: Number(qtys[rowKey(it.productId, a?.id)] ?? remainingOfRow(shipping, it.productId, a?.id)) })).filter((x) => x.qty > 0);
     const r = usePurchaseStore.getState().registerShipmentByDoc(shipping.id, {
       destination,
       warehouseId: destination === 'customer' ? undefined : warehouseId,
-      items: Object.entries(qtys).map(([productId, qty]) => ({ productId, qty: Number(qty) })),
+      items,
       logisticsCompany: destination === 'customer' ? company : undefined,
       trackingNo: destination === 'customer' ? tracking : undefined,
       operator: partner.name,
@@ -125,17 +148,12 @@ export default function PartnerSupplyOrders() {
     setShipping(null);
   };
 
-  const openConsign = (doc: PurchaseDoc, shipment: PurchaseShipment) => {
-    setConsignShipment({ doc, shipment });
-    setConsignQty(Object.fromEntries(shipment.items.map((it) => [it.productId, String(it.qty)])));
-  };
-
   return (
     <div className="pk-page">
       <PageHead
-        eyebrow="合作商终端 · 订单管理"
+        eyebrow="合作商终端 · 供货订单"
         title="供货订单"
-        desc="品牌商 / 供应商的备货采购与以销定采采购单：接单、登记发货、确认寄存入库、寄售代发。转派履约的销售订单请到「订单管理 → 销售订单」处理。"
+        desc="品牌商 / 供应商的备货采购与以销定采采购单：接单、登记发货、确认收回退货。采购发货去向选择「寄存合作仓」后的寄存入库确认、寄存仓的出库代发与调库，请到「寄存管理」处理；转派履约的销售订单请到「销售订单」处理。"
       />
 
       {/* 状态 Tab 卡片（与销售订单一致的样式） */}
@@ -153,6 +171,7 @@ export default function PartnerSupplyOrders() {
         <div className="pk-panel">
           <div className="pk-panel-body">
             <div className="pk-table-panel" style={{ margin: 0 }}>
+            <HScrollBox className="table-wrapper">
               <table>
                 <thead>
                   <tr><th>序号</th><th>退货单号</th><th>原采购单</th><th>退货商品/数量</th><th>退货金额</th><th>原因</th><th>状态</th><th>操作</th></tr>
@@ -163,11 +182,11 @@ export default function PartnerSupplyOrders() {
                       <td className="mono" style={{ color: 'var(--pk-ink3)' }}>{idx + 1}</td>
                       <td className="cell-mono-emph">{r.code}</td>
                       <td className="mono" style={{ fontSize: 12 }}>{r.docCode}</td>
-                      <td style={{ fontSize: 13 }}>{r.items.map((x) => `${x.productName}×${x.qty}`).join('、')}</td>
+                      <td style={{ fontSize: 13 }}>{r.items.map((x) => `${productDisplayName(x.productName, x.productId)}×${x.qty}`).join('、')}</td>
                       <td className="mono">¥{r.amount.toLocaleString()}</td>
                       <td style={{ fontSize: 13 }}>{r.reason}</td>
                       <td><Pill tone={r.status === 'returning' ? 'blue' : 'amber'}>{r.status === 'returning' ? '退货在途' : '待确认收回'}</Pill></td>
-                      <td><div className="row-actions"><Button size="sm" variant="ghost" onClick={() => { const x = usePurchaseStore.getState().completeReturn(r.id, partner.name); if (!x.ok) alert(x.msg); }}>确认收回</Button></div></td>
+                      <td><div className="row-actions"><Button size="sm" variant="ghost" onClick={() => { const x = completePurchaseReturn(r.id, partner.name); if (!x.ok) alert(x.msg); else alert(x.msg); }}>确认收回</Button></div></td>
                     </tr>
                   ))}
                   {myReturns.length === 0 && (
@@ -175,6 +194,7 @@ export default function PartnerSupplyOrders() {
                   )}
                 </tbody>
               </table>
+              </HScrollBox>
             </div>
           </div>
         </div>
@@ -195,10 +215,11 @@ export default function PartnerSupplyOrders() {
                 <option value="stock">备货采购</option>
                 <option value="sales">以销定采</option>
               </select>
-              <span style={{ marginLeft: 'auto', alignSelf: 'center', fontSize: 12, color: 'var(--pk-ink3)' }}>寄售代发 {myOutbounds.length} 单</span>
+              <span style={{ marginLeft: 'auto', alignSelf: 'center', fontSize: 12, color: 'var(--pk-ink3)' }}>共 {filtered.length} 单</span>
             </div>
             <div className="pk-panel-body">
               <div className="pk-table-panel" style={{ margin: 0 }}>
+              <HScrollBox className="table-wrapper">
                 <table style={{ minWidth: 1080 }}>
                   <thead>
                     <tr>
@@ -207,15 +228,15 @@ export default function PartnerSupplyOrders() {
                     </tr>
                   </thead>
                   <tbody>
-                    {pagedShown.map((d, idx) => (
+                    {pagedRows.map((d, idx) => (
                       <tr key={d.id}>
                         <td className="mono" style={{ color: 'var(--pk-ink3)' }}>{(page - 1) * pageSize + idx + 1}</td>
                         <td className="cell-mono-emph">{d.code}</td>
-                        <td><Pill tone={d.type === 'stock' ? 'blue' : 'purple'}>{d.type === 'stock' ? '备货采购' : '以销定采'}</Pill></td>
+                        <td><Pill tone={d.type === 'stock' ? 'blue' : 'purple'}>{businessTypeLabelOf(d)}</Pill></td>
                         <td style={{ fontSize: 13 }}>
-                          {[...new Set(d.items.map((it) => it.destination).filter(Boolean))].map((x) => PURCHASE_DESTINATION_LABELS[x as PurchaseShipmentDestination]).join(' / ') || '—'}
+                          {[...new Set(d.items.flatMap((it) => it.allocations?.length ? it.allocations.map((a) => a.destination) : [it.destination].filter(Boolean)))].map((x) => PURCHASE_DESTINATION_LABELS[x as PurchaseShipmentDestination]).join(' / ') || '—'}
                         </td>
-                        <td style={{ fontSize: 13, maxWidth: 240 }}>{d.items.map((it) => `${it.productName}×${it.quantity}`).join('、')}</td>
+                        <td style={{ fontSize: 13, maxWidth: 240 }}>{d.items.map((it) => `${productDisplayName(it.productName, it.productId)}×${it.quantity}`).join('、')}</td>
                         <td className="mono">¥{d.amount.toLocaleString()}</td>
                         <td><Pill tone={CONFIRM_TONE[d.confirmStatus ?? 'pending']}>{PURCHASE_CONFIRM_LABELS[d.confirmStatus ?? 'pending']}</Pill></td>
                         <td><Pill tone={EXEC_TONE[d.execStatus ?? 'pending_ship']}>{PURCHASE_EXEC_LABELS[d.execStatus ?? 'pending_ship']}</Pill></td>
@@ -224,81 +245,45 @@ export default function PartnerSupplyOrders() {
                           <div className="row-actions">
                             {d.confirmStatus === 'pending' && <Button size="sm" onClick={() => usePurchaseStore.getState().confirmDoc(d.id)}>接单</Button>}
                             {d.confirmStatus === 'pending' && <Button size="sm" variant="ghost" onClick={() => usePurchaseStore.getState().rejectDoc(d.id, '供货方拒绝接单')}>拒绝</Button>}
-                            {d.confirmStatus === 'confirmed' && d.items.some((it) => it.shippedQty < it.quantity) && <Button size="sm" onClick={() => openShip(d)}>登记发货</Button>}
-                            {(d.shipments ?? []).filter((s) => s.status === 'pending_consign').map((s) => (
-                              <Button key={s.id} size="sm" onClick={() => openConsign(d, s)}>确认寄存入库（{s.code}）</Button>
-                            ))}
+                            {d.confirmStatus === 'confirmed' && d.items.some((it) => it.shippedQty < it.quantity) && <Button size="sm" onClick={() => openShip(d)}>{d.items.some((it) => it.allocations?.length) ? '按计划发货' : '登记发货'}</Button>}
+                            {d.settleStatus === 'pending_prepay' && <span style={{ fontSize: 12, color: '#C62828' }}>待预付 · 暂不能发货</span>}
+                            {(d.shipments ?? []).some((s) => s.status === 'pending_consign') && (
+                              <Button size="sm" variant="ghost" onClick={() => navigate('/partner/consign')}>去寄存入库</Button>
+                            )}
                           </div>
                         </td>
                       </tr>
                     ))}
-                    {shown.length === 0 && (
+                    {shownRows.length === 0 && (
                       <tr><td colSpan={10} style={{ textAlign: 'center', color: 'var(--pk-ink3)', padding: '28px 0' }}>当前分类下暂无供货订单</td></tr>
                     )}
                   </tbody>
                 </table>
+              </HScrollBox>
               </div>
-              {shown.length > 0 && (
-                <Pagination total={shown.length} page={page} pageSize={pageSize} onPage={setPage} onPageSize={setPageSize} label="单供货订单" />
+              {shownRows.length > 0 && (
+                <Pagination total={shownRows.length} page={page} pageSize={pageSize} onPage={setPage} onPageSize={setPageSize} label="单供货订单" />
               )}
             </div>
           </div>
-
-          {myOutbounds.length > 0 && (
-            <div className="pk-panel" style={{ marginTop: 16 }}>
-              <div className="pk-panel-head" style={{ justifyContent: 'space-between' }}>
-                <span style={{ fontSize: 14, fontWeight: 600 }}>寄售代发 · 待发货出库单</span>
-                <span style={{ fontSize: 12, color: 'var(--pk-ink3)' }}>共 {myOutbounds.length} 单</span>
-              </div>
-              <div className="pk-panel-body">
-                <div className="pk-table-panel" style={{ margin: 0 }}>
-                  <table>
-                    <thead><tr><th>序号</th><th>出库单号</th><th>履约单</th><th>寄售仓</th><th>商品/数量</th><th>操作</th></tr></thead>
-                    <tbody>
-                      {myOutbounds.map((o, idx) => (
-                        <tr key={o.id}>
-                          <td className="mono" style={{ color: 'var(--pk-ink3)' }}>{idx + 1}</td>
-                          <td className="cell-mono-emph">{o.code}</td>
-                          <td className="mono" style={{ fontSize: 12 }}>{o.orderCode}</td>
-                          <td style={{ fontSize: 13 }}>{o.warehouseName}</td>
-                          <td style={{ fontSize: 13 }}>{o.items.map((x) => `${x.productName}×${x.qty}`).join('、')}</td>
-                          <td>
-                            <div className="row-actions">
-                              <Button size="sm" onClick={() => {
-                                const trackingNo = prompt('请输入快递单号');
-                                if (!trackingNo) return;
-                                const r = useInventoryStore.getState().pickOutbound(o.id, { logisticsCompany: '顺丰速运', trackingNo, operator: partner.name });
-                                if (!r.ok) alert(r.msg);
-                              }}>按出库单发货</Button>
-                            </div>
-                          </td>
-                        </tr>
-                      ))}
-                    </tbody>
-                  </table>
-                </div>
-              </div>
-            </div>
-          )}
         </>
       )}
 
       {shipping && (
         <div className="category-dialog-overlay" onClick={() => setShipping(null)}>
-          <div className="category-dialog" onClick={(e) => e.stopPropagation()} style={{ width: 720 }}>
-            <div style={{ fontSize: 18, fontWeight: 600, marginBottom: 12 }}>登记发货 · {shipping.code}</div>
-            {shipping.type === 'sales' && (() => {
-              const requested = shipping.requestedAmount ?? shipping.items.reduce((s, i) => s + (i.requestedQty ?? i.quantity), 0);
-              const actual = shipping.items.reduce((s, i) => s + i.quantity, 0);
-              const surplus = Math.max(0, actual - requested);
-              return (
-                <div style={{ fontSize: 12, color: '#8A6A12', background: '#FBF3E2', padding: '8px 12px', borderRadius: 8, marginBottom: 12, lineHeight: 1.7 }}>
-                  以销定采：发货方式为 <strong>{shipping.deliveryMode === 'direct' ? '直发客户' : '先入仓再发货'}</strong>。
-                  申请数量 <strong>{requested}</strong>，采购数量 <strong>{actual}</strong>
-                  {surplus > 0 && <>，多余 <strong>{surplus}</strong> 件请单独发往 <strong>{shipping.surplusWarehouseName ?? '（未指定）'}</strong></>}。
-                </div>
-              );
-            })()}
+          <div className="category-dialog" onClick={(e) => e.stopPropagation()} style={{ width: 860, maxWidth: '94vw', height: '80vh', maxHeight: 'calc(100vh - 48px)', overflowY: 'auto' }}>
+            <div style={{ display: 'flex', alignItems: 'center', gap: 12 }}>
+              <div style={{ fontSize: 18, fontWeight: 600, flex: 1 }}>登记发货 · {shipping.code}</div>
+              <Button size="sm" variant="ghost" onClick={() => { const r = usePurchaseStore.getState().shipByPlan(shipping.id, partner.name); if (!r.ok) { setNotice(r.msg); return; } alert(r.msg); setShipping(null); }}>按计划一键发货</Button>
+            </div>
+            {prepayDueOf(shipping) > 0 && (
+              <div style={{ fontSize: 12, color: isPrepaidEnough(shipping) ? '#01795D' : '#C13A54', background: isPrepaidEnough(shipping) ? '#E8F5E9' : '#FDECEA', padding: '8px 12px', borderRadius: 8, margin: '10px 0', lineHeight: 1.7 }}>
+                本单为先款后货：发货前应付 ¥{prepayDueOf(shipping).toLocaleString()}，已到账 ¥{prepaidOf(shipping).toLocaleString()}。{isPrepaidEnough(shipping) ? '预付款已到账，可以发货。' : '预付款未到账，暂不能登记发货。'}
+              </div>
+            )}
+            <div style={{ fontSize: 13, color: 'var(--color-neutral-500)', margin: '4px 0 12px', lineHeight: 1.6 }}>
+              按采购计划列出待发清单：可以一键按计划生成发货单，也可以分批、少发。每张发货单一个去向；直发客户需填写物流；去向选择「寄存合作仓」时，登记后请到「寄存管理 › 入库」确认寄存入库（填写实存数量与批次号）。
+            </div>
             <div style={{ display: 'flex', gap: 12, marginBottom: 12, flexWrap: 'wrap' }}>
               <div>
                 <label className="drawer-label">去向</label>
@@ -313,7 +298,7 @@ export default function PartnerSupplyOrders() {
                   <label className="drawer-label">收货仓</label>
                   <select className="filter-select" style={{ minWidth: 200 }} value={warehouseId} onChange={(e) => setWarehouseId(e.target.value)}>
                     <option value="">{destination === 'consign' ? '请选择本合作商仓库' : '请选择收货仓'}</option>
-                    {warehouses.filter((w) => destination === 'own_warehouse' ? w.category !== 'partner' : w.supplierId === supplierId && w.category === 'partner').map((w) => <option key={w.id} value={w.id}>{w.name}</option>)}
+                    {warehouses.filter((w) => destination === 'own_warehouse' ? (w.category === 'independent' || w.category === 'store') : w.supplierId === supplierId && w.category === 'partner' && (w.acceptsConsignment ?? true)).map((w) => <option key={w.id} value={w.id}>{w.name}</option>)}
                   </select>
                 </div>
               )}
@@ -325,56 +310,35 @@ export default function PartnerSupplyOrders() {
               )}
             </div>
             <table className="detail-inline-table" style={{ marginBottom: 12 }}>
-              <thead><tr><th>商品</th><th>采购数量</th><th>已发</th><th>本次发货</th></tr></thead>
+              <thead><tr><th>商品</th><th>计划去向</th><th>计划数量</th><th>已发</th><th>剩余可发</th><th>本次发货</th></tr></thead>
               <tbody>
-                {shipping.items.map((it) => (
-                  <tr key={it.productId}>
-                    <td style={{ fontWeight: 500 }}>{it.productName}</td>
-                    <td className="mono">{it.quantity}</td>
-                    <td className="mono">{it.shippedQty}</td>
-                    <td><input className="filter-input mono" style={{ width: 90 }} type="number" min={0} value={qtys[it.productId] ?? ''} onChange={(e) => setQtys((m) => ({ ...m, [it.productId]: e.target.value }))} /></td>
-                  </tr>
-                ))}
+                {rowsOf(shipping).map(({ it, a }) => {
+                  const dest = a?.destination ?? it.destination ?? 'own_warehouse';
+                  const left = remainingOfRow(shipping, it.productId, a?.id);
+                  const matched = dest === destination && (dest === 'customer' || !a?.warehouseId || a.warehouseId === warehouseId);
+                  return (
+                    <tr key={rowKey(it.productId, a?.id)} style={{ opacity: matched ? 1 : 0.55 }}>
+                      <td style={{ fontWeight: 500 }}>{productDisplayName(it.productName, it.productId)}{a && <span style={{ display: 'block', fontSize: 11, color: 'var(--color-neutral-400)' }}>{a.counted ? '计入需求' : '尾货'}{a.consignDropship ? ' · 寄存并代发' : ''}</span>}</td>
+                      <td style={{ fontSize: 13 }}>{PURCHASE_DESTINATION_LABELS[dest]}{dest !== 'customer' && a?.warehouseName ? ` · ${a.warehouseName}` : ''}</td>
+                      <td className="mono">{a?.qty ?? it.quantity}</td>
+                      <td className="mono">{(a?.qty ?? it.quantity) - left}</td>
+                      <td className="mono" style={{ color: left > 0 ? '#01795D' : 'var(--color-neutral-400)' }}>{left}</td>
+                      <td><input className="filter-input mono" disabled={!matched || left <= 0} style={{ width: 90 }} type="number" min={0} max={left} value={matched ? (qtys[rowKey(it.productId, a?.id)] ?? String(left)) : ''} onChange={(e) => setQtys((m) => ({ ...m, [rowKey(it.productId, a?.id)]: e.target.value }))} /></td>
+                    </tr>
+                  );
+                })}
               </tbody>
             </table>
             {notice && <div style={{ padding: '8px 12px', background: '#FDECEA', color: '#C13A54', borderRadius: 8, fontSize: 13, marginBottom: 8 }}>{notice}</div>}
             <div style={{ display: 'flex', justifyContent: 'flex-end', gap: 12 }}>
-              <Button variant="ghost" onClick={() => setShipping(null)}>取消</Button>
+              <Button variant="ghost" onClick={() => setShipping(null)}>关闭</Button>
               <Button onClick={submitShip}>确认发货</Button>
             </div>
           </div>
         </div>
       )}
 
-      {consignShipment && (
-        <div className="category-dialog-overlay" onClick={() => setConsignShipment(null)}>
-          <div className="category-dialog" onClick={(e) => e.stopPropagation()} style={{ width: 560 }}>
-            <div style={{ fontSize: 18, fontWeight: 600, marginBottom: 12 }}>确认寄存入库 · {consignShipment.shipment.code}</div>
-            <div style={{ fontSize: 13, color: 'var(--color-neutral-500)', marginBottom: 12 }}>寄存仓：{consignShipment.shipment.warehouseName}</div>
-            {consignShipment.shipment.items.map((it) => (
-              <div key={it.productId} style={{ display: 'flex', alignItems: 'center', gap: 12, marginBottom: 8 }}>
-                <span style={{ flex: 1, fontSize: 13 }}>{it.productName}</span>
-                <span style={{ fontSize: 12, color: 'var(--color-neutral-400)' }}>应寄存 {it.qty}</span>
-                <input className="filter-input mono" style={{ width: 100 }} type="number" value={consignQty[it.productId] ?? ''} onChange={(e) => setConsignQty((m) => ({ ...m, [it.productId]: e.target.value }))} />
-              </div>
-            ))}
-            <div style={{ display: 'flex', justifyContent: 'flex-end', gap: 12, marginTop: 12 }}>
-              <Button variant="ghost" onClick={() => setConsignShipment(null)}>取消</Button>
-              <Button onClick={() => {
-                const r = usePurchaseStore.getState().confirmConsignInbound(consignShipment.doc.id, consignShipment.shipment.id, {
-                  items: consignShipment.shipment.items.map((it) => ({
-                    productId: it.productId, qty: Number(consignQty[it.productId] ?? it.qty),
-                    batchNo: `B${Date.now().toString().slice(-8)}`, productionDate: new Date().toISOString().slice(0, 10),
-                  })),
-                  operator: partner.name,
-                });
-                if (!r.ok) { alert(r.msg); return; }
-                setConsignShipment(null);
-              }}>确认寄存入库</Button>
-            </div>
-          </div>
-        </div>
-      )}
+
     </div>
   );
 }

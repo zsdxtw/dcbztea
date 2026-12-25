@@ -4,6 +4,8 @@ export enum ModuleKey {
   PURCHASE = 'purchase',
   INVENTORY = 'inventory',
   PARTNER = 'partner',
+  /** 客户（客户档案 / 扣点 / 报品报价） */
+  CUSTOMER = 'customer',
   SALES = 'sales',
   PRODUCT = 'product',
   FINANCE = 'finance',
@@ -485,9 +487,9 @@ export interface TeaProfessional {
 
 /**
  * 合作商类型
- * - brand：品牌商，品牌拥有方，平台直接合作（与供应商/服务商互斥）
- * - supplier：供应商，差价模式，平台直接按价格采购、背对背销售
- * - service：服务商，扣点模式，在售价基础上收取服务费，差价由服务商获得
+ * - brand：品牌商，品牌拥有方，淡茶半盏直接合作（与供应商互斥，可与服务商同时选择）
+ * - supplier：供应商，供货为主，淡茶半盏按照价格采购、背对背销售
+ * - service：服务商，营销为主，组织客户营销并获得商品差价，淡茶半盏只收取少部份服务费
  */
 export type SupplierType = 'brand' | 'supplier' | 'service';
 
@@ -507,6 +509,8 @@ export type ShippingSettlement = 'free' | 'not_free_fixed' | 'not_free_ratio' | 
 export interface SupplierWarehouse {
   id: string;
   name: string;
+  /** 仓库编号（合作仓 CK-HZ0001 起，分配后固化、删除不回收） */
+  code?: string;
   province?: string;
   city?: string;
   district?: string;
@@ -514,6 +518,10 @@ export interface SupplierWarehouse {
   contactPerson: string;
   contactPhone: string;
   isDefault: boolean;
+  /** 是否接受寄存（默认接受） */
+  acceptsConsignment?: boolean;
+  /** 启用状态（默认启用） */
+  enabled?: boolean;
 }
 
 /** 品牌授权资质文件（按品牌维度维护：键=品牌名称） */
@@ -544,6 +552,12 @@ export interface SupplierStore {
   photos?: string[];
   /** 营业状态 */
   status: 'active' | 'inactive';
+  /** 门店地址是否同时作为仓库地址 */
+  asWarehouse?: boolean;
+  /** 作为仓库时是否接受寄存 */
+  acceptsConsignment?: boolean;
+  /** 同步生成的仓库 ID（门店仓库与门店关联） */
+  warehouseId?: string;
 }
 
 /** 终端账号（管理员 / 操作员） */
@@ -587,8 +601,8 @@ export interface SupplierTerminal {
   accounts?: SupplierTerminalAccount[];
 }
 
-/** 仓库归属类型：独立仓库（自有的纯仓库）/ 门店仓库（自有的在茶叶门店的仓库）/ 合作仓库（供应商的合作仓库） */
-export type WarehouseCategory = 'independent' | 'store' | 'partner';
+/** 仓库归属类型：独立仓库（自有的纯仓库）/ 门店仓库（自有的在茶叶门店的仓库）/ 合作仓库（供应商、平台客户的合作仓库）/ 外部仓库（无供应链关系的纯仓库服务公司） */
+export type WarehouseCategory = 'independent' | 'store' | 'partner' | 'external';
 
 /** 仓库细分类：独立仓 / 门店仓 / 品牌商仓 / 供应商仓 / 服务商仓 */
 export type WarehouseKind = 'independent' | 'store' | 'brand' | 'supplier' | 'service';
@@ -610,20 +624,18 @@ export interface Warehouse {
   category: WarehouseCategory;
   enabled: boolean;
   isDefault: boolean;
-  /** 合作仓库关联的供应商 ID（独立/门店仓库为空） */
+  /** 合作仓库关联的供应商 ID（独立/门店仓库、平台客户仓库、外部仓库为空） */
   supplierId?: string;
-  /** 合作仓库关联的供应商名称（独立/门店仓库为空） */
+  /** 合作仓库关联的供应商名称（独立/门店仓库为空；外部仓库存手动填写的所属公司） */
   supplierName?: string;
+  /** 平台客户仓库关联的平台客户 ID（仅平台客户的合作仓） */
+  platformId?: string;
   /** 仓库细分类 */
   kind?: WarehouseKind;
-  /** 货权方（自有仓=淡茶半盏；合作仓=所属合作商） */
+  /** 所属（自有仓=淡茶半盏；合作仓=所属合作商/平台客户简称；外部仓=手动填写的简称） */
   ownership?: string;
-  /** 是否接受寄存（仅合作仓） */
+  /** 是否接受寄存（自有仓固定接受；合作仓、外部仓可选） */
   acceptsConsignment?: boolean;
-  /** 默认收货仓（仅自有仓） */
-  defaultInbound?: boolean;
-  /** 默认发货仓（仅自有仓） */
-  defaultOutbound?: boolean;
 }
 
 /** 开票信息 */
@@ -760,6 +772,12 @@ export interface PlatformItem {
   status: 'active' | 'inactive';
   /** 客户采买平台终端（开通后可登录采买平台选品下单） */
   terminal?: CustomerTerminal;
+  /** 平台扣点设置：键=平台ID；平台客户作为客户时经其他平台销售的开关与扣点 */
+  platformDeductions?: Record<string, PlatformDeductionSetting>;
+  /** 淡茶扣点默认值（%，0 为有效值） */
+  dachaRate?: number | null;
+  /** 按服务商覆盖的淡茶扣点（键=服务商ID） */
+  dachaRates?: Record<string, number>;
   remark?: string;
 }
 
@@ -869,6 +887,12 @@ export function matchPoolScope(
   return false;
 }
 
+/** 客户×平台扣点设置：enabled=是否启用经该平台销售；rate=平台扣点%（null/undefined=未设置，0 为有效值） */
+export interface PlatformDeductionSetting {
+  enabled: boolean;
+  rate?: number | null;
+}
+
 export interface CustomerItem {
   id: string;
   name: string;
@@ -877,8 +901,6 @@ export interface CustomerItem {
   /** 客户编号（直营KHZY/渠道KHQD-XXXXX） */
   customerCode?: string;
   type: CustomerType;
-  /** 是否经平台（仅 type='direct' 时有效）：true=经平台，false=无平台 */
-  viaPlatform?: boolean;
   region: string;
   /** 省份 */
   province?: string;
@@ -893,10 +915,8 @@ export interface CustomerItem {
   level: string;
   orders: number;
   totalAmount: number;
-  /** 直营客户关联的平台ID列表；渠道客户为空 */
-  platformIds: string[];
-  /** 平台扣点映射（仅"带平台方"的直营客户设置，键为平台ID，值为扣点如"8%"；扣点跟随平台，同一客户不同平台可有不同扣点） */
-  platformCommissionRates?: Record<string, string>;
+  /** 平台扣点设置：键=平台ID；enabled=该客户是否启用经该平台销售；rate=平台扣点%（null/undefined=未设置，0 为有效值） */
+  platformDeductions?: Record<string, PlatformDeductionSetting>;
   cooperationDate: string;
   status: 'active' | 'inactive';
   settlementMethod?: string;
@@ -905,8 +925,10 @@ export interface CustomerItem {
   /** 授信额度（元，参考用） */
   creditLimit?: number;
   taxNo?: string;
-  /** 客户扣点（百分比，针对该客户的扣点，与是否入合作池无关；客户列表-结算开票 TAB 维护；扣点模式采购价 = 销售实价 ×（1 − 客户扣点 − 平台扣点〔仅经平台销售〕）） */
-  customerRate?: number;
+  /** 淡茶扣点默认值（%，0 为有效值；null/undefined=未设置） */
+  dachaRate?: number | null;
+  /** 按服务商覆盖的淡茶扣点（键=服务商ID；未配置则回退 dachaRate） */
+  dachaRates?: Record<string, number>;
   /** 客户来源 */
   source?: string;
   /** 结算账户列表 */
@@ -952,6 +974,10 @@ export interface StoreItem {
   status: 'active' | 'inactive';
   /** 备注 */
   remark?: string;
+  /** 门店地址是否同时作为仓库地址（默认是；在仓库档案删除仓库后置为否） */
+  asWarehouse?: boolean;
+  /** 作为仓库时是否接受寄存（自有门店仓固定接受） */
+  acceptsConsignment?: boolean;
 }
 
 /** 供应商 */
@@ -961,10 +987,10 @@ export interface SupplierItem {
   id: string;
   /** 合作商编号（HZS-001 顺序号，档案创建时生成） */
   code?: string;
-  /** 合作商类型（可多选：品牌商与供应商/服务商互斥，供应商与服务商可同时选择） */
+  /** 合作商类型（可多选：品牌商与供应商互斥；服务商可与品牌商或供应商同时选择） */
   types: SupplierType[];
   name: string;
-  /** 合作商简称（3-4 字，用于生成管理员登录账号） */
+  /** 合作商简称（2-5 字，用于生成管理员登录账号、仓库所属展示） */
   shortName?: string;
   unifiedCreditCode: string;
   cooperationAgreements: string[];
@@ -1020,6 +1046,8 @@ export interface SupplierItem {
   shippingFee?: number;
   shippingRemark?: string;
   supportDropship: boolean;
+  /** 是否允许拆箱（不允许时整箱采购只能整箱入自有仓） */
+  allowSplit?: boolean;
   qualificationStatus: 'qualified' | 'pending' | 'expired';
   paymentTerms: string;
   deliveryCycle: string;
@@ -1435,6 +1463,9 @@ export interface Employee {
 /** 合作商订单配送方式：direct=直送订单 / warehouse=入库订单 */
 export type PartnerDeliveryMode = 'direct' | 'warehouse';
 
+/** 配送方式标签（销售单 / 履约单全局统一口径） */
+export const DELIVERY_MODE_LABELS: Record<PartnerDeliveryMode, string> = { direct: '直送客户', warehouse: '入仓配送' };
+
 /** 合作商合作模式：supplier=供应商模式 / service=服务商模式 */
 export type PartnerCoopMode = 'supplier' | 'service';
 
@@ -1457,11 +1488,22 @@ export interface PartnerOrder {
   customerType: string;
   /** 收件地区（省+市，如"江苏南京"） */
   customerRegion?: string;
-  items: { productName: string; spec: string; quantity: number; price: number }[];
+  items: {
+    productId?: string; productName: string; spec: string; quantity: number; price: number;
+    /** 结算价：淡茶向该合作商采购的价格 */
+    settlementPrice?: number;
+    /** 比单报价：参加比单时的单价（仅比单订单） */
+    quotePrice?: number;
+  }[];
   /** 订单总金额 */
   totalAmount: number;
   /** 配送方式：直送 / 入库 */
   deliveryMode: PartnerDeliveryMode;
+  /** 入仓配送：入仓收货人 / 电话 / 地区 / 详细地址（随销售单携带） */
+  warehouseReceiver?: string;
+  warehousePhone?: string;
+  warehouseRegion?: string;
+  warehouseAddress?: string;
   /** 合作模式：供应商模式 / 服务商模式 */
   coopMode: PartnerCoopMode;
   status: PartnerOrderStatus;
@@ -1481,7 +1523,7 @@ export interface PartnerOrder {
   compareSigned?: boolean;
   /** 比单报名截止时间戳（毫秒，仅进行中比单） */
   compareDeadline?: number;
-  /** 比单底价说明 */
+  /** 比单报价规则说明（含最低报价与最高报价） */
   compareFloorNote?: string;
   /** 比单当前报名家数 */
   compareQuoteCount?: number;
@@ -1702,10 +1744,10 @@ export type DistributeMode = 'assign' | 'compare';
  * 分发状态（状态机 · 只表达分发过程，不含物流/结算）
  * unprocessed 未分发（销售单已录入/推送，尚未送分发，未生成履约单）
  * pending 待分发（已送分发，手工录入/直连推送生成的履约单，流转弹窗选路径）
- *   ├ 自营：self_pending 自营待接单（可退回 pending，来源标注自营退回）
+ *   ├ 自营：self_pending 自营待安排（可退回 pending，来源标注自营退回）
  *   ├ 比单：comparing 转派比单中 → 定标后 distribute_pending
  *   └ 分发：指定 / 报备（人工匹配后直接转出）→ distribute_pending 转派待接单
- * 报备匹配为纯人工动作：管理员手动选择报备记录确认后直接转出报备合作商，无中间待确认状态。
+ * 报备匹配为纯人工动作：管理员手动选择报备记录确认后直接转出报备服务商，无中间待确认状态。
  * 履约状态进入已接单及后续 → 本状态自动置 processed 分发已完成；cancelled 已取消贯穿（分发/履约状态均变为已取消）。
  */
 export type ExternalProcessStatus =
@@ -1782,7 +1824,12 @@ export interface SelfShipmentItem {
  */
 export interface SelfShipment {
   id: string;
+  /** 内部发货记录 ID：同一履约单一次发货只生成 1 条发货记录，多包裹共享同一 shipmentId */
+  shipmentId?: string;
+  /** 内部包裹标识（仅内部关联用，不对外展示为业务单号） */
   packageNo: string;
+  /** 发货方：warehouse=自营仓出库 / partner=合作商自行配送（缺省按仓库出库） */
+  source?: 'warehouse' | 'partner';
   /** 发货仓库（分仓发货；到货出库时为入库仓） */
   warehouseId: string;
   warehouseName: string;
@@ -1793,7 +1840,7 @@ export interface SelfShipment {
   shippedAt: string;
   deliveredAt?: string;
   confirmedAt?: string;
-  /** 结算标记（按发货单结算） */
+  /** 结算标记（按履约单结算，同一履约单下全部包裹一并核销） */
   settled?: boolean;
 }
 
@@ -1810,36 +1857,61 @@ export interface SelfPurchase {
 export interface CompareQuote {
   supplierId: string;
   supplierName: string;
+  /** 报名总金额 = Σ 报名单价 × 数量 */
   amount: number;
   quoteTime: string;
   /** 按商品报名：本次报价覆盖的商品名称（缺省视为整单） */
   items?: string[];
+  /** 分商品报名单价：商品 ID → 报名单价（元，数量按订单数量固定） */
+  unitPrices?: Record<string, number>;
+  /** 合作商已取消报名（保留记录供比单管理展示，不参与评分定标且不可再次报名） */
+  cancelled?: boolean;
 }
 
-/** 比单评分明细（报价分 + 积分分） */
+/** 比单评分明细（报价分 + 积分分，10 分制；按商品分别计分，展示值为所报商品金额加权） */
 export interface CompareScoreBreakdown {
+  /** 报价得分（0–10，所报商品按金额加权的展示值；报价越低得分越高） */
   quoteScore: number;
+  /** 积分得分（0–10，本人累计积分 ÷ 报名者最高累计积分 × 10） */
   scoreScore: number;
+  /** 综合总分（0–10，1 位小数；按权重加权的展示值） */
   total: number;
-}
-
-/** 比单底价规则：折扣（订单金额的百分比）/ 具体价格（元），报名报价不得低于底价 */
-export interface CompareFloorRule {
-  type: 'discount' | 'price';
-  /** type=discount 时为折扣百分比（如 85 = 订单金额 85 折）；type=price 时为整单最低价（元） */
-  value: number;
+  /** 各商品总分：商品名 → 总分（按商品分别定标） */
+  itemTotals?: Record<string, number>;
+  /** 各商品排名：商品名 → 在该商品报名者中的名次（1 起，同分按报价/积分/报名时间） */
+  itemRanks?: Record<string, number>;
+  /** 定标时使用的本人累计积分快照（审计用，后续积分增长不改已定标结果） */
+  creditSnapshot?: number;
 }
 
 /**
- * 比单会话（公开报名制：全部合作商可在期限内报名，报价带出系统报价可调但不低于底价，
+ * 比单最低报价规则（按商品单价设定）：
+ * - discount：各商品最低报价单价 = 该商品售价 × value%（统一折扣，须 < 100），界面同步展示具体最低价；
+ * - unitPrice：逐商品设定最低单价（商品 ID → 元，须大于 0 且不高于该商品最高报价），界面同步展示对应折扣。
+ * 最低报价不得高于最高报价 =（1 − 平台扣点 − 淡茶扣点）× 售价（直接销售平台扣点按 0 计）。
+ */
+export interface CompareFloorRule {
+  type: 'discount' | 'unitPrice';
+  /** type=discount 时为折扣百分比（如 85 = 各商品售价 85 折）；type=unitPrice 时忽略 */
+  value: number;
+  /** type=unitPrice 时：商品 ID → 最低单价（元） */
+  unitPrices?: Record<string, number>;
+}
+
+/**
+ * 比单会话（公开报名制：全部合作商可在期限内报名，报价须在最低报价 ~ 最高报价之间，
  * 截止后按「报价 + 积分」评分排名定标，也支持管理台直接选定合作商）
  */
 export interface CompareSession {
   deadline: number;
-  /** 底价规则（发起时设定） */
+  /** 最低报价规则（发起时设定） */
   floorRule: CompareFloorRule;
-  /** 底价说明（弹窗/列表展示） */
+  /** 报价规则说明（弹窗/列表展示） */
   floorNote: string;
+  /** 最高报价单价快照：商品 ID → 最高报价单价（元）=（1 − 平台扣点 − 淡茶扣点）× 售价 */
+  maxQuotes?: Record<string, number>;
+  /** 评分权重快照（发起比单时设定并固化）：报价 / 积分，百分比，合计 100 */
+  weights: { quote: number; score: number };
   quotes: CompareQuote[];
   scored: boolean;
   scores?: Record<string, CompareScoreBreakdown>;
@@ -1891,9 +1963,10 @@ export interface ExternalOrder {
   /** 平台客户(经平台销售时的采购买方,即路径5的中间平台) */
   platformCustomerId?: string;
   platformCustomerName?: string;
-  /** 平台扣点快照%（下单时点客户在该平台的扣点；销平台报价/销平台实价 = 对应价 ×（1−快照/100）。
-   *  下单即固化，后续客户档案扣点调整不回写已创建订单（订单价格快照规则）；缺省回退客户档案现值——旧数据兜底 */
+  /** 平台扣点快照%（下单时点客户在该平台的扣点；销平台报价/销平台实价 = 对应价 ×（1−快照/100）。下单即固化，后续客户档案扣点调整不回写已创建订单（订单价格快照规则）；缺省回退客户档案现值——旧数据兜底 */
   platformRateSnapshot?: number;
+  /** 淡茶扣点快照%（转派定案时按承接服务商的生效扣点固化；后续调整不回写在途单据） */
+  dachaRateSnapshot?: number;
   /** 平台母销售单号 */
   externalOrderNo?: string;
   /** 关联客户档案 ID（下单/推送时按客户名匹配档案回填；手工输入未匹配档案客户时为空） */
@@ -1905,6 +1978,19 @@ export interface ExternalOrder {
   customerRegion: string;
   items: ExternalOrderItem[];
   totalAmount: number;
+  /**
+   * 配送方式（下单选择，随销售单 / 拆单生成的履约单全局携带）：
+   * direct = 直送客户（默认，收货信息即客户收货信息）/ warehouse = 入仓配送（先入仓，另记入仓收货信息）
+   */
+  deliveryMode?: PartnerDeliveryMode;
+  /** 入仓配送：入仓收货人（direct 时为空） */
+  warehouseReceiver?: string;
+  /** 入仓配送：入仓收货电话 */
+  warehousePhone?: string;
+  /** 入仓配送：入仓所在地区（省+市+区县） */
+  warehouseRegion?: string;
+  /** 入仓配送：入仓详细地址 */
+  warehouseAddress?: string;
   receiver: string;
   receiverPhone: string;
   receiverAddress: string;
@@ -2066,7 +2152,7 @@ export type StatementSource = 'dacha' | 'customer';
 /** 销售结算单（应收结算一级单据，明细行 = 履约单） */
 export interface SalesStatement {
   id: string;
-  /** 结算单号 JSXS-YYMMDDXXXX（如 JSXS-2611230001） */
+  /** 结算单号 JSXSYYMMDDXXXX（如 JSXS-2611230001） */
   code: string;
   /** 来源：dacha=淡茶发起对账（先发结算单给客户）/ customer=客户发起对账（客户提供对账单） */
   source: StatementSource;
@@ -2122,12 +2208,30 @@ export interface CustomerWallet {
   txns: WalletTxn[];
 }
 
-/** 采购结算单明细行：纳入的采购单 */
+/** 采购结算单明细行：纳入的采购单（amount = 已确认应付，已预付部分包含在内） */
 export interface PurchaseStatementLine {
   poId: string;
   poCode: string;
   orderCode: string;
   amount: number;
+}
+
+/** 采购结算单调整行（退货冲减、异议修正；冲减为负数） */
+export interface PurchaseStatementAdjustment {
+  id: string;
+  amount: number;
+  reason: string;
+  refCode?: string;
+  date: string;
+}
+
+/** 采购结算单办结后退货：供货方退款待处理 / 已登记 */
+export interface PurchaseRefundRecord {
+  id: string;
+  amount: number;
+  refCode: string;
+  /** 未登记供货方退款前为空 */
+  receivedAt?: string;
 }
 
 /** 采购结算单进项发票记录（收票登记） */
@@ -2151,7 +2255,42 @@ export interface PurchasePayment {
   payerAccount?: BankAccountInfo;
   /** 收款账户（合作商，来自合作商档案结算账户；手填新增回写合作商档案） */
   payeeAccount?: BankAccountInfo;
+  /** 付款方式：银行转账 / 承兑 / 现金 / 其他 */
+  method?: string;
+  /** 凭证附件名称（演示：记录上传文件名） */
+  voucher?: string;
 }
+
+/** 采购预付款（直接挂采购单，不经结算单；到货确认应付时自动冲抵） */
+export interface PurchasePrepayment {
+  id: string;
+  amount: number;
+  date: string;
+  method?: string;
+  voucher?: string;
+  operator?: string;
+  remark?: string;
+}
+
+/** 付款方式：先款后货 / 货到付款 / 账期结算 */
+export type PurchasePayMethod = 'prepay' | 'on_delivery' | 'credit';
+
+/** 付款条件三要素（默认取合作商档案的结算方式，采购单上可改） */
+export interface PurchasePaymentTerms {
+  method: PurchasePayMethod;
+  /** 预付比例（%），先款后货时有效 */
+  prepaidRatio?: number;
+  /** 账期天数，货到付款 / 账期结算时有效 */
+  creditDays?: number;
+  /** 次月几日前付款（月结、季结类），与账期天数二选一 */
+  creditDayOfMonth?: number;
+}
+
+export const PURCHASE_PAY_METHOD_LABELS: Record<PurchasePayMethod, string> = {
+  prepay: '先款后货',
+  on_delivery: '货到付款',
+  credit: '账期结算',
+};
 
 /** 采购结算单付款节点：prepaid=发货前（先款后货）/ after_receipt=签收后（月结等） */
 export type PurchasePaymentStage = 'prepaid' | 'after_receipt';
@@ -2171,10 +2310,22 @@ export interface PurchaseStatement {
   amount: number;
   /** 付款节点：prepaid=发货前（先款后货）/ after_receipt=签收后 */
   paymentStage: PurchasePaymentStage;
-  /** 发货前应付金额（= amount × 预付比例；仅 paymentStage='prepaid' 时使用） */
+  /** 旧字段：发货前应付金额（预付款已改为直接挂采购单，新结算单不再使用） */
   prepaidAmount?: number;
   invoices: PurchaseIncomingInvoice[];
   payments: PurchasePayment[];
+  /** 调整行（退货冲减 / 异议修正，冲减为负数） */
+  adjustments: PurchaseStatementAdjustment[];
+  /** 已预付：纳入结算单的采购单在到货前已付的预付款，生成时自动带入 */
+  carriedPrepaid: number;
+  /** 付款到期日 = 确认日 + 账期 */
+  dueDate?: string;
+  /** 无票办结：已付款但未收票，勾选后办结并留痕 */
+  noInvoiceClose?: { reason: string; operator: string; time: string };
+  /** 办结后发生退货：供货方退款待处理 */
+  refunds: PurchaseRefundRecord[];
+  /** 办结后退货提醒 */
+  closedReturnNotice?: string;
   status: 'pending' | 'confirmed' | 'disputed' | 'closed';
   /** 确认对账信息（确认人 / 时间；后台代确认时 operator 标注） */
   confirmedBy?: string;
@@ -2186,6 +2337,13 @@ export interface PurchaseStatement {
   /** 操作记录（阶段显性化） */
   ops: { time: string; operator: string; action: string; detail?: string }[];
 }
+
+/** 结算净额 = 结算金额 + 调整行（冲减为负） */
+export const purchaseNetOf = (s: PurchaseStatement): number => s.adjustments.reduce((acc, a) => acc + a.amount, s.amount);
+export const purchaseInvoicedOf = (s: PurchaseStatement): number => s.invoices.reduce((acc, i) => acc + i.amount, 0);
+export const purchasePaidOf = (s: PurchaseStatement): number => s.payments.reduce((acc, p) => acc + p.amount, 0);
+/** 待付款 = 结算净额 − 已预付 − 本次结算已付 */
+export const purchaseUnpaidOf = (s: PurchaseStatement): number => Math.max(0, purchaseNetOf(s) - s.carriedPrepaid - purchasePaidOf(s));
 
 /** 订单流转设置 */
 export interface FlowSettings {
@@ -2284,7 +2442,7 @@ export interface MarketingClaim {
 /** PO 来源：转派自动 / 自营自动 / 手工 */
 export type PurchaseDocSource = 'distribute' | 'self' | 'manual';
 
-/** 采购类型：备货采购 / 以销定采 / 转派履约（《采购与仓储重塑设计方案》第三节） */
+/** 采购类型：备货采购 / 以销定采 / 转派履约（《采购及仓储模块需求设计说明书》2.4） */
 export type PurchaseDocType = 'stock' | 'sales' | 'transfer';
 
 export const PURCHASE_DOC_TYPE_LABELS: Record<PurchaseDocType, string> = {
@@ -2292,6 +2450,23 @@ export const PURCHASE_DOC_TYPE_LABELS: Record<PurchaseDocType, string> = {
   sales: '以销定采',
   transfer: '转派履约',
 };
+
+/**
+ * 第三版采购业务类型（按货的去向）：
+ * - inbound 入库采购：备货、以及以销定采中先入仓的部分
+ * - direct 直发采购：以销定采中由供货方直发客户的部分
+ * - transfer 转派采购：转派服务商履约
+ */
+export type PurchaseBusinessType = 'inbound' | 'direct' | 'transfer';
+
+export const PURCHASE_BUSINESS_TYPE_LABELS: Record<PurchaseBusinessType, string> = {
+  inbound: '入库采购',
+  direct: '直发采购',
+  transfer: '转派采购',
+};
+
+export const purchaseBusinessTypeOf = (doc: { type: PurchaseDocType; deliveryMode?: 'warehouse' | 'direct' }): PurchaseBusinessType =>
+  doc.type === 'transfer' ? 'transfer' : doc.deliveryMode === 'direct' ? 'direct' : 'inbound';
 
 /** 采购取价方式：报价 / 扣点 / 比单 / 手工输入 */
 export type PurchasePriceMode = 'quote' | 'commission' | 'compare' | 'manual';
@@ -2318,8 +2493,6 @@ export interface PurchaseDocItem {
   dachaRate?: number;
   /** 采购报价（取价时的报价快照） */
   quotePrice?: number;
-  /** 客户扣点快照（%） */
-  customerRate?: number;
   /** 平台扣点快照（%） */
   platformRate?: number;
   /** 累计到货 / 实收数量 */
@@ -2332,11 +2505,23 @@ export interface PurchaseDocItem {
   returnedQty?: number;
   /** 申请采购数量（以销定采：实际采购数量可能因整箱进货大于该值） */
   requestedQty?: number;
+  /** 箱规（下单时快照，如 10 盒/箱） */
+  caseQty?: number;
+  /** 尾货数量 = 实际采购数量 − 申请数量 */
+  surplusQty?: number;
+  /** 尾货去向（行级，第三版） */
+  surplusDestination?: 'own_warehouse' | 'consign';
+  surplusWarehouseId?: string;
+  surplusWarehouseName?: string;
   /** 计划去向（下单时按行设置，发货登记可沿用） */
   destination?: PurchaseShipmentDestination;
   /** 计划收货仓（入自有仓 / 寄存合作仓） */
   warehouseId?: string;
   warehouseName?: string;
+  /** 整箱采购：采购数量按箱规取整 */
+  fullCase?: boolean;
+  /** 计划分配（去向行）：合计 = 采购数量；计入需求合计不超过需求数量 */
+  allocations?: PurchaseAllocation[];
 }
 
 /** 包裹 / 发货单（每次发货登记生成一条；物流信息唯一挂载点） */
@@ -2379,8 +2564,7 @@ export interface PurchaseDoc {
   code: string;
   source: PurchaseDocSource;
   /** 采购类型：备货采购 / 以销定采 / 转派履约 */
-  type: PurchaseDocType;
-  /** 兼容字段：单据级默认交货方式（新逻辑以采购发货单去向为准） */
+  type: PurchaseDocType;  /** 兼容字段：单据级默认交货方式（新逻辑以采购发货单去向为准） */
   deliveryMode: PurchaseDeliveryMode;
   /** 关联子销售订单 */
   childOrderId: string;
@@ -2420,6 +2604,18 @@ export interface PurchaseDoc {
   requestedAmount?: number;
   /** 已确认应付金额（扣除退货冲减） */
   payableAmount?: number;
+  /** 付款条件三要素（采购单上可改） */
+  paymentTerms?: PurchasePaymentTerms;
+  /** 业务类型组合（由行去向派生）：同时含直发、入库、寄存 */
+  businessTypes?: PurchaseBusinessType[];
+  /** 预付款（直接挂采购单） */
+  prepayments?: PurchasePrepayment[];
+  /** 退款方案的采购退货累计冲减金额 */
+  returnDeduction?: number;
+  /** 已冲减过应付的退货单 */
+  deductedReturns?: string[];
+  /** 结算单调整后仍有的待处理退款（结算单已办结时挂在结算单上） */
+  refundPending?: { amount: number; refCode: string }[];
   /** 处理记录 */
   history?: { time: string; action: string; detail?: string }[];
 }
@@ -2462,6 +2658,20 @@ export type PurchaseSettleStatus = 'none' | 'pending_prepay' | 'prepaid' | 'pend
 /** 采购发货单去向：直发客户 / 入自有仓 / 寄存合作仓 */
 export type PurchaseShipmentDestination = 'customer' | 'own_warehouse' | 'consign';
 
+/** 采购单行的计划分配（采购单记计划，发货单记实际） */
+export interface PurchaseAllocation {
+  id: string;
+  destination: PurchaseShipmentDestination;
+  /** 入自有仓 / 寄存合作仓的收货仓 */
+  warehouseId?: string;
+  warehouseName?: string;
+  qty: number;
+  /** 是否计入需求（尾货不计入履约单的采购中） */
+  counted: boolean;
+  /** 寄存并代发：寄存入库确认后自动为履约单预留并生成出库单 */
+  consignDropship?: boolean;
+}
+
 /** 采购发货单状态（按去向不同链路） */
 export type PurchaseShipmentStatus =
   | 'in_transit'            // 入自有仓：在途
@@ -2482,6 +2692,12 @@ export interface PurchaseShipmentItem {
   qualifiedQty?: number;
   unqualifiedQty?: number;
   signedQty?: number;
+  /** 对应的采购单计划分配行 */
+  allocationId?: string;
+  /** 是否计入需求（尾货为 false） */
+  counted?: boolean;
+  /** 不合格数量的处理方案 */
+  rejectScheme?: 'replace' | 'refund';
 }
 
 /** 采购发货单：采购单下的一张发货单据，一次发货登记一条，去向可各不相同 */
@@ -2508,19 +2724,24 @@ export interface PurchaseShipment {
   /** 差异数量 / 说明 */
   diffQty?: number;
   diffNote?: string;
-  /** 直发同时生成的销售发货单号 */
-  salesShipmentCode?: string;
+  /** 关联的销售履约单号（对外业务键统一为履约单号，不再生成销售发货单号） */
+  salesFulfillmentCode?: string;
   /** 入库单号 */
   inboundCode?: string;
   createTime: string;
   operator?: string;
+  /** 寄存并代发：入库确认后已自动生成出库单 */
+  autoOutboundCode?: string;
+  /** 差异待处理：收货不合格（换货 / 退款方案）尚未处理完 */
+  rejectPendingQty?: number;
+  rejectScheme?: 'replace' | 'refund';
 }
 
 /** 采购申请来源 */
 export type PurchaseApplicationSource = 'manual' | 'warning' | 'shortage' | 'selfop';
 
-/** 采购申请状态：待下单 / 已转采购单 / 已取消 */
-export type PurchaseApplicationStatus = 'pending' | 'ordered' | 'cancelled';
+/** 采购申请状态：待下单 / 部分转单 / 已转采购单 / 已取消 */
+export type PurchaseApplicationStatus = 'pending' | 'partial' | 'ordered' | 'cancelled';
 
 export interface PurchaseApplicationItem {
   productId: string;
@@ -2537,8 +2758,15 @@ export interface PurchaseApplication {
   id: string;
   code: string;
   source: PurchaseApplicationSource;
-  /** 采购类型：备货采购（手工 / 库存预警 / 自营补货）/ 以销定采（自营订单缺口） */
+  /** 采购场景：采购备货（stock）/ 以销定采（sales）；与采购类型（入库 / 直发 / 转派）正交 */
   kind: 'stock' | 'sales';
+  /** 采购业务类型（入库采购 / 直发采购）：以销定采申请由自营给「是否允许直发」约束，最终类型在生成采购单时按商品确定 */
+  purchaseType?: 'inbound' | 'direct';
+  /** 自营以销定采：是否允许供货方直发客户（false = 只能入库采购）；备货申请无此约束 */
+  allowDirect?: boolean;
+  /** 预选供货方（以销定采不再指定供货方，由采购在生成采购单时决定；仅历史数据保留） */
+  supplierId?: string;
+  supplierName?: string;
   /** 以销定采关联的销售履约单 */
   orderId?: string;
   orderCode?: string;
@@ -2550,6 +2778,8 @@ export interface PurchaseApplication {
   remark?: string;
   /** 已生成的采购单号 */
   docCode?: string;
+  /** 采购单被拒绝或取消后回到待下单，并标记「需重下」 */
+  needRedo?: boolean;
 }
 
 /** 采购退货来源 */
@@ -2581,7 +2811,7 @@ export interface PurchaseReturnDoc {
   amount: number;
   reason: string;
   scheme: 'refund' | 'replace';
-  /** 寄售库存退货：货已在合作仓，不需要出库 */
+  /** 寄存库存退货：货已在合作仓，不需要出库 */
   consign: boolean;
   status: PurchaseReturnStatus;
   createTime: string;
@@ -2687,7 +2917,11 @@ export interface ReservationRecord {
   productName: string;
   qty: number;
   outboundId?: string;
-  status: 'active' | 'released' | 'done';
+  /** 预留锁定的批次（按先进先出锁定，仓管按批次拣货，也可改选） */
+  batchId?: string;
+  batchNo?: string;
+  /** short = 本次短拣未发出的预留（随即释放） */
+  status: 'active' | 'released' | 'done' | 'short';
   createTime: string;
 }
 
@@ -2726,7 +2960,7 @@ export interface OutboundDoc {
   customerName?: string;
   warehouseId: string;
   warehouseName: string;
-  /** 合作仓寄售出库 */
+  /** 合作仓寄存出库 */
   consign?: boolean;
   items: {
     productId: string;
@@ -2741,6 +2975,12 @@ export interface OutboundDoc {
   status: 'pending' | 'done' | 'void';
   createTime: string;
   operator: string;
+  /** 到货自动生成（待自营确认出库）：确认前仓库不能出库 */
+  auto?: boolean;
+  /** 短拣原因（实拣小于应拣时必填） */
+  shortReason?: string;
+  /** 作废原因 */
+  voidReason?: string;
 }
 
 /** 调拨单 */

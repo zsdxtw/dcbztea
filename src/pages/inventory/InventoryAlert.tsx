@@ -11,6 +11,7 @@ import Table from '../../components/common/Table';
 import Button from '../../components/common/Button';
 import { useInventoryStore } from '../../stores/inventoryStore';
 import { usePurchaseStore } from '../../stores/purchaseStore';
+import { productDisplayName } from '../../utils/productSpec';
 
 const money = (n: number) => `¥${Math.round(n).toLocaleString()}`;
 
@@ -108,11 +109,11 @@ export default function InventoryAlert() {
 
         <Card title={`安全库存预警（${warnings.length}）`} style={{ padding: 0, marginBottom: 'var(--space-4)' }}>
           <Table
-            headers={['商品', '平台可用', '自有仓', '寄售', '在途', '安全库存', '建议补货', '采购申请', '操作']}
+            headers={['商品', '平台可用', '自有仓', '寄存', '在途', '安全库存', '建议补货', '采购申请', '操作']}
             rows={warnings.map((r) => {
               const app = pendingWarningAppOf(r.productId);
               return [
-                <span key="p" className="cell-emph">{r.productName}</span>,
+                <span key="p" className="cell-emph">{productDisplayName(r.productName, r.productId)}</span>,
                 <span key="a" className="mono" style={{ color: '#C13A54', fontWeight: 'var(--font-semibold)' }}>{r.available}</span>,
                 <span key="o" className="mono" style={{ fontSize: 'var(--text-sm)' }}>{inv.ownAvailableOf(r.productId)}</span>,
                 <span key="c" className="mono" style={{ fontSize: 'var(--text-sm)' }}>{inv.consignAvailableOf(r.productId)}</span>,
@@ -137,7 +138,7 @@ export default function InventoryAlert() {
           <Table
             headers={['商品', '仓库', '批次', '生产日期', '剩余天数', '数量', '批次成本']}
             rows={expiring.slice(0, 50).map((b) => [
-              <span key="p" className="cell-emph">{b.productName}</span>,
+              <span key="p" className="cell-emph">{productDisplayName(b.productName, b.productId)}</span>,
               <span key="w" style={{ fontSize: 'var(--text-sm)' }}>{b.warehouseName}</span>,
               <span key="b" className="mono" style={{ fontSize: 'var(--text-xs)' }}>{b.batchNo}</span>,
               <span key="d" className="mono" style={{ fontSize: 'var(--text-sm)' }}>{b.productionDate ?? '—'}</span>,

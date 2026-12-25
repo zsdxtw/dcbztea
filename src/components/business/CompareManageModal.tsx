@@ -14,7 +14,7 @@ export default function CompareManageModal({ onClose }: { onClose: () => void })
           <div>
             <div style={{ fontSize: 'var(--text-lg)', fontWeight: 'var(--font-semibold)' }}>比单管理</div>
             <div style={{ fontSize: 'var(--text-sm)', color: 'var(--color-neutral-500)', marginTop: 2 }}>
-              比单固定仅服务商参加 · 扣点模式；采购价 = 比单报价 ×（1 − 淡茶扣点）
+              比单固定仅服务商参加；采购价 / 结算价即比单报价；淡茶利润 = 销售单价 ×（1 − 平台扣点）− 报价（直接销售平台扣点按 0 计）
             </div>
           </div>
           <Button variant="ghost" onClick={onClose}>关闭</Button>

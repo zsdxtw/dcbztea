@@ -4,23 +4,11 @@ import Table from '../../components/common/Table';
 import StatusTag from '../../components/common/StatusTag';
 import Button from '../../components/common/Button';
 import FilterBar, { FilterInput, FilterSelect } from '../../components/business/FilterBar';
-import type {} from '../../types';
+import { ADMIN_ACCOUNTS } from '../../data/adminUsers';
+import { lastLoginOf } from '../../services/authApi';
 
-
-const userItems = [
-  { username: 'admin', name: '系统管理员', role: '超级管理员', department: '信息部', phone: '138****8001', lastLogin: '2025-07-15 14:30', status: 'active' as const },
-  { username: 'chenmgr', name: '陈经理', role: '部门经理', department: '管理层', phone: '139****5622', lastLogin: '2025-07-15 14:32', status: 'active' as const },
-  { username: 'licg', name: '李仓管', role: '仓库管理员', department: '仓储部', phone: '136****3305', lastLogin: '2025-07-15 10:30', status: 'active' as const },
-  { username: 'zhangkj', name: '张会计', role: '财务人员', department: '财务部', phone: '137****4456', lastLogin: '2025-07-14 17:45', status: 'active' as const },
-  { username: 'wangxs', name: '王销售', role: '销售人员', department: '销售部', phone: '135****7789', lastLogin: '2025-07-14 16:20', status: 'active' as const },
-  { username: 'zhaocg', name: '赵仓管', role: '仓库管理员', department: '仓储部', phone: '133****8812', lastLogin: '2025-07-14 15:08', status: 'active' as const },
-  { username: 'liuxs', name: '刘销售', role: '销售人员', department: '销售部', phone: '158****2256', lastLogin: '2025-07-14 13:15', status: 'active' as const },
-  { username: 'liug', name: '刘操作员', role: '操作员', department: '采购部', phone: '159****6634', lastLogin: '2025-07-14 14:55', status: 'active' as const },
-  { username: 'lig', name: '李工', role: '质检人员', department: '品控部', phone: '186****9901', lastLogin: '2025-07-13 16:40', status: 'active' as const },
-  { username: 'wangcg', name: '王仓管', role: '仓库管理员', department: '仓储部', phone: '187****1128', lastLogin: '2025-07-12 11:22', status: 'active' as const },
-  { username: 'zhaoxs', name: '赵销售', role: '销售人员', department: '销售部', phone: '188****3356', lastLogin: '2025-07-11 09:30', status: 'inactive' as const },
-  { username: 'liukj', name: '刘会计', role: '财务人员', department: '财务部', phone: '189****5578', lastLogin: '2025-07-10 15:20', status: 'active' as const },
-];
+/** 账号数据与登录校验共用 data/adminUsers；「最后登录」优先取本次登录回写的记录 */
+const userItems = ADMIN_ACCOUNTS.map((u) => ({ ...u, lastLogin: lastLoginOf(u.username) ?? u.lastLogin }));
 
 function userStatusToVariant(status: string) {
   switch (status) {

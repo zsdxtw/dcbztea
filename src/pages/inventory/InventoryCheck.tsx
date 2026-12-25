@@ -8,11 +8,12 @@ import Card from '../../components/common/Card';
 import Table from '../../components/common/Table';
 import Button from '../../components/common/Button';
 import { useInventoryStore } from '../../stores/inventoryStore';
+import { productDisplayName } from '../../utils/productSpec';
 import type { StocktakeDoc } from '../../types';
 
 export default function InventoryCheck() {
   const stocktakes = useInventoryStore((s) => s.stocktakes);
-  const warehouses = useInventoryStore((s) => s.warehouses).filter((w) => w.category !== 'partner' && w.enabled);
+  const warehouses = useInventoryStore((s) => s.warehouses).filter((w) => (w.category === 'independent' || w.category === 'store') && w.enabled);
   const [tab, setTab] = useState<'counting' | 'pending_review' | 'done'>('counting');
   const [open, setOpen] = useState(false);
   const [whId, setWhId] = useState(warehouses[0]?.id ?? '');
@@ -107,7 +108,7 @@ export default function InventoryCheck() {
 
       {editing && (
         <div className="category-dialog-overlay" onClick={() => setEditing(null)}>
-          <div className="category-dialog" onClick={(e) => e.stopPropagation()} style={{ width: 760, maxWidth: '94vw', maxHeight: '90vh', overflowY: 'auto' }}>
+          <div className="category-dialog" onClick={(e) => e.stopPropagation()} style={{ width: 760, maxWidth: '94vw', height: '90vh', maxHeight: 'calc(100vh - 48px)', overflowY: 'auto' }}>
             <div style={{ fontSize: 'var(--text-lg)', fontWeight: 'var(--font-semibold)', marginBottom: 4 }}>盘点录入 · {editing.code}</div>
             <div style={{ fontSize: 'var(--text-sm)', color: 'var(--color-neutral-500)', marginBottom: 'var(--space-3)' }}>{editing.warehouseName} · 实盘数量与账面不一致时提交差异</div>
             <table className="detail-inline-table" style={{ marginBottom: 'var(--space-3)' }}>
@@ -118,7 +119,7 @@ export default function InventoryCheck() {
                   const act = Number(actuals[key] ?? it.actualQty);
                   return (
                     <tr key={key}>
-                      <td style={{ fontWeight: 'var(--font-medium)' }}>{it.productName}</td>
+                      <td style={{ fontWeight: 'var(--font-medium)' }}>{productDisplayName(it.productName, it.productId)}</td>
                       <td className="mono" style={{ fontSize: 'var(--text-xs)' }}>{it.batchNo}</td>
                       <td className="mono">{it.bookQty}</td>
                       <td><input className="filter-input mono" style={{ width: 90 }} type="number" min={0} value={actuals[key] ?? ''} disabled={editing.status !== 'counting'} onChange={(e) => setActuals((m) => ({ ...m, [key]: e.target.value }))} /></td>

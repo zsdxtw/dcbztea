@@ -1,0 +1,65 @@
+/**
+ * 登录页共用组件样式（作用域 .lk-*）：管理后台登录页与合作商工作台登录页共用。
+ * 用于翡翠绿底色的左侧品牌区，以及右侧表单顶部的系统标识。
+ */
+
+/* ── 品牌轮播 ── */
+.lk-carousel { position: relative; z-index: 1; max-width: 520px; }
+.lk-carousel-stage { min-height: 318px; display: flex; align-items: center; }
+.lk-carousel-slide { animation: lk-slide-in 0.5s ease both; }
+@keyframes lk-slide-in {
+  from { opacity: 0; transform: translateY(12px); }
+  to { opacity: 1; transform: translateY(0); }
+}
+.lk-carousel-eyebrow { font-size: 11px; letter-spacing: 0.28em; font-weight: 600; opacity: 0.65; margin-bottom: 20px; }
+.lk-carousel-title {
+  font-family: var(--font-family-serif); font-size: 44px; font-weight: 700;
+  line-height: 1.3; letter-spacing: 0.04em; margin: 0 0 22px; color: #fff;
+}
+.lk-carousel-desc { font-size: 14px; line-height: 1.9; opacity: 0.72; max-width: 420px; }
+.lk-carousel-stats { display: flex; flex-wrap: wrap; gap: 10px; margin-top: 24px; }
+.lk-carousel-stat {
+  display: inline-flex; align-items: center; padding: 5px 12px; border-radius: 999px;
+  background: rgba(255, 255, 255, 0.12); border: 1px solid rgba(255, 255, 255, 0.24);
+  font-size: 12px; letter-spacing: 0.04em; color: #fff;
+}
+/* 圆点：紧贴轮播文案下方，与文案左对齐 */
+.lk-carousel-dots { display: flex; gap: 8px; margin-top: 4px; }
+.lk-carousel-dot {
+  width: 8px; height: 8px; padding: 0; border: none; border-radius: 999px; cursor: pointer;
+  background: rgba(255, 255, 255, 0.38); transition: width 0.25s ease, background 0.25s ease;
+}
+.lk-carousel-dot:hover { background: rgba(255, 255, 255, 0.7); }
+.lk-carousel-dot.active { width: 24px; background: #fff; }
+
+/* ── 标题行与系统标识 ── */
+.lk-title-row { display: flex; align-items: center; flex-wrap: wrap; gap: 10px; margin-bottom: 10px; }
+.lk-title-row-text {
+  font-family: var(--font-family-serif); font-size: 28px; font-weight: 700;
+  color: #1E2622; margin: 0; letter-spacing: 0.03em;
+}
+.lk-badge {
+  display: inline-flex; align-items: center; gap: 6px;
+  padding: 3px 11px 3px 4px; border-radius: 999px;
+  background: #E8F5EF; border: 1px solid rgba(1, 121, 93, 0.24); color: #01795D;
+  font-size: 12px; font-weight: 600; letter-spacing: 0.06em; white-space: nowrap;
+}
+.lk-badge-icon {
+  width: 20px; height: 20px; border-radius: 50%; flex-shrink: 0;
+  background: #01795D; color: #fff;
+  display: flex; align-items: center; justify-content: center;
+}
+.lk-badge-icon svg { width: 12px; height: 12px; }
+.lk-badge-selfop {
+  background: #E8F5EF; border-color: rgba(1, 121, 93, 0.24); color: #01795D;
+}
+.lk-badge-selfop .lk-badge-icon { background: #01795D; }
+
+@media (max-height: 720px) {
+  .lk-carousel-stage { min-height: 250px; }
+  .lk-carousel-title { font-size: 36px; }
+}
+@media (prefers-reduced-motion: reduce) {
+  .lk-carousel-slide { animation: none; }
+  .lk-carousel-dot { transition: none; }
+}

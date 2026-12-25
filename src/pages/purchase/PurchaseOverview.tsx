@@ -10,7 +10,7 @@ import Table from '../../components/common/Table';
 import Button from '../../components/common/Button';
 import { usePurchaseStore } from '../../stores/purchaseStore';
 import { useInventoryStore } from '../../stores/inventoryStore';
-import { PURCHASE_DOC_TYPE_LABELS, PURCHASE_CONFIRM_LABELS } from '../../types';
+import { PURCHASE_BUSINESS_TYPE_LABELS, purchaseBusinessTypeOf, PURCHASE_CONFIRM_LABELS } from '../../types';
 
 const money = (n: number) => `¥${Math.round(n).toLocaleString()}`;
 
@@ -31,7 +31,7 @@ export default function PurchaseOverview() {
   }, [docs]);
 
   const recent = [...docs].sort((a, b) => b.createTime.localeCompare(a.createTime)).slice(0, 8);
-  const byType = (['stock', 'sales', 'transfer'] as const).map((t) => ({ t, count: docs.filter((d) => d.type === t).length, amount: docs.filter((d) => d.type === t).reduce((s, d) => s + d.amount, 0) }));
+  const byType = (['inbound', 'direct', 'transfer'] as const).map((t) => ({ t, count: docs.filter((d) => purchaseBusinessTypeOf(d) === t).length, amount: docs.filter((d) => purchaseBusinessTypeOf(d) === t).reduce((s, d) => s + d.amount, 0) }));
 
   const card = (label: string, value: string, sub: string, onClick?: () => void) => (
     <div onClick={onClick} style={{ flex: 1, minWidth: 180, padding: 'var(--space-4)', background: '#fff', border: '1px solid var(--color-neutral-100)', borderRadius: 'var(--radius-lg)', cursor: onClick ? 'pointer' : undefined }}>
@@ -47,7 +47,7 @@ export default function PurchaseOverview() {
       <div className="content-body">
         <div style={{ display: 'flex', gap: 'var(--space-3)', flexWrap: 'wrap', marginBottom: 'var(--space-4)' }}>
           {card('待确认采购单', String(stats.pending), '等待供货方接单 / 采购员代确认', () => navigate('/purchase/purchase-orders'))}
-          {card('待对账', String(stats.reconcile), '应付已确认，等待生成采购结算单', () => navigate('/purchase/purchase-order-settlement'))}
+          {card('待对账', String(stats.reconcile), '应付已确认，等待生成采购结算单', () => navigate('/purchase/purchase-statements?view=po'))}
           {card('在途采购金额', money(stats.amount), '已确认 / 待确认采购单合计', () => navigate('/purchase/purchase-orders'))}
           {card('待收货发货单', String(stats.pendingReceipt), '入自有仓、还在途', () => navigate('/inventory/inventory-purchase-receipt'))}
           {card('待确认应付', String(stats.pendingPayable), '直发 / 寄存发货单待交付确认', () => navigate('/purchase/direct-delivery-confirm'))}
@@ -55,7 +55,7 @@ export default function PurchaseOverview() {
 
         <div style={{ display: 'flex', gap: 'var(--space-3)', marginBottom: 'var(--space-4)', flexWrap: 'wrap' }}>
           {byType.map((b) => (
-            <Card key={b.t} title={PURCHASE_DOC_TYPE_LABELS[b.t]} style={{ flex: 1, minWidth: 220 }}>
+            <Card key={b.t} title={PURCHASE_BUSINESS_TYPE_LABELS[b.t]} style={{ flex: 1, minWidth: 220 }}>
               <div className="mono" style={{ fontSize: 20, fontWeight: 600 }}>{b.count} 单</div>
               <div className="mono" style={{ fontSize: 'var(--text-sm)', color: 'var(--color-neutral-500)', marginTop: 2 }}>{money(b.amount)}</div>
             </Card>
@@ -72,7 +72,7 @@ export default function PurchaseOverview() {
             headers={['采购单号', '采购类型', '供货方', '采购金额', '确认状态', '执行状态', '下单时间']}
             rows={recent.map((d) => [
               <span key="c" className="cell-mono-emph">{d.code}</span>,
-              <span key="t" style={{ fontSize: 'var(--text-sm)' }}>{PURCHASE_DOC_TYPE_LABELS[d.type]}</span>,
+              <span key="t" style={{ fontSize: 'var(--text-sm)' }}>{PURCHASE_BUSINESS_TYPE_LABELS[purchaseBusinessTypeOf(d)]}</span>,
               <span key="s" className="cell-emph">{d.supplierName || '—'}</span>,
               <span key="a" className="mono">{money(d.amount)}</span>,
               <span key="ct" style={{ fontSize: 'var(--text-sm)' }}>{PURCHASE_CONFIRM_LABELS[d.confirmStatus ?? 'pending']}</span>,

@@ -3,6 +3,7 @@ import { useLocation, useNavigate } from 'react-router-dom';
 import { useAppStore } from '../../stores/appStore';
 import { useInventoryStore } from '../../stores/inventoryStore';
 import { MODULE_CONFIGS, moduleMenuPath, resolveMenuByPath } from '../../data/modules';
+// 角色权限已移除：菜单统一展示
 import clsx from 'clsx';
 import type { MenuItem } from '../../types';
 
@@ -32,6 +33,7 @@ export default function Sidebar() {
   const toggleSidebar = useAppStore((s) => s.toggleSidebar);
 
   const config = MODULE_CONFIGS[currentModule];
+  /** 当前模块全部菜单 */
   const menus = config?.menus ?? [];
 
   /* 库存预警数量：低于安全库存的商品数，显示在「库存管理 → 库存预警」菜单后 */

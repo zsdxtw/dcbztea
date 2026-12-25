@@ -2,6 +2,7 @@ import { useNavigate } from 'react-router-dom';
 import { PageHead, Pill, CUST_ORDER_STATUS_TONE, getCustomerAuth } from './CustomerUI';
 import { useCustomerStore } from '../../stores/customerStore';
 import { CUSTOMER_ORDER_STATUS_LABELS } from '../../data/customer';
+import { productDisplayName } from '../../utils/productSpec';
 
 const WEEKDAYS = ['日', '一', '二', '三', '四', '五', '六'];
 
@@ -130,7 +131,7 @@ export default function CustomerDashboard() {
                 <div className="pk-row-title">
                   {o.code}
                   <span className="pk-row-sub" style={{ display: 'inline', marginTop: 0, marginLeft: 10 }}>
-                    {o.items[0].productName}{o.items.length > 1 ? ` 等 ${o.items.length} 种` : ''}
+                    {productDisplayName(o.items[0].productName, o.items[0].productId)}{o.items.length > 1 ? ` 等 ${o.items.length} 种` : ''}
                   </span>
                 </div>
                 <div className="pk-row-sub">{o.orderDate} · ¥{o.totalAmount.toLocaleString()}</div>

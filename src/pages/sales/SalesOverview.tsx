@@ -1,6 +1,6 @@
 /**
  * 销售 · 销售概览（依据当前销售一级菜单内容重新设计，全部实时派生）
- * 覆盖：销售单管理（新建/列表/分发/履约）+ 客户管理（客户/报品报调价/对账）+ 销售退货
+ * 覆盖：销售单管理（新建/列表/分发/履约）+ 销售退货；客户档案 / 扣点 / 报品报价已迁至「客户」一级菜单
  * 结构：核心指标卡（6）→ 分发动态 | 履约动态 → 待办事项（跨页跳转）→ 最近母销售单（四状态聚合）
  */
 import { useMemo } from 'react';
@@ -17,6 +17,7 @@ import { EXTERNAL_CHANNEL_LABELS, EXTERNAL_STATUS_LABELS,
 import { FULFILLMENT_STAGE_LABELS, FULFILLMENT_STAGE_COLORS, stageOfOrder } from '../../utils/fulfillment';
 import { buildFamilies, fulfillmentUnitsOf, familyStatesOf, receiveStateOf,
   invoiceStateOf, FAMILY_STATE_COLORS } from '../../utils/salesOrderFamily';
+import { openWithSso } from '../../services/terminalSso';
 import type { StatCardData, ExternalOrder } from '../../types';
 
 const money = (n: number) => `¥${n.toLocaleString()}`;
@@ -31,7 +32,7 @@ const FLOW_BRIEF: { key: string; label: string }[] = [
   { key: 'self_pending', label: '自营待接单' },
   { key: 'comparing', label: '转派比单中' },
   { key: 'distribute_pending', label: '转派待接单' },
-  { key: 'processed', label: '分发已完成' },
+  { key: 'processed', label: '分发已完成（已接单）' },
   { key: 'cancelled', label: '已取消' },
 ];
 
@@ -96,6 +97,8 @@ export default function SalesOverview() {
 
   const unitPos = (o: ExternalOrder) => poDocs.filter((d) => d.childOrderId === o.id);
   const waitReceipt = units.filter((o) => stageOfOrder(o) === 'transit').length;
+  /** 自营已接单待发货（来单即接单，需出库发货 / 以销定采） */
+  const selfTodo = units.filter((o) => o.path === 'self' && o.processStatus === 'processed' && stageOfOrder(o) === 'accepted').length;
   const waitSettle = units.filter((o) => stageOfOrder(o) === 'confirmed' && receiveStateOf(o, unitPos(o)) !== '已收款').length;
   const waitInvoice = units.filter((o) => stageOfOrder(o) === 'confirmed' && invoiceStateOf(o) !== '已开票').length;
 
@@ -169,11 +172,11 @@ export default function SalesOverview() {
     (statusCount.comparing ?? 0) > 0 && {
       text: `${statusCount.comparing} 单转派比单中 · 已报名 ${compareQuotes} 家`, tag: '比单', color: EXTERNAL_STATUS_COLORS.comparing, to: '/sales/order-distribute',
     },
-    (statusCount.self_pending ?? 0) > 0 && {
-      text: `${statusCount.self_pending} 单自营待接单（接单 / 退回在自营工作台）`, tag: '自营', color: EXTERNAL_STATUS_COLORS.self_pending, to: '/selfop/orders',
+    selfTodo > 0 && {
+      text: `${selfTodo} 单自营已接单待发货（出库发货 / 以销定采在自营工作台「订单处理 › 自营订单」，新标签页打开）`, tag: '自营', color: EXTERNAL_STATUS_COLORS.processed, to: '/selfop/orders?tab=accepted', external: true,
     },
     (statusCount.distribute_pending ?? 0) > 0 && {
-      text: `${statusCount.distribute_pending} 单转派待接单（等合作商终端接单）`, tag: '分发', color: EXTERNAL_STATUS_COLORS.distribute_pending, to: '/sales/order-distribute',
+      text: `${statusCount.distribute_pending} 单转派待接单（等服务商接单）`, tag: '分发', color: EXTERNAL_STATUS_COLORS.distribute_pending, to: '/sales/order-distribute',
     },
     waitReceipt > 0 && {
       text: `${waitReceipt} 张履约单已妥投待确认收货（管理后台确认收货）`, tag: '确收', color: FULFILLMENT_STAGE_COLORS.transit, to: '/sales/sales-fulfillment',
@@ -187,7 +190,7 @@ export default function SalesOverview() {
     (statusCount.cancelled ?? 0) > 0 && {
       text: `${statusCount.cancelled} 单已取消（订单进度＝已取消）`, tag: '取消', color: EXTERNAL_STATUS_COLORS.cancelled, to: '/sales/order-distribute',
     },
-  ].filter(Boolean) as { text: string; tag: string; color: { bg: string; color: string }; to: string }[];
+  ].filter(Boolean) as { text: string; tag: string; color: { bg: string; color: string }; to: string; external?: boolean }[];
 
   const fp = (t: string) => {
     const c = (FAMILY_STATE_COLORS as Record<string, { bg: string; color: string }>)[t] ?? { bg: '#F5F5F5', color: '#9E9E9E' };
@@ -231,7 +234,7 @@ export default function SalesOverview() {
             <Table
               headers={['销售履约单号', '客户', '分发方式', '金额', '分发状态']}
               rows={recentFlow.map((o) => [
-                <span key="c" className="mono" style={{ fontWeight: 'var(--font-medium)' }}>{o.parentCode ? o.code : `${o.code}-LY01`}</span>,
+                <span key="c" className="mono" style={{ fontWeight: 'var(--font-medium)' }}>{o.code}</span>,
                 <span key="cu" style={{ fontWeight: 'var(--font-medium)' }}>{o.customerName}</span>,
                 <span key="p">{pathLabel(o)}</span>,
                 <span key="a" className="mono">{money(o.totalAmount)}</span>,
@@ -282,13 +285,17 @@ export default function SalesOverview() {
         <Card
           title="待办事项"
           style={{ marginTop: 'var(--space-4)' }}
-          headerRight={<span style={{ fontSize: 'var(--text-xs)', color: 'var(--color-module-sales-secondary)' }}>{todoItems.length} 项待处理 · 来自销售单管理 / 客户管理</span>}
+          headerRight={<span style={{ fontSize: 'var(--text-xs)', color: 'var(--color-module-sales-secondary)' }}>{todoItems.length} 项待处理 · 来自销售单管理与履约</span>}
         >
           <div style={{ padding: 'var(--space-2) 0' }}>
             {todoItems.map((item, i) => (
               <div
                 key={i}
-                onClick={() => navigate(item.to)}
+                onClick={() => {
+                  // 自营订单在独立的自营工作台：新标签页打开（带单点登录票据），不离开管理后台
+                  if (item.external && openWithSso(item.to)) return;
+                  navigate(item.to);
+                }}
                 style={{ display: 'flex', alignItems: 'center', gap: 'var(--space-3)', padding: 'var(--space-2) 0', borderBottom: i < todoItems.length - 1 ? '1px solid var(--color-neutral-100)' : 'none', cursor: 'pointer' }}
               >
                 <span style={{ padding: '1px 8px', borderRadius: 'var(--radius-full)', fontSize: 'var(--text-xs)', fontWeight: 'var(--font-medium)', background: item.color.bg, color: item.color.color, flexShrink: 0 }}>{item.tag}</span>

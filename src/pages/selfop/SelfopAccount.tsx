@@ -1,76 +1,51 @@
 import { useNavigate } from 'react-router-dom';
 import { PageHead } from '../partner/PartnerUI';
-import { getSelfopAuth, clearSelfopAuth, SELFOP_ACCOUNTS } from './SelfopLayout';
+import { useAuthStore } from '../../stores/authStore';
 
-/** 自营工作台 · 设置：当前运营人员（persona）信息、切换身份、退出登录 */
+const pad = (n: number) => String(n).padStart(2, '0');
+const formatTime = (ts: number) => {
+  const d = new Date(ts);
+  return `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())} ${pad(d.getHours())}:${pad(d.getMinutes())}`;
+};
+
+/** 自营工作台 · 设置 › 账号信息（只读）：登录态沿用管理后台，账号、密码、角色都在管理后台维护 */
 export default function SelfopAccount() {
   const navigate = useNavigate();
-  const auth = getSelfopAuth();
-  const switchAccount = (name: string) => {
-    const acc = SELFOP_ACCOUNTS.find((a) => a.name === name);
-    if (!acc) return;
-    localStorage.setItem('selfopAuth', JSON.stringify({ username: acc.username, name: acc.name, role: acc.role }));
-    navigate('/selfop/dashboard');
-  };
+  const session = useAuthStore((s) => s.session);
+  if (!session) return null;
+  const user = session.user;
+
+  const rows: [string, string][] = [
+    ['姓名', user.name],
+    ['登录账号', `@${user.username}`],
+    ['角色', user.role],
+    ['部门', user.department],
+    ['登录时间', formatTime(session.issuedAt)],
+    ['登录方式', session.remember ? '记住登录（7 天内免登录）' : '标签页会话（关闭标签页即失效）'],
+  ];
 
   return (
     <div className="pk-page">
       <PageHead
-        eyebrow="设置"
+        eyebrow="自营工作台 · 设置"
         title="账号信息"
-        desc={<>当前登录的自营运营人员（persona）</>}
+        desc="自营工作台沿用管理后台的登录账号，从管理后台右上角「工作台入口」单点进入；账号、密码与角色均在管理后台维护，本页只读。"
       />
-
-      <div className="pk-grid" style={{ gridTemplateColumns: '1fr 1fr' }}>
-        {/* 当前账号 */}
-        <div className="pk-panel">
-          <div className="pk-panel-head"><span className="pk-panel-title">当前账号</span></div>
-          <div style={{ display: 'flex', alignItems: 'center', gap: 14, padding: '6px 2px' }}>
-            <div className="pk-avatar" style={{ width: 46, height: 46, fontSize: 18 }}>{auth?.name.charAt(0) ?? '—'}</div>
-            <div>
-              <div style={{ fontWeight: 600, fontSize: 15 }}>{auth?.name}</div>
-              <div style={{ fontSize: 12.5, color: 'var(--color-neutral-500)' }}>{auth?.role} · 账号 {auth?.username}</div>
-            </div>
-          </div>
-          <div style={{ display: 'flex', gap: 20, marginTop: 12, fontSize: 13, color: 'var(--color-neutral-600)' }}>
-            <span>终端：<b>自营工作台</b></span>
-          </div>
-          <div style={{ marginTop: 16, display: 'flex', gap: 10 }}>
-            <button className="pk-link" onClick={() => navigate('/selfop/dashboard')}>返回工作台</button>
-            <button
-              onClick={() => { clearSelfopAuth(); navigate('/selfop/login'); }}
-              style={{ padding: '6px 14px', borderRadius: 8, border: '1px solid #F3C7CD', background: '#FFF8F9', color: '#C13A54', fontSize: 13, cursor: 'pointer' }}
-            >
-              退出登录
-            </button>
-          </div>
+      <div className="pk-panel" style={{ maxWidth: 760 }}>
+        <div className="pk-panel-head">
+          <span className="pk-panel-title">当前登录账号</span>
         </div>
-
-        {/* 切换身份（演示） */}
-        <div className="pk-panel">
-          <div className="pk-panel-head"><span className="pk-panel-title">切换运营人员（演示）</span></div>
-          <div style={{ display: 'flex', flexDirection: 'column', gap: 8 }}>
-            {SELFOP_ACCOUNTS.map((acc) => (
-              <button
-                key={acc.username}
-                onClick={() => switchAccount(acc.name)}
-                style={{
-                  display: 'flex', alignItems: 'center', gap: 10, padding: '10px 12px', borderRadius: 10, cursor: 'pointer',
-                  border: `1px solid ${auth?.username === acc.username ? 'var(--color-module-current-base)' : 'var(--color-neutral-200)'}`,
-                  background: auth?.username === acc.username ? 'var(--color-module-current-lightest)' : 'var(--color-neutral-0)',
-                }}
-              >
-                <div className="pk-avatar" style={{ width: 32, height: 32, fontSize: 13 }}>{acc.name.charAt(0)}</div>
-                <div style={{ flex: 1, textAlign: 'left' }}>
-                  <div style={{ fontSize: 13.5, fontWeight: 600 }}>{acc.name}</div>
-                  <div style={{ fontSize: 12, color: 'var(--color-neutral-500)' }}>{acc.role} · {acc.username}</div>
-                </div>
-                {auth?.username === acc.username && <span className="pk-tag">当前</span>}
-              </button>
+        <div className="pk-panel-body">
+          <div className="pk-rows">
+            {rows.map(([label, value]) => (
+              <div key={label} className="pk-row" style={{ cursor: 'default' }}>
+                <span style={{ width: 96, flexShrink: 0, fontSize: 13, color: 'var(--pk-ink3)' }}>{label}</span>
+                <span className={label === '登录账号' ? 'mono' : undefined} style={{ flex: 1, fontSize: 13.5, fontWeight: 500, color: 'var(--pk-ink)' }}>{value}</span>
+              </div>
             ))}
           </div>
-          <div style={{ marginTop: 12, fontSize: 12, color: 'var(--color-neutral-400)', lineHeight: 1.6 }}>
-            演示环境账号密码统一为 123456；正式环境由管理后台「系统 → 用户管理」统一开通自营运营账号。
+          <div style={{ marginTop: 18 }}>
+            <button className="btn btn-primary" onClick={() => navigate('/dashboard')}>前往管理后台</button>
           </div>
         </div>
       </div>

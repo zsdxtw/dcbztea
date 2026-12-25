@@ -3,6 +3,7 @@ import ContentHeader from '../../components/layout/ContentHeader';
 import Card from '../../components/common/Card';
 import Table from '../../components/common/Table';
 import Button from '../../components/common/Button';
+import Pagination from '../../components/common/Pagination';
 import DetailDrawer, { DrawerSection, InfoGrid, InfoItem } from '../../components/common/DetailDrawer';
 import { useReferralStore, REFERRAL_STATUS_LABELS, REFERRAL_BIZ_LABELS } from '../../stores/referralStore';
 import { REFERRAL_SUCCESS_SCORES } from '../../stores/scoreStore';
@@ -42,6 +43,8 @@ export default function ReferralManage() {
   const [followNote, setFollowNote] = useState('');
   const [showRules, setShowRules] = useState(false);
   const [tick, setTick] = useState(Date.now());
+  const [currentPage, setCurrentPage] = useState(1);
+  const [pageSize, setPageSize] = useState(10);
 
   useEffect(() => {
     const t = setInterval(() => setTick(Date.now()), 30000);
@@ -57,6 +60,10 @@ export default function ReferralManage() {
     const kw = keyword.trim();
     return !kw || r.code.includes(kw) || r.title.includes(kw) || r.customerName.includes(kw) || r.supplierName.includes(kw);
   }), [referrals, filterType, filterStatus, filterSupplier, keyword]);
+
+  const paged = useMemo(() => filtered.slice((currentPage - 1) * pageSize, currentPage * pageSize), [filtered, currentPage, pageSize]);
+
+  useEffect(() => { setCurrentPage(1); }, [filterType, filterStatus, filterSupplier, keyword, pageSize]);
 
   const suppliers = useMemo(() => [...new Set(referrals.map((r) => r.supplierName))], [referrals]);
 
@@ -204,8 +211,8 @@ export default function ReferralManage() {
         <Card style={{ padding: 0 }}>
           <Table
             headers={['序号', '编号', '合作商', '业务类型', '推介项目', '客户', '电话授权', '收益', '客户福利', '状态', '操作']}
-            rows={filtered.map((r, idx) => [
-              <span key="i" className="mono" style={{ color: 'var(--color-neutral-500)' }}>{idx + 1}</span>,
+            rows={paged.map((r, idx) => [
+              <span key="i" className="mono" style={{ color: 'var(--color-neutral-500)' }}>{(currentPage - 1) * pageSize + idx + 1}</span>,
               <span key="c" className="cell-mono-emph">{r.code}</span>,
               <span key="s" style={{ fontSize: 'var(--text-sm)' }}>{r.supplierName}</span>,
               <span key="bt">{pill(r.bizType === 'training' ? '#E3F2FD' : r.bizType === 'activity' ? '#F3E5F5' : '#E8F5E9', r.bizType === 'training' ? '#0F64B5' : r.bizType === 'activity' ? '#7B1FA2' : '#01795D', REFERRAL_BIZ_LABELS[r.bizType])}</span>,
@@ -223,6 +230,7 @@ export default function ReferralManage() {
           {filtered.length === 0 && (
             <div style={{ padding: 'var(--space-6)', textAlign: 'center', color: 'var(--color-neutral-400)', fontSize: 'var(--text-sm)' }}>暂无推介记录</div>
           )}
+          <Pagination total={filtered.length} page={currentPage} pageSize={pageSize} onPage={setCurrentPage} onPageSize={setPageSize} label="条" />
         </Card>
       </div>
 

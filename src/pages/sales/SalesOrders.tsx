@@ -1,5 +1,6 @@
-import { useState, useEffect, useMemo } from 'react';
-import { specOfProduct } from '../../utils/productSpec';
+import { useState, useEffect, useMemo, useRef } from 'react';
+import { useSearchParams } from 'react-router-dom';
+import { productDisplayName, specOfProduct } from '../../utils/productSpec';
 import { useCustomerStore } from '../../stores/customerStore';
 import HScrollBox from '../../components/common/HScrollBox';
 import DetailDrawer, { DrawerSection } from '../../components/common/DetailDrawer';
@@ -7,6 +8,8 @@ import ContentHeader from '../../components/layout/ContentHeader';
 import Card from '../../components/common/Card';
 import Table from '../../components/common/Table';
 import Button from '../../components/common/Button';
+import Pagination from '../../components/common/Pagination';
+import { ZoomImage } from '../../components/common/ZoomImage';
 import { useOrderFlowStore } from '../../stores/orderFlowStore';
 import { usePurchaseStore } from '../../stores/purchaseStore';
 import { usePriceStore } from '../../stores/priceStore';
@@ -17,6 +20,7 @@ import {
 } from '../../utils/salesOrderFamily';
 import type { ExternalOrder } from '../../types';
 import { SalesOrderDetailTabs } from './SalesOrderDetail';
+import { shipProgressOf } from '../../utils/shipmentProgress';
 
 const money = (n: number) => `¥${n.toLocaleString()}`;
 /** 列表展示日期；详情页用 fmtDateTime 展示日期+时分秒（演示数据不足 10 位时补齐演示时分秒） */
@@ -30,7 +34,7 @@ const pill = (text: string) => {
   );
 };
 
-/** 单笔分发状态药丸（5 态：待分发 / 自营待接单 / 转派比单中 / 转派待接单 / 分发已完成） */
+/** 单笔分发状态药丸（5 态：待分发 / 自营待安排 / 转派比单中 / 转派待接单 / 分发已完成） */
 const orderDistributePill = (o: ExternalOrder) => pill(distributeStateOf(o));
 
 /** 路径标签（与销售单分发页口径一致） */
@@ -59,38 +63,61 @@ export const PARTNER_COL_WIDTH = 96 + CUSTOMER_COL_WIDTH + 8;
 export default function SalesOrders() {
   const customerItems = useCustomerStore((st) => st.customers);
 
-  /* ── 全部销售单（母单聚合） ── */
+  /* ── 全部销售单（母单聚合） + 双视图（按销售单分组 / 按履约单平铺） ── */
   const flowOrders = useOrderFlowStore((s) => s.orders);
-  const [keyword, setKeyword] = useState('');
-  const [filterChannel, setFilterChannel] = useState('');
-  const [filterPath, setFilterPath] = useState('');
-  const [filterDistribute, setFilterDistribute] = useState('');
-  const [filterFulfill, setFilterFulfill] = useState('');
-  const [filterSettle, setFilterSettle] = useState('');
-  const [filterOrderStatus, setFilterOrderStatus] = useState('');
+  const [searchParams, setSearchParams] = useSearchParams();
+  /** react-router 的 setSearchParams 会随 location.search 变化换新引用；用 ref 调用，避免 URL 变化反向触发同步 effect 覆盖详情页签参数 */
+  const setSearchParamsRef = useRef(setSearchParams);
+  setSearchParamsRef.current = setSearchParams;
+  const [viewMode, setViewMode] = useState<'group' | 'flat'>(searchParams.get('view') === 'flat' ? 'flat' : 'group');
+  const [sortBy, setSortBy] = useState(searchParams.get('sort') ?? 'entry_desc');
+  const [keyword, setKeyword] = useState(searchParams.get('kw') ?? '');
+  const [filterChannel, setFilterChannel] = useState(searchParams.get('channel') ?? '');
+  const [filterPath, setFilterPath] = useState(searchParams.get('path') ?? '');
+  const [filterDistribute, setFilterDistribute] = useState(searchParams.get('dstatus') ?? '');
+  const [filterFulfill, setFilterFulfill] = useState(searchParams.get('fulfill') ?? '');
+  const [filterSettle, setFilterSettle] = useState(searchParams.get('settle') ?? '');
+  const [filterOrderStatus, setFilterOrderStatus] = useState(searchParams.get('ostatus') ?? '');
   /* 新增筛选项:草稿态(输入)→ 点「查询」应用 */
-  const [draftCustomer, setDraftCustomer] = useState('');
-  const [draftReceiver, setDraftReceiver] = useState('');
-  const [draftProv, setDraftProv] = useState('');
-  const [draftCity, setDraftCity] = useState('');
-  const [draftDist, setDraftDist] = useState('');
-  const [draftEntryFrom, setDraftEntryFrom] = useState('');
-  const [draftEntryTo, setDraftEntryTo] = useState('');
-  const [draftOrderFrom, setDraftOrderFrom] = useState('');
-  const [draftOrderTo, setDraftOrderTo] = useState('');
-  const [applied, setApplied] = useState({
-    customer: '', receiver: '', prov: '', city: '', dist: '', entryFrom: '', entryTo: '', orderFrom: '', orderTo: '',
-  });
+  const [draftCustomer, setDraftCustomer] = useState(searchParams.get('customer') ?? '');
+  const [draftReceiver, setDraftReceiver] = useState(searchParams.get('receiver') ?? '');
+  const [draftProv, setDraftProv] = useState(searchParams.get('prov') ?? '');
+  const [draftCity, setDraftCity] = useState(searchParams.get('city') ?? '');
+  const [draftDist, setDraftDist] = useState(searchParams.get('district') ?? '');
+  const [draftEntryFrom, setDraftEntryFrom] = useState(searchParams.get('entryFrom') ?? '');
+  const [draftEntryTo, setDraftEntryTo] = useState(searchParams.get('entryTo') ?? '');
+  const [draftOrderFrom, setDraftOrderFrom] = useState(searchParams.get('orderFrom') ?? '');
+  const [draftOrderTo, setDraftOrderTo] = useState(searchParams.get('orderTo') ?? '');
+  const [applied, setApplied] = useState(() => ({
+    customer: searchParams.get('customer') ?? '',
+    receiver: searchParams.get('receiver') ?? '',
+    prov: searchParams.get('prov') ?? '',
+    city: searchParams.get('city') ?? '',
+    dist: searchParams.get('district') ?? '',
+    entryFrom: searchParams.get('entryFrom') ?? '',
+    entryTo: searchParams.get('entryTo') ?? '',
+    orderFrom: searchParams.get('orderFrom') ?? '',
+    orderTo: searchParams.get('orderTo') ?? '',
+  }));
   const [expanded, setExpanded] = useState<Set<string>>(new Set());
-  const [view, setView] = useState<{ root: string; child?: string; edit?: boolean } | null>(null);
+  const [view, setView] = useState<{ root: string; child?: string; defaultTab?: 'sales' | 'fulfillment'; edit?: boolean } | null>(() => {
+    const so = searchParams.get('so');
+    if (!so) return null;
+    const ful = searchParams.get('ful') ?? undefined;
+    const tab = searchParams.get('tab');
+    return { root: so, child: ful, defaultTab: tab === 'sales' ? 'sales' : (ful || tab ? 'fulfillment' : 'sales') };
+  });
   /** 销售单信息修改（手工录入订单）：客户侧订单号/下单时间任意状态可改；收货信息/商品明细未分发前可改 */
   const [orderEdit, setOrderEdit] = useState<{
     customerOrderNo: string; customerOrderTime: string;
     receiver: string; receiverPhone: string; receiverAddress: string; remark: string;
     items: ExternalOrder['items'];
   } | null>(null);
-  const [pageSize, setPageSize] = useState(10);
-  const [page, setPage] = useState(1);
+  const [pageSize, setPageSize] = useState(() => {
+    const v = Number(searchParams.get('pageSize'));
+    return [10, 20, 50].includes(v) ? v : 10;
+  });
+  const [page, setPage] = useState(() => Math.max(1, Number(searchParams.get('page')) || 1));
   /** 取消订单弹窗：母单查看=取消整个销售单（其下全部履约单）；子单查看=取消该履约单自身 */
   const [cancelTarget, setCancelTarget] = useState<{ ids: string[]; label: string } | null>(null);
   const [cancelReason, setCancelReason] = useState('');
@@ -132,10 +159,87 @@ export default function SalesOrders() {
     return true;
   }), [families, keyword, filterChannel, filterPath, filterOrderStatus, filterDistribute, filterFulfill, filterSettle, applied]);
 
-  const totalPages = Math.max(1, Math.ceil(filteredFamilies.length / pageSize));
-  const pagedFamilies = filteredFamilies.slice((page - 1) * pageSize, page * pageSize);
-  useEffect(() => { setPage(1); }, [keyword, filterChannel, filterPath, filterOrderStatus, filterDistribute, filterFulfill, filterSettle, applied, pageSize]);
-  useEffect(() => { if (page > totalPages) setPage(totalPages); }, [page, totalPages]);
+  /** 共享排序：两视图同一 sort 参数（销售单视图按母单、平铺视图按履约单） */
+  const sortedFamilies = useMemo(() => {
+    const amountOf = (f: typeof families[number]) => (f.children.length > 0 ? f.children : f.all).reduce((s, o) => s + o.totalAmount, 0);
+    const arr = [...filteredFamilies];
+    arr.sort((a, b) => {
+      if (sortBy === 'entry_asc') return a.mother.entryTime.localeCompare(b.mother.entryTime);
+      if (sortBy === 'amount_desc') return amountOf(b) - amountOf(a);
+      if (sortBy === 'amount_asc') return amountOf(a) - amountOf(b);
+      if (sortBy === 'code_asc') return a.rootCode.localeCompare(b.rootCode);
+      return b.mother.entryTime.localeCompare(a.mother.entryTime);
+    });
+    return arr;
+  }, [filteredFamilies, sortBy]);
+
+  /** 按履约单平铺：一履约单一行，主键为履约单号 */
+  const flatRows = useMemo(() => {
+    const rows = sortedFamilies.flatMap((f) => fulfillmentUnitsOf(f).map((u) => ({ f, u })));
+    rows.sort((a, b) => {
+      if (sortBy === 'entry_asc') return a.u.createdAt.localeCompare(b.u.createdAt);
+      if (sortBy === 'amount_desc') return b.u.amount - a.u.amount;
+      if (sortBy === 'amount_asc') return a.u.amount - b.u.amount;
+      if (sortBy === 'code_asc') return a.u.code.localeCompare(b.u.code);
+      return b.u.createdAt.localeCompare(a.u.createdAt);
+    });
+    return rows;
+  }, [sortedFamilies, sortBy]);
+
+  const totalPages = Math.max(1, Math.ceil((viewMode === 'group' ? sortedFamilies.length : flatRows.length) / pageSize));
+  const pagedFamilies = sortedFamilies.slice((page - 1) * pageSize, page * pageSize);
+  const pagedFlatRows = flatRows.slice((page - 1) * pageSize, page * pageSize);
+  useEffect(() => { setPage(1); }, [keyword, filterChannel, filterPath, filterOrderStatus, filterDistribute, filterFulfill, filterSettle, applied, pageSize, viewMode, sortBy]);
+  useEffect(() => { if (page > Math.max(1, Math.ceil((viewMode === 'group' ? sortedFamilies.length : flatRows.length) / pageSize))) setPage(Math.max(1, Math.ceil((viewMode === 'group' ? sortedFamilies.length : flatRows.length) / pageSize))); }, [page, viewMode, sortedFamilies.length, flatRows.length, pageSize]);
+
+  /** 列表视图状态同步到 URL（共享筛选 / 搜索 / 分页 / 排序 / 视图） */
+  useEffect(() => {
+    setSearchParamsRef.current((prev) => {
+      const next = new URLSearchParams(prev);
+      const setOrDel = (k: string, v: string) => { if (v) next.set(k, v); else next.delete(k); };
+      setOrDel('view', viewMode === 'flat' ? 'flat' : '');
+      setOrDel('kw', keyword.trim());
+      setOrDel('channel', filterChannel);
+      setOrDel('path', filterPath);
+      setOrDel('ostatus', filterOrderStatus);
+      setOrDel('dstatus', filterDistribute);
+      setOrDel('fulfill', filterFulfill);
+      setOrDel('settle', filterSettle);
+      setOrDel('customer', applied.customer);
+      setOrDel('receiver', applied.receiver);
+      setOrDel('prov', applied.prov);
+      setOrDel('city', applied.city);
+      setOrDel('district', applied.dist);
+      setOrDel('entryFrom', applied.entryFrom);
+      setOrDel('entryTo', applied.entryTo);
+      setOrDel('orderFrom', applied.orderFrom);
+      setOrDel('orderTo', applied.orderTo);
+      if (page > 1) next.set('page', String(page)); else next.delete('page');
+      if (pageSize !== 10) next.set('pageSize', String(pageSize)); else next.delete('pageSize');
+      setOrDel('sort', sortBy === 'entry_desc' ? '' : sortBy);
+      return next;
+    }, { replace: true });
+  }, [viewMode, keyword, filterChannel, filterPath, filterOrderStatus, filterDistribute, filterFulfill, filterSettle, applied, page, pageSize, sortBy]);
+
+  /** 详情入口 URL 状态（?so=&ful=&tab=），由入口「查看」显式传参；仅随 view 变化写入，后续页签切换由共享详情自行同步 */
+  useEffect(() => {
+    setSearchParamsRef.current((prev) => {
+      const next = new URLSearchParams(prev);
+      if (view) {
+        next.set('so', view.root);
+        if (view.child) {
+          next.set('ful', view.child);
+          next.set('tab', view.child);
+        } else {
+          next.delete('ful');
+          next.set('tab', 'sales');
+        }
+      } else {
+        next.delete('so'); next.delete('ful'); next.delete('tab');
+      }
+      return next;
+    }, { replace: true });
+  }, [view]);
 
   const applyFilters = () => {
     setApplied({
@@ -200,22 +304,6 @@ export default function SalesOrders() {
   /* 列表网格列定义（母单行 + 表头共用，保证对齐） */
   const GRID = `34px 24px 168px 104px 96px ${CUSTOMER_COL_WIDTH}px 140px 104px 88px 112px 100px 100px 100px 96px 64px`;
 
-  const pageBtn = (n: number) => (
-    <button
-      key={n}
-      onClick={() => setPage(n)}
-      style={{
-        minWidth: 28, height: 28, padding: '0 6px', borderRadius: 'var(--radius-md)', cursor: 'pointer',
-        border: `1px solid ${page === n ? 'var(--color-module-current-base)' : 'var(--color-neutral-200)'}`,
-        background: page === n ? 'var(--color-module-current-base)' : 'var(--color-neutral-0)',
-        color: page === n ? 'var(--color-neutral-0)' : 'var(--color-neutral-600)',
-        fontSize: 'var(--text-sm)', fontWeight: 500, fontFamily: 'var(--font-family-mono)',
-      }}
-    >
-      {n}
-    </button>
-  );
-
   return (
     <>
       <ContentHeader
@@ -227,6 +315,41 @@ export default function SalesOrders() {
         <>          <div style={{ marginBottom: 'var(--space-4)', fontSize: 'var(--text-sm)', color: 'var(--color-neutral-500)', padding: 'var(--space-3) var(--space-4)', background: 'var(--color-module-current-lightest)', borderRadius: 'var(--radius-md)', lineHeight: 1.7 }}>
             展示<strong>全部母销售单</strong>：以<strong>手工录入</strong>或<strong>直连推送</strong>的母销售单（XS）为一行，销售单含<strong>订单状态</strong>（未处理 / 处理中 / 已办结 / 已取消）与<strong>分发 / 履约 / 结算</strong>三个进度聚合；点击母销售单行展开其下全部子履约单（FO）；未拆分的母销售单即履约单；点击「查看」进入履约单详情页。
             逐单分发操作请前往「<strong>销售单管理 → 履约单分发</strong>」；履约进度跟踪见「履约单履约」。
+          </div>
+
+          {/* 双视图切换（页内 Tab，方案 1）：两视图共享同一套筛选 / 搜索 / 排序 / 分页 / URL 查询参数 */}
+          <div style={{ display: 'flex', alignItems: 'center', gap: 'var(--space-3)', marginBottom: 'var(--space-3)', flexWrap: 'wrap' }}>
+            <div style={{ display: 'inline-flex', background: 'var(--color-neutral-100)', borderRadius: 'var(--radius-md)', padding: 3 }}>
+              {([['group', '按销售单分组'], ['flat', '按履约单平铺']] as const).map(([m, label]) => (
+                <button
+                  key={m}
+                  data-tab-trigger
+                  onClick={() => setViewMode(m)}
+                  style={{
+                    padding: '6px 14px', borderRadius: 'var(--radius-md)', border: 'none', cursor: 'pointer',
+                    fontSize: 'var(--text-sm)', fontWeight: viewMode === m ? 600 : 500,
+                    background: viewMode === m ? 'var(--color-neutral-0)' : 'transparent',
+                    color: viewMode === m ? 'var(--color-module-current-base)' : 'var(--color-neutral-600)',
+                    boxShadow: viewMode === m ? '0 1px 3px rgba(0,0,0,0.08)' : 'none',
+                  }}
+                >
+                  {label}
+                </button>
+              ))}
+            </div>
+            <span style={{ fontSize: 'var(--text-xs)', color: 'var(--color-neutral-500)' }}>
+              {viewMode === 'group'
+                ? `共 ${sortedFamilies.length} 张销售单（展开查看其下履约单）`
+                : `共 ${flatRows.length} 张履约单（来自 ${sortedFamilies.length} 张销售单，一履约单一行）`}
+            </span>
+            <span className="so-f-label" style={{ marginLeft: 'auto' }}>排序：</span>
+            <select className="filter-select" value={sortBy} onChange={(e) => setSortBy(e.target.value)}>
+              <option value="entry_desc">录入时间倒序</option>
+              <option value="entry_asc">录入时间正序</option>
+              <option value="amount_desc">金额从高到低</option>
+              <option value="amount_asc">金额从低到高</option>
+              <option value="code_asc">单号升序</option>
+            </select>
           </div>
 
           <div style={{ display: 'flex', alignItems: 'center', gap: 'var(--space-2)', marginBottom: 'var(--space-3)', flexWrap: 'wrap' }}>
@@ -325,6 +448,7 @@ export default function SalesOrders() {
             <Button size="sm" variant="ghost" onClick={resetFilters}>重置</Button>
           </div>
 
+          {viewMode === 'group' ? (
           <Card style={{ padding: 0 }}>
             <HScrollBox>
               <div style={{ minWidth: 1690 }}>
@@ -416,7 +540,7 @@ export default function SalesOrders() {
                             <span>分发方式</span>
                             <span style={{ gridColumn: 'span 2' }}>履约主体</span>
                             <span>物流进度</span>
-                            <span>品牌/数量</span>
+                            <span>品类/数量</span>
                             <span style={{ textAlign: 'right' }}>金额</span>
                             <span>生成时间</span>
                             <span>订单进度</span>
@@ -479,9 +603,9 @@ export default function SalesOrders() {
                                   <span style={{ fontSize: 'var(--text-xs)', color: 'var(--color-neutral-400)', whiteSpace: 'nowrap' }}>暂无发货包裹</span>
                                 )}
                               </span>
-                              {/* 品牌数 / 总数量：x=本单商品去重品牌数，y=本单商品总数量 */}
+                              {/* 品类数 / 总数量：x=本单不同商品数，y=本单商品总数量 */}
                               <span className="mono" style={{ fontSize: 'var(--text-sm)', whiteSpace: 'nowrap' }}>
-                                {new Set(u.underlying.items.map((it) => priceProducts.find((x) => x.id === it.productId)?.brand ?? priceProducts.find((x) => x.name === it.productName)?.brand ?? '—')).size}种/{u.underlying.items.reduce((s, it) => s + it.quantity, 0)}份
+                                {new Set(u.underlying.items.map((it) => it.productId || it.productName)).size}种/{u.underlying.items.reduce((s, it) => s + it.quantity, 0)}份
                               </span>
                               {/* 履约单金额（与母单「总金额」列对齐） */}
                               <span className="mono" style={{ fontSize: 'var(--text-sm)', fontWeight: 'var(--font-semibold)', textAlign: 'right' }}>{money(u.amount)}</span>
@@ -494,7 +618,7 @@ export default function SalesOrders() {
                               {pill(settleStateOf(u.underlying, pos))}
                               {/* 操作 */}
                               <span style={{ textAlign: 'center' }}>
-                                <Button size="sm" variant="ghost" onClick={(e) => { e.stopPropagation(); setView({ root: f.rootCode, child: u.underlying.code }); }}>查看</Button>
+                                <Button size="sm" variant="ghost" onClick={(e) => { e.stopPropagation(); setView({ root: f.rootCode, child: u.code, defaultTab: 'fulfillment' }); }}>查看</Button>
                               </span>
                             </div>
                             );
@@ -511,23 +635,69 @@ export default function SalesOrders() {
               </div>
             </HScrollBox>
           </Card>
-
-          {/* 分页 */}
-          {filteredFamilies.length > 0 && (
-            <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'flex-end', gap: 'var(--space-2)', marginTop: 'var(--space-3)', flexWrap: 'wrap' }}>
-              <span style={{ fontSize: 'var(--text-sm)', color: 'var(--color-neutral-500)', marginRight: 'auto' }}>
-                共 {filteredFamilies.length} 张母销售单 · 第 {page} / {totalPages} 页
-              </span>
-              <Button size="sm" variant="ghost" disabled={page <= 1} onClick={() => setPage(page - 1)}>上一页</Button>
-              {Array.from({ length: totalPages }, (_, i) => i + 1).map((n) => pageBtn(n))}
-              <Button size="sm" variant="ghost" disabled={page >= totalPages} onClick={() => setPage(page + 1)}>下一页</Button>
-              <select className="filter-select" value={pageSize} onChange={(e) => setPageSize(Number(e.target.value))}>
-                <option value={10}>10 条/页</option>
-                <option value={20}>20 条/页</option>
-                <option value={50}>50 条/页</option>
-              </select>
-            </div>
+          ) : (
+          <Card style={{ padding: 0 }}>
+            <HScrollBox>
+              <div style={{ minWidth: 1520 }}>
+                {(() => {
+                  const FLAT_GRID = '36px 158px 170px 96px 88px 120px 140px 140px 116px 132px 138px 96px 64px';
+                  const flatPill = (text: string, color?: string) => (
+                    <span style={{ display: 'inline-block', padding: '1px 8px', borderRadius: 999, fontSize: 'var(--text-xs)', fontWeight: 500, whiteSpace: 'nowrap', color: color ?? 'var(--color-neutral-600)', background: 'var(--color-neutral-100)' }}>{text}</span>
+                  );
+                  return (
+                    <>
+                      <div style={{ display: 'grid', gridTemplateColumns: FLAT_GRID, gap: 'var(--space-2)', padding: 'var(--space-3) var(--space-4)', margin: 'var(--space-2) var(--space-3) 0', border: '1px solid var(--color-neutral-150)', borderRadius: 10, fontSize: 'var(--text-xs)', fontWeight: 'var(--font-semibold)', color: 'var(--color-neutral-500)', background: 'var(--color-neutral-50)' }}>
+                        <span>序号</span><span>销售单号</span><span>履约单号</span><span>订单来源</span><span>销售路径</span><span>客户</span><span>收货人 / 地区</span><span>履约主体</span><span>金额</span><span>状态</span><span>发货进度</span><span>录入时间</span><span style={{ textAlign: 'center' }}>操作</span>
+                      </div>
+                      {pagedFlatRows.map(({ f, u }, idx) => {
+                        const prog = shipProgressOf(u.underlying, poDocs);
+                        const st = familyStatesOf(f);
+                        return (
+                          <div key={`${f.rootCode}-${u.code}`} style={{ display: 'grid', gridTemplateColumns: FLAT_GRID, gap: 'var(--space-2)', alignItems: 'center', padding: 'var(--space-3) var(--space-4)', margin: 'var(--space-2) var(--space-3)', background: 'var(--color-neutral-0)', border: '1px solid var(--color-neutral-150)', borderRadius: 10 }}>
+                            <span className="mono" style={{ color: 'var(--color-neutral-400)' }}>{(page - 1) * pageSize + idx + 1}</span>
+                            <span className="mono" style={{ fontSize: 'var(--text-sm)', whiteSpace: 'nowrap' }}>{f.rootCode}</span>
+                            <span className="cell-mono-emph" style={{ fontSize: 'var(--text-sm)', whiteSpace: 'nowrap' }}>{u.code}</span>
+                            <span style={{ fontSize: 'var(--text-sm)', whiteSpace: 'nowrap' }}>{platformLabelOf(u.underlying)}</span>
+                            <span style={{ fontSize: 'var(--text-sm)', whiteSpace: 'nowrap' }}>{pathLabel(u.underlying)}</span>
+                            <span style={{ fontSize: 'var(--text-sm)', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }} title={u.underlying.customerName}>{u.underlying.customerName}</span>
+                            <span style={{ fontSize: 'var(--text-sm)', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }} title={`${u.underlying.receiver} ${u.underlying.receiverPhone}`}>{u.underlying.receiver} · {regionTextOf(u.underlying.customerRegion, u.underlying.receiverAddress)}</span>
+                            <span style={{ fontSize: 'var(--text-sm)', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }} title={u.underlying.partnerName ?? ''}>{u.underlying.partnerName ?? (u.underlying.path === 'self' ? '自营' : (u.underlying.sourceTag === 'compare_failed' ? '比单无中标 · 待分发' : '待分发'))}</span>
+                            <span className="mono" style={{ fontSize: 'var(--text-sm)', fontWeight: 600 }}>{money(u.amount)}</span>
+                            <span style={{ display: 'flex', gap: 4, flexWrap: 'wrap' }}>
+                              {pill(fulfillStateOf(u.underlying))}
+                              {pill(distributeStateOf(u.underlying))}
+                            </span>
+                            <span style={{ fontSize: 'var(--text-xs)', whiteSpace: 'nowrap', color: 'var(--color-neutral-600)' }}>
+                              已发 <span className="mono">{prog.shipped}</span>/{prog.ordered} 件
+                              {prog.packages.length > 0 ? ` · ${prog.packages.length} 包裹` : ' · 无包裹'}
+                            </span>
+                            <span className="mono" style={{ fontSize: 'var(--text-sm)', color: 'var(--color-neutral-500)' }}>{fmtDate(u.createdAt)}</span>
+                            <span style={{ textAlign: 'center' }}>
+                              <Button size="sm" variant="ghost" onClick={() => setView({ root: f.rootCode, child: u.code, defaultTab: 'fulfillment' })}>查看</Button>
+                            </span>
+                          </div>
+                        );
+                      })}
+                      {pagedFlatRows.length === 0 && (
+                        <div style={{ margin: 'var(--space-2) var(--space-3)', padding: 'var(--space-6)', textAlign: 'center', fontSize: 'var(--text-sm)', color: 'var(--color-neutral-400)', border: '1px dashed var(--color-neutral-150)', borderRadius: 10 }}>当前筛选条件下暂无履约单</div>
+                      )}
+                    </>
+                  );
+                })()}
+              </div>
+            </HScrollBox>
+          </Card>
           )}
+
+          {/* 分页（统一使用公共 Pagination 组件） */}
+          <Pagination
+            total={viewMode === 'group' ? sortedFamilies.length : flatRows.length}
+            page={page}
+            pageSize={pageSize}
+            onPage={setPage}
+            onPageSize={setPageSize}
+            label={viewMode === 'group' ? '张母销售单' : `张履约单（来自 ${sortedFamilies.length} 张销售单）`}
+          />
         </>
       </div>
 
@@ -554,7 +724,7 @@ export default function SalesOrders() {
           const fam = families.find((f) => f.rootCode === view?.root);
           const isChild = !!view?.child;
           const childOrder = isChild && fam
-            ? (fam.children.find((c) => c.code === view!.child) ?? (fam.mother.code === view!.child ? fam.mother : null))
+            ? (fulfillmentUnitsOf(fam).find((u) => u.code === view!.child || u.underlying.code === view!.child)?.underlying ?? null)
             : null;
           if (view?.edit && orderEdit) {
             return (
@@ -641,18 +811,27 @@ export default function SalesOrders() {
                     </DrawerSection>
                     <DrawerSection title="商品明细修改">
                       <table className="detail-inline-table">
-                        <thead><tr><th>商品名称</th><th>规格</th><th style={{ width: 100 }}>数量</th><th style={{ width: 120 }}>单价</th><th style={{ width: 110 }}>小计</th><th style={{ width: 70 }}>操作</th></tr></thead>
+                        <thead><tr><th style={{ width: 44 }}>序号</th><th style={{ width: 50 }}>图片</th><th>商品名称</th><th>规格</th><th style={{ width: 100 }}>数量</th><th style={{ width: 120 }}>单价</th><th style={{ width: 110 }}>小计</th><th style={{ width: 70 }}>操作</th></tr></thead>
                         <tbody>
-                          {orderEdit.items.map((it, i) => (
+                          {orderEdit.items.map((it, i) => {
+                            const prod = priceProducts.find((x) => x.id === it.productId) ?? priceProducts.find((x) => x.name === it.productName);
+                            const img = prod?.mainImages?.[0];
+                            return (
                             <tr key={i}>
-                              <td style={{ fontWeight: 'var(--font-medium)' }}>{it.productName}</td>
+                              <td className="mono" style={{ color: 'var(--color-neutral-400)' }}>{i + 1}</td>
+                              <td>{img
+                                ? <ZoomImage src={img} alt={productDisplayName(it.productName, it.productId)} size={40} />
+                                : <span style={{ display: 'inline-flex', width: 40, height: 40, borderRadius: 'var(--radius-sm)', background: 'var(--color-neutral-100)', alignItems: 'center', justifyContent: 'center', fontSize: 10, color: 'var(--color-neutral-400)' }}>无图</span>}
+                              </td>
+                              <td style={{ fontWeight: 'var(--font-medium)' }}>{productDisplayName(it.productName, it.productId)}</td>
                               <td>{specOfProduct(it.productId, it.spec)}</td>
                               <td><input className="filter-input mono" type="number" min={1} style={{ width: 72 }} value={it.quantity} onChange={(e) => setOrderEdit((f) => (f ? { ...f, items: f.items.map((x, j) => (j === i ? { ...x, quantity: Number(e.target.value) || 0 } : x)) } : f))} /></td>
                               <td><input className="filter-input mono" type="number" min={0} style={{ width: 92 }} value={it.price} onChange={(e) => setOrderEdit((f) => (f ? { ...f, items: f.items.map((x, j) => (j === i ? { ...x, price: Number(e.target.value) || 0 } : x)) } : f))} /></td>
                               <td className="mono">{money(it.price * it.quantity)}</td>
                               <td><Button size="sm" variant="ghost" onClick={() => setOrderEdit((f) => (f ? { ...f, items: f.items.filter((_, j) => j !== i) } : f))}>删除</Button></td>
                             </tr>
-                          ))}
+                            );
+                          })}
                         </tbody>
                       </table>
                     </DrawerSection>
@@ -667,10 +846,12 @@ export default function SalesOrders() {
           }
           return (
             <SalesOrderDetailTabs
-              key={`${fam.rootCode}-${view?.child ?? 'info'}`}
+              key={`${fam.rootCode}-${view?.child ?? 'sales'}`}
               family={fam}
               poDocs={poDocs}
-              initialTab={view?.child ?? 'info'}
+              salesOrderCode={fam.rootCode}
+              fulfillmentCode={view?.child}
+              defaultTab={view?.defaultTab ?? (view?.child ? 'fulfillment' : 'sales')}
             />
           );
         })()}

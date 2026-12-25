@@ -1,12 +1,13 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { useCustomerStore } from '../../stores/customerStore';
-import { specWithBox } from '../../utils/productSpec';
+import { productDisplayName, specWithBox } from '../../utils/productSpec';
 import ContentHeader from '../../components/layout/ContentHeader';
 import Card from '../../components/common/Card';
 import Button from '../../components/common/Button';
+import Pagination from '../../components/common/Pagination';
 import { getInitials } from '../../utils/pinyinInitials';
 import { calcPlatformNetPrice, purchasePriceRules, PRICE_SUPPLIERS } from '../../data/prices';
-import { usePriceStore, getQuoteConfig, effectiveCustomerQuote, effectivePlatformQuote, getCustomerStock } from '../../stores/priceStore';
+import { usePriceStore, getQuoteConfig, effectiveCustomerQuote, effectivePlatformQuote, getCustomerStock, type PlatformQuoteMode } from '../../stores/priceStore';
 import type { TeaProduct, PurchasePriceRule } from '../../types';
 
 /* ── 工具函数 ── */
@@ -51,7 +52,7 @@ function ProductThumb({ p }: { p: TeaProduct }) {
   const src = p.mainImages?.[0];
   if (!src || failed) {
     return (
-      <div style={{ width: 70, height: 70, borderRadius: 'var(--radius-sm)', background: 'var(--color-neutral-100)', display: 'flex', alignItems: 'center', justifyContent: 'center', flexShrink: 0 }} title={p.name}>
+      <div style={{ width: 70, height: 70, borderRadius: 'var(--radius-sm)', background: 'var(--color-neutral-100)', display: 'flex', alignItems: 'center', justifyContent: 'center', flexShrink: 0 }} title={productDisplayName(p.name, p.id)}>
         <svg viewBox="0 0 20 20" fill="none" style={{ width: 18, height: 18, color: 'var(--color-neutral-300)' }}>
           <path d="M10 3C6.8 6.5 5 9.2 5 11.4a5 5 0 0010 0C15 9.2 13.2 6.5 10 3z" stroke="currentColor" strokeWidth="1.3" />
         </svg>
@@ -84,8 +85,8 @@ interface QuoteCustomerOption {
   name: string;
   /** 等级 / 类型副标 */
   sub: string;
-  /** 经平台列表（含扣点）；仅直营客户可能有 */
-  platforms: { id: string; name: string; rate: string }[];
+  /** 经平台列表（含扣点）；仅启用过的平台 */
+  platforms: { id: string; name: string; rate: number | null }[];
   /** 分子机构列表（仅直营客户可能有，支持按分子机构单独报品报价） */
   subOrgs?: { id: string; name: string }[];
 }
@@ -97,6 +98,9 @@ interface QuoteConfiguratorProps {
   selectedId: string;
   onSelect: (id: string) => void;
 }
+
+/** 经平台报价的弹窗草稿：每个平台独立一套报价方式、数值与 SKU */
+type PlatformDraft = { mode: PlatformQuoteMode; value: string; sku: string };
 
 /**
  * 客户报价配置器（参照合作商终端报价·报价管理）：
@@ -174,8 +178,16 @@ function QuoteConfigurator({ customers, allowPlatformQuotes, selectedId, onSelec
   const [pageSize, setPageSize] = useState(10);
   const [page, setPage] = useState(1);
 
-  /** 报价报编号弹窗(直接销售报价方式 + 客户侧商品编号 + 经平台销售) */
-  const [overrideDialog, setOverrideDialog] = useState<{ product: typeof products[0]; mode: 'none' | 'discount' | 'price'; value: string; directCode: string } | null>(null);
+  /** 报价报编号弹窗(直接销售报价方式 + 客户侧商品编号 + 各平台 tab) */
+  const [overrideDialog, setOverrideDialog] = useState<{
+    product: typeof products[0];
+    mode: PlatformQuoteMode;
+    value: string;
+    directCode: string;
+    /** 'direct' 或平台 ID */
+    tab: string;
+    platformDrafts: Record<string, PlatformDraft>;
+  } | null>(null);
 
   /** 设置库存弹窗（该客户×该商品的独立库存，不联动商品全局库存） */
   const [stockDialog, setStockDialog] = useState<{ product: TeaProduct; mode: 'add' | 'sub'; qty: string; err: string } | null>(null);
@@ -209,23 +221,6 @@ function QuoteConfigurator({ customers, allowPlatformQuotes, selectedId, onSelec
   useEffect(() => { setPage(1); }, [keyword, reportedFilter, shelfFilter, purchaseFilter, productionFilter, modeFilter, selectedBrand, pageSize]);
   useEffect(() => { if (page > totalPages) setPage(totalPages); }, [page, totalPages]);
 
-  /** 页码按钮（当前页模块主色） */
-  const pageBtn = (n: number) => (
-    <button
-      key={n}
-      onClick={() => setPage(n)}
-      style={{
-        minWidth: 28, height: 28, padding: '0 6px', borderRadius: 'var(--radius-md)', cursor: 'pointer',
-        border: `1px solid ${page === n ? 'var(--color-module-current-base)' : 'var(--color-neutral-200)'}`,
-        background: page === n ? 'var(--color-module-current-base)' : 'var(--color-neutral-0)',
-        color: page === n ? 'var(--color-neutral-0)' : 'var(--color-neutral-600)',
-        fontSize: 'var(--text-sm)', fontWeight: 500, fontFamily: 'var(--font-family-mono)',
-      }}
-    >
-      {n}
-    </button>
-  );
-
   if (!customer) return null;
 
   /** 有效报价(单独报价 > 单独折扣 > 品牌折扣 > 未配置) */
@@ -238,20 +233,52 @@ function QuoteConfigurator({ customers, allowPlatformQuotes, selectedId, onSelec
   };
   const saveOverride = () => {
     if (!overrideDialog) return;
+    const product = overrideDialog.product;
     const mode = overrideDialog.mode;
     const value = overrideDialog.value;
-    const product = overrideDialog.product;
-    // 客户侧商品编号（直接销售）：非必输，随弹窗保存
-    setCustomerDirectCode(quoteOwnerId, product.id, overrideDialog.directCode);
-    if (mode === 'none') {
-      setCustomerProductOverride(quoteOwnerId, product.id, null);
-      setOverrideDialog(null);
-      return;
+
+    // 直接销售：单独折扣 / 单独报价校验；跟随品牌折扣时清除单品覆盖
+    let directPatch: { discount?: number; price?: number } | null = null;
+    if (mode !== 'none') {
+      const v = Number(value);
+      if (!value || Number.isNaN(v) || v <= 0) { window.alert(mode === 'discount' ? '请输入有效的折扣百分比（如 85）' : '请输入有效的报价（元）'); return; }
+      if (mode === 'discount' && v > 100) { window.alert('折扣百分比不能超过 100'); return; }
+      directPatch = mode === 'discount' ? { discount: v } : { price: v };
     }
-    const v = Number(value);
-    if (!value || Number.isNaN(v) || v <= 0) { window.alert(mode === 'discount' ? '请输入有效的折扣百分比（如 85）' : '请输入有效的报价（元）'); return; }
-    if (mode === 'discount' && v > 100) { window.alert('折扣百分比不能超过 100'); return; }
-    setCustomerProductOverride(quoteOwnerId, product.id, mode === 'discount' ? { discount: v } : { price: v });
+
+    // 各平台：逐个校验，有问题时切到对应平台 tab
+    for (const plat of customer.platforms) {
+      const draft = overrideDialog.platformDrafts[plat.id] ?? { mode: 'none' as PlatformQuoteMode, value: '', sku: '' };
+      if (draft.mode === 'none') continue;
+      const v = Number(draft.value);
+      if (!draft.value || Number.isNaN(v) || v <= 0) {
+        window.alert(`${plat.name}：${draft.mode === 'discount' ? '请输入有效的折扣百分比（如 85）' : '请输入有效的报价（元）'}`);
+        setOverrideDialog((d) => (d ? { ...d, tab: plat.id } : d));
+        return;
+      }
+      if (draft.mode === 'discount' && v > 100) {
+        window.alert(`${plat.name}：折扣百分比不能超过 100`);
+        setOverrideDialog((d) => (d ? { ...d, tab: plat.id } : d));
+        return;
+      }
+    }
+
+    // 保存直接销售
+    setCustomerDirectCode(quoteOwnerId, product.id, overrideDialog.directCode);
+    setCustomerProductOverride(quoteOwnerId, product.id, directPatch);
+
+    // 保存各平台报价方式与 SKU
+    for (const plat of customer.platforms) {
+      const draft = overrideDialog.platformDrafts[plat.id] ?? { mode: 'none' as PlatformQuoteMode, value: '', sku: '' };
+      if (draft.mode === 'none') {
+        setCustomerPlatformQuote(quoteOwnerId, product.id, plat.id, { mode: 'none', discount: undefined, price: undefined, sku: draft.sku });
+      } else if (draft.mode === 'discount') {
+        setCustomerPlatformQuote(quoteOwnerId, product.id, plat.id, { mode: 'discount', discount: Number(draft.value), price: undefined, sku: draft.sku });
+      } else {
+        setCustomerPlatformQuote(quoteOwnerId, product.id, plat.id, { mode: 'price', price: Number(draft.value), discount: undefined, sku: draft.sku });
+      }
+    }
+
     setOverrideDialog(null);
   };
 
@@ -474,8 +501,8 @@ function QuoteConfigurator({ customers, allowPlatformQuotes, selectedId, onSelec
                   const stockInfo = getCustomerStock(customerStock, quoteOwnerId, p.id);
                   const pinfo = purchaseInfoOf(p.id, purchaseRules);
                   const setPlats = platforms
-                    .map((plat) => ({ plat, pq: (q?.platformQuotes ?? []).find((x) => x.platformId === plat.id) }))
-                    .filter((x) => x.pq && x.pq.price !== undefined);
+                    .map((plat) => ({ plat, price: effectivePlatformQuote(customerQuotes, quoteOwnerId, p.id, plat.id, products) }))
+                    .filter((x) => x.price !== undefined);
                   return (
                     <tr key={p.id}>
                       <td className="mono" style={{ color: 'var(--color-neutral-500)' }}>{(page - 1) * pageSize + idx + 1}</td>
@@ -503,7 +530,7 @@ function QuoteConfigurator({ customers, allowPlatformQuotes, selectedId, onSelec
                         })()}
                       </td>
                       <td>
-                        <div className="cell-emph" style={{ maxWidth: 180, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>{p.name}</div>
+                        <div className="cell-emph" style={{ maxWidth: 180, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>{productDisplayName(p.name, p.id)}</div>
                         <div style={{ fontSize: 'var(--text-xs)', color: 'var(--color-neutral-400)' }}>{specWithBox(p)}</div>
                       </td>
                       <td style={{ fontSize: 'var(--text-sm)' }}>{p.brand}</td>
@@ -534,7 +561,7 @@ function QuoteConfigurator({ customers, allowPlatformQuotes, selectedId, onSelec
                               {setPlats.map((x, i) => (
                                 <span key={x.plat.id}>
                                   {i > 0 && <span style={{ color: 'var(--color-neutral-300)', margin: '0 4px' }}>\</span>}
-                                  {x.plat.name}：<span className="mono" style={{ color: 'var(--color-neutral-700)' }}>{formatMoney(x.pq!.price!)}</span>
+                                  {x.plat.name}：<span className="mono" style={{ color: 'var(--color-neutral-700)' }}>{formatMoney(x.price!)}</span>
                                 </span>
                               ))}
                             </div>
@@ -549,7 +576,7 @@ function QuoteConfigurator({ customers, allowPlatformQuotes, selectedId, onSelec
                             {setPlats.map((x, i) => (
                               <span key={x.plat.id}>
                                 {i > 0 && <span style={{ color: 'var(--color-neutral-300)', margin: '0 4px' }}>\</span>}
-                                {rateOf(x.pq!.price!, p.marketPrice)}%
+                                {rateOf(x.price!, p.marketPrice)}%
                               </span>
                             ))}
                           </div>
@@ -605,6 +632,16 @@ function QuoteConfigurator({ customers, allowPlatformQuotes, selectedId, onSelec
                                 mode: ov?.price !== undefined ? 'price' : ov?.discount !== undefined ? 'discount' : 'none',
                                 value: ov?.price !== undefined ? String(ov.price) : ov?.discount !== undefined ? String(ov.discount) : '',
                                 directCode: ov?.directCode ?? '',
+                                tab: 'direct',
+                                platformDrafts: Object.fromEntries(customer.platforms.map((plat) => {
+                                  const pq = (ov?.platformQuotes ?? []).find((x) => x.platformId === plat.id);
+                                  const pmode: PlatformQuoteMode = pq?.mode ?? (pq?.price !== undefined ? 'price' : pq?.discount !== undefined ? 'discount' : 'none');
+                                  return [plat.id, {
+                                    mode: pmode,
+                                    value: pmode === 'price' ? String(pq?.price ?? '') : pmode === 'discount' ? String(pq?.discount ?? '') : '',
+                                    sku: pq?.sku ?? '',
+                                  }];
+                                })),
                               });
                             }}
                           >
@@ -630,26 +667,8 @@ function QuoteConfigurator({ customers, allowPlatformQuotes, selectedId, onSelec
             </div>
           </div>
 
-          {/* 分页（总数超过每页条数时展示；每页 10/20/50 可调） */}
-          {listProducts.length > pageSize && (
-            <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'flex-end', gap: 'var(--space-2)', marginTop: 'var(--space-3)', flexWrap: 'wrap' }}>
-              <span style={{ fontSize: 'var(--text-sm)', color: 'var(--color-neutral-500)', marginRight: 'auto' }}>
-                共 {listProducts.length} 条 · 第 {page} / {totalPages} 页
-              </span>
-              <Button size="sm" variant="ghost" disabled={page <= 1} onClick={() => setPage(page - 1)}>上一页</Button>
-              {Array.from({ length: totalPages }, (_, i) => i + 1).map((n) => pageBtn(n))}
-              <Button size="sm" variant="ghost" disabled={page >= totalPages} onClick={() => setPage(page + 1)}>下一页</Button>
-              <select
-                className="filter-select"
-                value={pageSize}
-                onChange={(e) => setPageSize(Number(e.target.value))}
-              >
-                <option value={10}>10 条/页</option>
-                <option value={20}>20 条/页</option>
-                <option value={50}>50 条/页</option>
-              </select>
-            </div>
-          )}
+          {/* 分页（统一使用公共 Pagination 组件） */}
+          <Pagination total={listProducts.length} page={page} pageSize={pageSize} onPage={setPage} onPageSize={setPageSize} label="条" />
 
           <div style={{ fontSize: 'var(--text-xs)', color: 'var(--color-neutral-400)', marginTop: 10, lineHeight: 1.7 }}>
             报价方式优先级：单独报价 &gt; 单独折扣 &gt; 品牌统一折扣 &gt; 市场价。左侧选中品牌后可设置该品牌统一折扣价；单个商品可「设置报价」覆盖为单独折扣或单独报价。
@@ -657,13 +676,22 @@ function QuoteConfigurator({ customers, allowPlatformQuotes, selectedId, onSelec
         </div>
       </div>
 
-      {/* 单品报价设置弹窗(参照合作商终端:跟随品牌 / 单独折扣 / 单独报价) */}
+      {/* 单品报价设置弹窗：直接销售 + 各平台 tab，均支持跟随品牌折扣 / 单独折扣 / 单独报价 */}
       {overrideDialog && (
         <div className="category-dialog-overlay" onClick={() => setOverrideDialog(null)}>
-          <div className="category-dialog" onClick={(e) => e.stopPropagation()} style={{ width: allowPlatformQuotes && customer.platforms.length > 0 ? 720 : 480, maxWidth: '94vw' }}>
-            <h3 style={{ fontSize: 'var(--text-lg)', fontWeight: 'var(--font-semibold)', marginBottom: 4 }}>报价报编号</h3>
-            <div style={{ fontSize: 'var(--text-xs)', color: 'var(--color-text-tertiary)', marginBottom: 'var(--space-4)', lineHeight: 1.8 }}>
-              {overrideDialog.product.name} · {overrideDialog.product.brand} · 市场价 {formatMoney(overrideDialog.product.marketPrice)}{cfg.brandDiscounts[overrideDialog.product.brand] !== undefined ? ` · 品牌折扣 ${cfg.brandDiscounts[overrideDialog.product.brand]}%` : ''}
+          <div
+            className="category-dialog category-dialog--fixed"
+            onClick={(e) => e.stopPropagation()}
+            style={{
+              width: allowPlatformQuotes ? 720 : 480,
+              maxWidth: '94vw',
+              height: allowPlatformQuotes ? 560 : 460,
+              maxHeight: 'calc(100vh - 48px)',
+            }}
+          >
+            <h3 style={{ fontSize: 'var(--text-lg)', fontWeight: 'var(--font-semibold)', marginBottom: 4, flexShrink: 0 }}>报价报编号</h3>
+            <div style={{ fontSize: 'var(--text-xs)', color: 'var(--color-text-tertiary)', marginBottom: 'var(--space-4)', lineHeight: 1.8, flexShrink: 0 }}>
+              {productDisplayName(overrideDialog.product.name, overrideDialog.product.id)} · {overrideDialog.product.brand} · 市场价 {formatMoney(overrideDialog.product.marketPrice)}{cfg.brandDiscounts[overrideDialog.product.brand] !== undefined ? ` · 品牌折扣 ${cfg.brandDiscounts[overrideDialog.product.brand]}%` : ''}
               <br />
               {(() => {
                 const pi = purchaseInfoOf(overrideDialog.product.id, purchaseRules);
@@ -675,6 +703,43 @@ function QuoteConfigurator({ customers, allowPlatformQuotes, selectedId, onSelec
               })()}
               {' · '}京东价 {overrideDialog.product.jdPrice ? formatMoney(overrideDialog.product.jdPrice) : '—'} · 天猫价 {overrideDialog.product.tmallPrice ? formatMoney(overrideDialog.product.tmallPrice) : '—'}
             </div>
+            {allowPlatformQuotes && (
+              <div style={{ display: 'flex', gap: 4, padding: 2, background: 'var(--color-neutral-100)', borderRadius: 'var(--radius-md)', marginBottom: 'var(--space-4)', width: '100%', flexWrap: 'wrap', flexShrink: 0 }}>
+                <button
+                  type="button"
+                  data-tab-trigger
+                  onClick={() => setOverrideDialog((d) => (d ? { ...d, tab: 'direct' } : d))}
+                  style={{
+                    padding: '5px 16px', borderRadius: 'var(--radius-sm)', border: 'none', cursor: 'pointer',
+                    fontSize: 'var(--text-sm)', fontWeight: overrideDialog.tab === 'direct' ? 'var(--font-medium)' : 'normal',
+                    background: overrideDialog.tab === 'direct' ? 'var(--color-neutral-0)' : 'transparent',
+                    color: overrideDialog.tab === 'direct' ? PRIMARY : 'var(--color-neutral-500)',
+                    boxShadow: overrideDialog.tab === 'direct' ? 'var(--shadow-sm)' : 'none',
+                  }}
+                >
+                  直接销售
+                </button>
+                {customer.platforms.map((plat) => (
+                  <button
+                    key={plat.id}
+                    type="button"
+                    data-tab-trigger
+                    onClick={() => setOverrideDialog((d) => (d ? { ...d, tab: plat.id } : d))}
+                    style={{
+                      padding: '5px 16px', borderRadius: 'var(--radius-sm)', border: 'none', cursor: 'pointer',
+                      fontSize: 'var(--text-sm)', fontWeight: overrideDialog.tab === plat.id ? 'var(--font-medium)' : 'normal',
+                      background: overrideDialog.tab === plat.id ? 'var(--color-neutral-0)' : 'transparent',
+                      color: overrideDialog.tab === plat.id ? PRIMARY : 'var(--color-neutral-500)',
+                      boxShadow: overrideDialog.tab === plat.id ? 'var(--shadow-sm)' : 'none',
+                    }}
+                  >
+                    {plat.name}{plat.rate != null ? `（扣 ${plat.rate}%）` : ''}
+                  </button>
+                ))}
+              </div>
+            )}
+            <div className="category-dialog__body">
+            {overrideDialog.tab === 'direct' && (<>
             {(() => {
               const labels = ([
                 ['none', '跟随品牌折扣', '清除单品设置，按品牌统一折扣计算'],
@@ -701,14 +766,8 @@ function QuoteConfigurator({ customers, allowPlatformQuotes, selectedId, onSelec
                   )}
                 </label>
               ));
-              // 该客户有经平台销售的平台时，报价选项冠以「直接销售」标题与下方「经平台销售」区分；无平台时不展示
-              const hasPlatforms = allowPlatformQuotes && customer.platforms.length > 0;
-              return hasPlatforms ? (
-                <div style={{ marginBottom: 'var(--space-3)' }}>
-                  <div style={{ fontSize: 'var(--text-sm)', fontWeight: 'var(--font-semibold)', marginBottom: 6 }}>直接销售</div>
-                  {labels}
-                </div>
-              ) : labels;
+              // 直接销售 tab：单品覆盖逻辑
+              return labels;
             })()}
 
             {/* 客户侧商品编号（直接销售：客户自采系统的商品编号，非必输）— 单独报价方框下方，字段名与输入框同行 */}
@@ -721,50 +780,74 @@ function QuoteConfigurator({ customers, allowPlatformQuotes, selectedId, onSelec
                 onChange={(e) => setOverrideDialog(d => d ? { ...d, directCode: e.target.value } : d)}
               />
             </div>
+            </>)}
 
-            {/* 经平台销售:各平台单独报价与客户侧商品编号(SKU)(单独设置,不经公司计算) */}
-            {allowPlatformQuotes && customer.platforms.length > 0 && (
-              <div style={{ borderTop: '1px solid var(--color-neutral-100)', paddingTop: 'var(--space-3)', marginBottom: 'var(--space-3)' }}>
-                <div style={{ fontSize: 'var(--text-sm)', fontWeight: 'var(--font-semibold)', marginBottom: 6 }}>经平台销售</div>
-                <div style={{ fontSize: 'var(--text-xs)', color: 'var(--color-neutral-400)', marginBottom: 8, lineHeight: 1.6 }}>
-                  各平台单独设置价格（不经公司自动计算），并设置通过该平台给该客户供货的客户侧商品编号（SKU）。
+            {/* 各平台 tab：内容与直接销售一致，跟随品牌折扣 / 单独折扣 / 单独报价 + 平台 SKU */}
+            {overrideDialog.tab !== 'direct' && (() => {
+              const plat = customer.platforms.find((x) => x.id === overrideDialog.tab);
+              if (!plat) return null;
+              const draft = overrideDialog.platformDrafts[plat.id] ?? { mode: 'none' as PlatformQuoteMode, value: '', sku: '' };
+              const updateDraft = (patch: Partial<PlatformDraft>) => setOverrideDialog((d) => {
+                if (!d) return d;
+                const cur = d.platformDrafts[plat.id] ?? { mode: 'none' as PlatformQuoteMode, value: '', sku: '' };
+                return { ...d, platformDrafts: { ...d.platformDrafts, [plat.id]: { ...cur, ...patch } } };
+              });
+              const brandDiscount = cfg.brandDiscounts[overrideDialog.product.brand];
+              const brandDiscountPrice = brandDiscount !== undefined
+                ? Math.round(overrideDialog.product.marketPrice * brandDiscount) / 100
+                : undefined;
+              const preview = draft.mode === 'price'
+                ? (draft.value === '' ? undefined : Number(draft.value))
+                : draft.mode === 'discount'
+                  ? (draft.value === '' ? undefined : Math.round(overrideDialog.product.marketPrice * Number(draft.value)) / 100)
+                  : brandDiscountPrice;
+              const options = ([
+                ['none', '跟随品牌折扣', '清除平台单独设置，按品牌统一折扣计算'],
+                ['discount', '单独折扣', '平台报价 = 该商品市场价 × 折扣%'],
+                ['price', '单独报价', '直接指定该平台的销售报价（元）'],
+              ] as const);
+              return <>
+                {options.map(([m, name, desc]) => (
+                  <label key={m} style={{ display: 'flex', alignItems: 'flex-start', gap: 8, padding: '8px 10px', borderRadius: 'var(--radius-md)', border: `1px solid ${draft.mode === m ? PRIMARY : 'var(--color-neutral-200)'}`, background: draft.mode === m ? PRIMARY_LIGHT : 'transparent', cursor: 'pointer', marginBottom: 8 }}>
+                    <input type="radio" name={`ov-platform-${plat.id}`} checked={draft.mode === m} onChange={() => updateDraft({ mode: m, value: '' })} style={{ marginTop: 3 }} />
+                    <span style={{ flex: 1 }}>
+                      <span style={{ display: 'block', fontSize: 'var(--text-sm)', fontWeight: 'var(--font-medium)' }}>{name}</span>
+                      <span style={{ display: 'block', fontSize: 'var(--text-xs)', color: 'var(--color-neutral-400)', marginTop: 2 }}>{desc}</span>
+                    </span>
+                    {m !== 'none' && draft.mode === m && (
+                      <input
+                        className="filter-input mono" type="text" inputMode={m === 'discount' ? 'numeric' : 'decimal'}
+                        placeholder={m === 'discount' ? '如 85' : '如 368'}
+                        style={{ width: 110, height: 30, fontSize: 'var(--text-sm)', flexShrink: 0 }}
+                        value={draft.value}
+                        onChange={(e) => {
+                          const filtered = m === 'discount' ? e.target.value.replace(/[^\d]/g, '') : e.target.value.replace(/[^\d.]/g, '');
+                          updateDraft({ value: filtered });
+                        }}
+                      />
+                    )}
+                  </label>
+                ))}
+
+                <div style={{ display: 'flex', alignItems: 'center', gap: 10, marginBottom: 'var(--space-2)' }}>
+                  <span style={{ fontSize: 'var(--text-sm)', fontWeight: 'var(--font-semibold)', color: 'var(--color-text-primary)', whiteSpace: 'nowrap' }}>平台客户侧商品编号</span>
+                  <input
+                    className="filter-input mono" style={{ flex: 1, height: 30, fontSize: 'var(--text-sm)' }}
+                    placeholder={`${plat.name} 的客户侧商品编号（SKU，非必输）`}
+                    value={draft.sku}
+                    onChange={(e) => updateDraft({ sku: e.target.value })}
+                  />
                 </div>
-                <table className="detail-inline-table">
-                  <thead><tr><th>平台（扣点）</th><th style={{ width: 130 }}>经平台销售报价（元）</th><th style={{ width: 170 }}>平台在客户侧商品编号（SKU）</th></tr></thead>
-                  <tbody>
-                    {customer.platforms.map((plat) => {
-                      const pq = (cfg.products[overrideDialog.product.id]?.platformQuotes ?? []).find((x) => x.platformId === plat.id);
-                      return (
-                        <tr key={plat.id}>
-                          <td style={{ fontSize: 'var(--text-sm)' }}>{plat.name} <span style={{ color: '#E65100', fontSize: 'var(--text-xs)' }}>（扣 {plat.rate}）</span></td>
-                          <td>
-                            <input
-                              className="filter-input mono" type="text" inputMode="decimal" placeholder="未设置"
-                              value={pq?.price ?? ''}
-                              onChange={(e) => {
-                                const digits = e.target.value.replace(/[^\d.]/g, '');
-                                setCustomerPlatformQuote(quoteOwnerId, overrideDialog.product.id, plat.id, { price: digits === '' ? undefined : Number(digits) || 0 });
-                              }}
-                              style={{ width: '100%', height: 28 }}
-                            />
-                          </td>
-                          <td>
-                            <input
-                              className="filter-input mono" placeholder="客户侧商品编号（SKU）"
-                              value={pq?.sku ?? ''}
-                              onChange={(e) => setCustomerPlatformQuote(quoteOwnerId, overrideDialog.product.id, plat.id, { sku: e.target.value })}
-                              style={{ width: '100%', height: 28 }}
-                            />
-                          </td>
-                        </tr>
-                      );
-                    })}
-                  </tbody>
-                </table>
-              </div>
-            )}
+                <div style={{ fontSize: 'var(--text-xs)', color: 'var(--color-neutral-500)', lineHeight: 1.7 }}>
+                  当前平台报价：<strong className="mono">{preview !== undefined && preview > 0 ? formatMoney(preview) : '—'}</strong>
+                  {plat.rate != null ? ` · 平台扣点 ${plat.rate}% 用于计算销平台实价，不在此处扣减` : ' · 平台扣点未设置'}
+                </div>
+              </>;
+            })()}
 
-            <div style={{ display: 'flex', justifyContent: 'flex-end', gap: 'var(--space-2)' }}>
+            </div>
+
+            <div className="category-dialog__footer" style={{ display: 'flex', justifyContent: 'flex-end', gap: 'var(--space-2)', paddingTop: 'var(--space-3)' }}>
               <Button variant="ghost" onClick={() => setOverrideDialog(null)}>关闭</Button>
               <Button onClick={saveOverride}>保存</Button>
             </div>
@@ -778,7 +861,7 @@ function QuoteConfigurator({ customers, allowPlatformQuotes, selectedId, onSelec
           <div className="category-dialog" onClick={(e) => e.stopPropagation()} style={{ width: 500, maxWidth: '94vw' }}>
             <h3 style={{ fontSize: 'var(--text-lg)', fontWeight: 'var(--font-semibold)', marginBottom: 4 }}>设置可售量</h3>
             <div style={{ fontSize: 'var(--text-xs)', color: 'var(--color-text-tertiary)', marginBottom: 'var(--space-3)', lineHeight: 1.7 }}>
-              {stockDialog.product.name} · {customer.name}<br />
+              {productDisplayName(stockDialog.product.name, stockDialog.product.id)} · {customer.name}<br />
               当前可售量 <strong className="mono" style={{ color: PRIMARY }}>{getCustomerStock(customerStock, quoteOwnerId, stockDialog.product.id).stock}</strong>
               　（该客户的独立可售量，不联动商品全局库存）
             </div>
@@ -838,23 +921,39 @@ export default function SalesPricing() {
   const [selPlatform, setSelPlatform] = useState('p1');
   const customerQuotes = usePriceStore((s) => s.customerQuotes);
 
-  /** 直营客户（含经平台标记与扣点、分子机构列表） */
+  /** 直营客户（含启用平台与扣点、分子机构列表） */
   const directCustomers: QuoteCustomerOption[] = useMemo(() => customerItems.filter((c) => c.type === 'direct').map((c) => ({
     id: c.id, name: c.name, sub: `${c.level} · 直营客户`,
-    platforms: (c.platformIds ?? []).map((pid) => ({
-      id: pid,
-      name: platformItems.find((p) => p.id === pid)?.shortName ?? pid,
-      rate: c.platformCommissionRates?.[pid] ?? '0%',
-    })),
+    platforms: Object.entries(c.platformDeductions ?? {})
+      .filter(([, setting]) => setting.enabled)
+      .map(([pid, setting]) => ({
+        id: pid,
+        name: platformItems.find((p) => p.id === pid)?.shortName ?? pid,
+        rate: typeof setting.rate === 'number' ? setting.rate : null,
+      })),
     subOrgs: (c.subOrganizations ?? []).map((so) => ({ id: so.id, name: so.name })),
   })), [customerItems, platformItems]);
   /** 渠道客户 */
   const channelCustomers: QuoteCustomerOption[] = useMemo(() => customerItems.filter((c) => c.type === 'channel').map((c) => ({
-    id: c.id, name: c.name, sub: `${c.level} · 渠道客户`, platforms: [],
-  })), [customerItems]);
+    id: c.id, name: c.name, sub: `${c.level} · 渠道客户`,
+    platforms: Object.entries(c.platformDeductions ?? {})
+      .filter(([, setting]) => setting.enabled)
+      .map(([pid, setting]) => ({
+        id: pid,
+        name: platformItems.find((p) => p.id === pid)?.shortName ?? pid,
+        rate: typeof setting.rate === 'number' ? setting.rate : null,
+      })),
+  })), [customerItems, platformItems]);
   /** 平台客户（淡茶直接销售给平台客户） */
   const platformCustomers: QuoteCustomerOption[] = useMemo(() => platformItems.map((p) => ({
-    id: p.id, name: p.name, sub: '平台客户', platforms: [],
+    id: p.id, name: p.name, sub: '平台客户',
+    platforms: Object.entries(p.platformDeductions ?? {})
+      .filter(([, setting]) => setting.enabled)
+      .map(([pid, setting]) => ({
+        id: pid,
+        name: platformItems.find((x) => x.id === pid)?.shortName ?? pid,
+        rate: typeof setting.rate === 'number' ? setting.rate : null,
+      })),
   })), [platformItems]);
 
   const channelSel = channelCustomers.find((c) => c.id === selChannel)?.id ?? channelCustomers[0]?.id ?? '';
@@ -863,7 +962,7 @@ export default function SalesPricing() {
 
   return (
     <>
-      <ContentHeader title="报品报（调）价" breadcrumbs={['销售', '报品报（调）价']} />
+      <ContentHeader title="报品报（调）价" breadcrumbs={['客户', '报品报（调）价']} />
       <div className="content-body">
         {/* Tab 切换：直营 → 渠道 → 平台（个人客户不提前报价，无此 Tab） */}
         <div style={{ display: 'flex', gap: 4, padding: 2, background: 'var(--color-neutral-100)', borderRadius: 'var(--radius-md)', marginBottom: 'var(--space-5)', width: 'fit-content' }}>
@@ -873,7 +972,7 @@ export default function SalesPricing() {
               : t.key === 'channel' ? configuredCount(channelCustomers)
                 : configuredCount(platformCustomers);
             return (
-              <button key={t.key} onClick={() => setActiveTab(t.key)}
+              <button key={t.key} data-tab-trigger onClick={() => setActiveTab(t.key)}
                 style={{
                   padding: '6px 16px', borderRadius: 'var(--radius-sm)', border: 'none',
                   background: isActive ? 'var(--color-neutral-0)' : 'transparent',
@@ -900,13 +999,13 @@ export default function SalesPricing() {
             <QuoteConfigurator customers={directCustomers} allowPlatformQuotes selectedId={directCustomers.find((c) => c.id === selDirect)?.id ?? directCustomers[0]?.id ?? ''} onSelect={setSelDirect} />
           )}
           {activeTab === 'channel' && channelCustomers.length > 0 && (
-            <QuoteConfigurator customers={channelCustomers} allowPlatformQuotes={false} selectedId={channelSel} onSelect={setSelChannel} />
+            <QuoteConfigurator customers={channelCustomers} allowPlatformQuotes selectedId={channelSel} onSelect={setSelChannel} />
           )}
           {activeTab === 'channel' && channelCustomers.length === 0 && (
             <div style={{ padding: 'var(--space-5)', textAlign: 'center', fontSize: 'var(--text-sm)', color: 'var(--color-neutral-400)' }}>暂无渠道客户</div>
           )}
           {activeTab === 'platform' && (
-            <QuoteConfigurator customers={platformCustomers} allowPlatformQuotes={false} selectedId={selPlatform} onSelect={setSelPlatform} />
+            <QuoteConfigurator customers={platformCustomers} allowPlatformQuotes selectedId={selPlatform} onSelect={setSelPlatform} />
           )}
         </Card>
       </div>

@@ -4,13 +4,14 @@
  * 受理 / 拒绝 → 联系客户寄回并登记寄回物流 → 确认收货质检 → 完成处理（退款确认 / 换货补发物流）。
  * variant='partner'（默认）：按当前登录合作商过滤 handlerType==='partner' 的退货单；
  * variant='self'：自营工作台，展示 handlerType==='self' 的全部退货单。
- * embedded=true 时作为弹窗嵌入订单管理页（省去页头）。
+ * embedded=true 时作为弹窗嵌入订单处理页（省去页头）。
  */
 import { useState, useMemo, useEffect } from 'react';
-import { specOfProduct } from '../../utils/productSpec';
+import { specOfProduct, productDisplayName } from '../../utils/productSpec';
 import Button from '../../components/common/Button';
 import DetailDrawer, { DrawerSection, InfoGrid, InfoItem } from '../../components/common/DetailDrawer';
 import Pagination from '../../components/common/Pagination';
+import HScrollBox from '../../components/common/HScrollBox';
 import { PageHead, Pill } from './PartnerUI';
 import { getPartnerAuth } from './PartnerLayout';
 import { useReturnStore } from '../../stores/returnStore';
@@ -214,7 +215,7 @@ export default function PartnerReturns({ embedded = false, variant = 'partner' }
       {!embedded && (
         <PageHead
           eyebrow={isSelf ? '自营工作台 · 退货' : '合作商工作台 · 退货'}
-          title="退货管理"
+          title={isSelf ? '退货处理' : '退货管理'}
           desc="处理管理后台推送的退货单：受理 → 联系客户寄回并登记物流 → 确认收货质检 → 完成退款 / 换货补发。"
         />
       )}
@@ -238,6 +239,7 @@ export default function PartnerReturns({ embedded = false, variant = 'partner' }
         </div>
         <div className="pk-panel-body">
         <div className="pk-table-panel" style={{ margin: 0 }}>
+        <HScrollBox className="table-wrapper">
           <table>
             <thead>
               <tr>
@@ -258,7 +260,7 @@ export default function PartnerReturns({ embedded = false, variant = 'partner' }
                     </span>
                   </td>
                   <td style={{ fontSize: 13 }}>
-                    {r.items.map((i) => `${i.productName}×${i.quantity}${i.orderQty && i.quantity < i.orderQty ? `/${i.orderQty}` : ''}`).join('、')}
+                    {r.items.map((i) => `${productDisplayName(i.productName, i.productId)}×${i.quantity}${i.orderQty && i.quantity < i.orderQty ? `/${i.orderQty}` : ''}`).join('、')}
                   </td>
                   <td className="mono" style={{ fontWeight: 'var(--font-semibold)', color: 'var(--pk-accent)' }}>{money(r.refundAmount)}</td>
                   <td>{solutionPill(r)}</td>
@@ -272,6 +274,7 @@ export default function PartnerReturns({ embedded = false, variant = 'partner' }
               )}
             </tbody>
           </table>
+        </HScrollBox>
         </div>
         {(filtered.length > 0) && (
           <Pagination total={filtered.length} page={page} pageSize={pageSize} onPage={setPage} onPageSize={setPageSize} label="张退货单" />
@@ -317,7 +320,7 @@ export default function PartnerReturns({ embedded = false, variant = 'partner' }
                 <tbody>
                   {selected.items.map((it, i) => (
                     <tr key={i}>
-                      <td style={{ fontWeight: 'var(--font-medium)' }}>{it.productName}</td>
+                      <td style={{ fontWeight: 'var(--font-medium)' }}>{productDisplayName(it.productName, it.productId)}</td>
                       <td>{specOfProduct(it.productId, it.spec)}</td>
                       <td className="mono">{money(it.price)}</td>
                       <td className="mono">{it.orderQty ?? '—'}</td>
@@ -356,7 +359,7 @@ export default function PartnerReturns({ embedded = false, variant = 'partner' }
               {action.ret.customerName}
               {action.ret.customerContact && <> · {action.ret.customerContact.name} <span className="mono">{action.ret.customerContact.phone}</span></>}
               <br />
-              {action.ret.items.map((i) => `${i.productName}×${i.quantity}`).join('、')} · 处理方案：
+              {action.ret.items.map((i) => `${productDisplayName(i.productName, i.productId)}×${i.quantity}`).join('、')} · 处理方案：
               <strong>{action.ret.solution === 'refund' ? `退款 ${money(action.ret.refundAmount)}` : '换货（重新补发）'}</strong>
               <br />
               退货原因：{action.ret.reason}

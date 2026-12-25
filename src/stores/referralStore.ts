@@ -39,7 +39,7 @@ const seedReferrals: CustomerReferral[] = [
     bizType: 'activity', title: '中秋客户品鉴茶会',
     customerName: '清心茶坊', customerPhone: '0571-8612****',
     allowDirectCall: false, rewardAmount: 500, customerBenefit: '免费参与一场品鉴会并获伴手礼',
-    remark: '客户中秋 want 组织会员活动，意向强烈',
+    remark: '客户有意在门店组织会员品鉴活动，意向强烈',
     status: 'contacting', submitTime: '2026-11-12 09:00',
     followUps: [
       { time: '2026-11-12 15:00', operator: '管理员', note: '已接单；客户未授权直联，经合作商李雅芳转达活动信息' },
@@ -49,7 +49,7 @@ const seedReferrals: CustomerReferral[] = [
     id: 'ref_3', code: 'TJ-0003',
     supplierId: '11', supplierName: '杭州云茶供应链管理有限公司',
     bizType: 'training', trainingKind: '审评师高级', title: '高级评茶员职业技能培训',
-    customerName: '浦发银行工会', customerPhone: '021-5888****',
+    customerName: '浦发银行', customerPhone: '021-6123****',
     allowDirectCall: true, rewardAmount: 1200, customerBenefit: '团体报名 3 人 9 折，赠送审评杯具',
     status: 'pending', submitTime: '2026-11-14 11:20',
     followUps: [],
@@ -58,7 +58,7 @@ const seedReferrals: CustomerReferral[] = [
     id: 'ref_4', code: 'TJ-0004',
     supplierId: '11', supplierName: '杭州云茶供应链管理有限公司',
     bizType: 'activity', title: '春季客户踏青茶会',
-    customerName: '品茗轩', customerPhone: '136****3345',
+    customerName: '品茗轩', customerPhone: '020-8356****',
     allowDirectCall: true, rewardAmount: 400, customerBenefit: '免费参加并赠春茶体验装',
     status: 'confirmed', submitTime: '2026-11-05 16:40',
     followUps: [
@@ -69,7 +69,7 @@ const seedReferrals: CustomerReferral[] = [
     id: 'ref_5', code: 'TJ-0005',
     supplierId: '11', supplierName: '杭州云茶供应链管理有限公司',
     bizType: 'training', trainingKind: '兴趣爱好班', title: '茶文化兴趣爱好周末班',
-    customerName: '茗香阁直播', customerPhone: '137****0912',
+    customerName: '大益茶体验馆', customerPhone: '020-3876****',
     allowDirectCall: false, rewardAmount: 300, customerBenefit: '首次体验课免费',
     status: 'failed', submitTime: '2026-10-28 14:00',
     followUps: [

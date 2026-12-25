@@ -1,10 +1,10 @@
 /**
  * 发起销售退货弹窗（管理后台专属）
  * 仅允许选择「已发货及之后（运输中 / 已妥投 / 已确收）」的履约单——未发货的走取消订单；
- * 支持部分商品 / 部分数量退货（校验剩余可退数量），提交后按履约主体自动推送至合作商工作台或自营工作台。
+ * 支持部分商品 / 部分数量退货（校验剩余可退数量），提交后按履约主体自动推送至合作商工作台或自营履约。
  */
 import { useEffect, useMemo, useState } from 'react';
-import { specOfProduct } from '../../utils/productSpec';
+import { productDisplayName, specOfProduct } from '../../utils/productSpec';
 import Button from '../common/Button';
 import { useOrderFlowStore } from '../../stores/orderFlowStore';
 import { useReturnStore } from '../../stores/returnStore';
@@ -140,7 +140,7 @@ export default function SalesReturnCreateDialog({ open, onClose, onCreated, init
     if (chosenItems.length === 0) { setErr('请至少为一种商品填写退货数量'); return; }
     for (const x of chosenItems) {
       if (!Number.isInteger(x.qty) || x.qty < 1 || x.qty > x.remain) {
-        setErr(`「${x.it.productName}」退货数量需在 1 ~ ${x.remain} 之间`);
+        setErr(`「${productDisplayName(x.it.productName, x.it.productId)}」退货数量需在 1 ~ ${x.remain} 之间`);
         return;
       }
     }
@@ -173,14 +173,14 @@ export default function SalesReturnCreateDialog({ open, onClose, onCreated, init
     onClose();
   };
 
-  const handlerLabel = (o: ExternalOrder) => (o.path === 'self' ? '自营工作台' : (o.partnerName ?? '—'));
+  const handlerLabel = (o: ExternalOrder) => (o.path === 'self' ? '自营履约' : (o.partnerName ?? '—'));
 
   return (
     <div className="category-dialog-overlay" onClick={onClose}>
       <div
         className="category-dialog"
         onClick={(e) => e.stopPropagation()}
-        style={{ width: 920, maxWidth: '94vw', maxHeight: '88vh', padding: 0, display: 'flex', flexDirection: 'column', overflow: 'hidden' }}
+        style={{ width: 920, maxWidth: '94vw', height: '88vh', maxHeight: 'calc(100vh - 48px)', padding: 0, display: 'flex', flexDirection: 'column', overflow: 'hidden' }}
       >
         {/* 标题栏（对齐新建销售单弹窗） */}
         <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', padding: '16px 24px', borderBottom: '1px solid var(--color-border-primary)', flexShrink: 0 }}>
@@ -277,7 +277,7 @@ export default function SalesReturnCreateDialog({ open, onClose, onCreated, init
                     const q = qtyMap[idx] ?? 0;
                     return (
                       <tr key={idx}>
-                        <td style={{ fontWeight: 'var(--font-medium)' }}>{it.productName}</td>
+                        <td style={{ fontWeight: 'var(--font-medium)' }}>{productDisplayName(it.productName, it.productId)}</td>
                         <td>{specOfProduct(it.productId, it.spec)}</td>
                         <td className="mono" style={{ textAlign: 'right' }}>{money(it.price)}</td>
                         <td className="mono" style={{ textAlign: 'right' }}>{it.quantity}</td>

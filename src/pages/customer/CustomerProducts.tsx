@@ -11,7 +11,7 @@ import {
   type CustomerCatalogProduct,
 } from '../../data/customer';
 import '../partner/partner.css';
-import { specWithBox } from '../../utils/productSpec';
+import { specWithBox, productDisplayName } from '../../utils/productSpec';
 import './customer.css';
 
 /** 数量步进器 */
@@ -143,7 +143,7 @@ export default function CustomerProducts() {
           {filtered.map(p => (
             <div key={p.id} className="ck-prod-card" onClick={() => openDetail(p)}>
               <div className="ck-prod-visual"><ProdVisual /></div>
-              <div className="ck-prod-name">{p.name}</div>
+              <div className="ck-prod-name">{productDisplayName(p.name, p.id)}</div>
               <div className="ck-prod-meta">
                 <span className="ck-prod-meta-item">{p.teaCategory}</span>
                 <span className="ck-prod-meta-item">{p.brand}</span>
@@ -182,7 +182,7 @@ export default function CustomerProducts() {
         open={!!detail}
         onClose={() => setDetail(null)}
         badge="CP"
-        title={detail?.name ?? ''}
+        title={detail ? productDisplayName(detail.name, detail.id) : ''}
         subtitle={detail ? `${detail.brand} · ${detail.teaCategory} · ${specWithBox(detail)}` : ''}
         hideFooter
         footer={
@@ -203,7 +203,7 @@ export default function CustomerProducts() {
           <>
             <DrawerSection title="商品信息">
               <InfoGrid>
-                <InfoItem label="商品名称" emph>{detail.name}</InfoItem>
+                <InfoItem label="商品名称" emph>{productDisplayName(detail.name, detail.id)}</InfoItem>
                 <InfoItem label="品牌">{detail.brand}</InfoItem>
                 <InfoItem label="茶类">{detail.teaCategory}</InfoItem>
                 <InfoItem label="品类">{detail.category}</InfoItem>

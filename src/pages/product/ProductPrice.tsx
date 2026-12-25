@@ -1,8 +1,9 @@
-import { useState, useMemo } from 'react';
+import { useEffect, useState, useMemo } from 'react';
 import ContentHeader from '../../components/layout/ContentHeader';
 import Card from '../../components/common/Card';
 import Table from '../../components/common/Table';
 import Button from '../../components/common/Button';
+import Pagination from '../../components/common/Pagination';
 import Tag from '../../components/common/Tag';
 import DetailDrawer, { DrawerSection, InfoGrid, InfoItem, EditRow, EditField } from '../../components/common/DetailDrawer';
 import { TeaCategory } from '../../types';
@@ -54,6 +55,8 @@ export default function ProductPrice() {
   const [keyword, setKeyword] = useState('');
   const [filterBrand, setFilterBrand] = useState('');
   const [filterCategory, setFilterCategory] = useState('');
+  const [currentPage, setCurrentPage] = useState(1);
+  const [pageSize, setPageSize] = useState(10);
 
   // 详情抽屉
   const [selectedId, setSelectedId] = useState<string | null>(null);
@@ -85,6 +88,10 @@ export default function ProductPrice() {
       return true;
     });
   }, [products, keyword, filterBrand, filterCategory]);
+
+  const paged = useMemo(() => list.slice((currentPage - 1) * pageSize, currentPage * pageSize), [list, currentPage, pageSize]);
+
+  useEffect(() => { setCurrentPage(1); }, [keyword, filterBrand, filterCategory, pageSize]);
 
   // 当前商品的采购价 / 销售报价
   const selectedPurchaseRules = useMemo(
@@ -173,7 +180,7 @@ export default function ProductPrice() {
         <Card>
           <Table
             headers={['商品名称', '品牌', '分类', '规格', '市场价', '天猫价', '京东价', '采购价（多供应商）', '销售价（多客户）', '操作']}
-            rows={list.map((p) => {
+            rows={paged.map((p) => {
               const teaCat = nameToTeaCategory(p.category.split('-')[0]);
               const pr = getPurchaseRange(purchaseRules, p.id);
               const sr = getSalesQuotationRange(salesQuotations, p.id);
@@ -194,6 +201,7 @@ export default function ProductPrice() {
               ];
             })}
           />
+          <Pagination total={list.length} page={currentPage} pageSize={pageSize} onPage={setCurrentPage} onPageSize={setPageSize} label="件商品" />
         </Card>
       </div>
 

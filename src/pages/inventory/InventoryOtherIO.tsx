@@ -9,13 +9,14 @@ import Table from '../../components/common/Table';
 import Button from '../../components/common/Button';
 import { useInventoryStore } from '../../stores/inventoryStore';
 import { teaProducts } from '../../data/teaProducts';
+import { productDisplayName } from '../../utils/productSpec';
 
 const IN_TYPES = ['盘盈', '赠品', '样品归还'];
 const OUT_TYPES = ['报损', '样品', '领用'];
 
 export default function InventoryOtherIO() {
   const otherIos = useInventoryStore((s) => s.otherIos);
-  const warehouses = useInventoryStore((s) => s.warehouses).filter((w) => w.category !== 'partner');
+  const warehouses = useInventoryStore((s) => s.warehouses).filter((w) => w.category === 'independent' || w.category === 'store');
   const [open, setOpen] = useState(false);
   const [direction, setDirection] = useState<'in' | 'out'>('in');
   const [type, setType] = useState(IN_TYPES[0]);
@@ -67,7 +68,7 @@ export default function InventoryOtherIO() {
               <span key="t" style={{ fontSize: 'var(--text-sm)' }}>{d.type}</span>,
               <span key="d" style={{ fontSize: 'var(--text-sm)', color: d.direction === 'in' ? '#01795D' : '#C13A54' }}>{d.direction === 'in' ? '入库' : '出库'}</span>,
               <span key="w" style={{ fontSize: 'var(--text-sm)' }}>{d.warehouseName}</span>,
-              <span key="i" style={{ fontSize: 'var(--text-sm)' }}>{d.items.map((it) => `${it.productName}×${it.qty}`).join('、')}</span>,
+              <span key="i" style={{ fontSize: 'var(--text-sm)' }}>{d.items.map((it) => `${productDisplayName(it.productName, it.productId)}×${it.qty}`).join('、')}</span>,
               <span key="r" style={{ fontSize: 'var(--text-sm)' }}>{d.reason}</span>,
               <span key="s" style={{ padding: '2px 8px', borderRadius: 'var(--radius-full)', fontSize: 'var(--text-xs)', background: d.status === 'done' ? '#E8F5E9' : '#FBF3E2', color: d.status === 'done' ? '#01795D' : '#9A7A1C' }}>{d.status === 'done' ? '已完成' : '待审核'}</span>,
               <div key="act" className="row-actions">
@@ -84,8 +85,8 @@ export default function InventoryOtherIO() {
           <div className="category-dialog" onClick={(e) => e.stopPropagation()} style={{ width: 560 }}>
             <div style={{ fontSize: 'var(--text-lg)', fontWeight: 'var(--font-semibold)', marginBottom: 'var(--space-3)' }}>新建其他出入库</div>
             <div style={{ display: 'flex', gap: 'var(--space-2)', marginBottom: 'var(--space-3)' }}>
-              <Button variant={direction === 'in' ? 'primary' : 'ghost'} onClick={() => { setDirection('in'); setType(IN_TYPES[0]); }}>入库</Button>
-              <Button variant={direction === 'out' ? 'primary' : 'ghost'} onClick={() => { setDirection('out'); setType(OUT_TYPES[0]); }}>出库</Button>
+              <Button role="tab" variant={direction === 'in' ? 'primary' : 'ghost'} onClick={() => { setDirection('in'); setType(IN_TYPES[0]); }}>入库</Button>
+              <Button role="tab" variant={direction === 'out' ? 'primary' : 'ghost'} onClick={() => { setDirection('out'); setType(OUT_TYPES[0]); }}>出库</Button>
             </div>
             <div style={{ marginBottom: 'var(--space-3)' }}>
               <label className="drawer-label">类型</label>
@@ -104,7 +105,7 @@ export default function InventoryOtherIO() {
               <div style={{ flex: 2 }}>
                 <label className="drawer-label">商品</label>
                 <select className="filter-select" style={{ width: '100%' }} value={productId} onChange={(e) => setProductId(e.target.value)}>
-                  {teaProducts.map((p) => <option key={p.id} value={p.id}>{p.name}</option>)}
+                  {teaProducts.map((p) => <option key={p.id} value={p.id}>{productDisplayName(p.name, p.id)}</option>)}
                 </select>
               </div>
               <div style={{ flex: 1 }}>

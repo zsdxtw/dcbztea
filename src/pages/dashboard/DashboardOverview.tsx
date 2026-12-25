@@ -12,6 +12,7 @@ import { usePurchaseStore } from '../../stores/purchaseStore';
 import { useInventoryStore } from '../../stores/inventoryStore';
 import { useOrderFlowStore } from '../../stores/orderFlowStore';
 import { PURCHASE_CONFIRM_LABELS } from '../../types';
+import { productDisplayName } from '../../utils/productSpec';
 
 /** 首页概览 */
 export default function DashboardOverview() {
@@ -74,7 +75,7 @@ export default function DashboardOverview() {
               <div style={{ padding: 'var(--space-3) 0', display: 'flex', flexDirection: 'column', gap: 8 }}>
                 {lowStock.slice(0, 4).map((r) => (
                   <div key={r.productId} style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', fontSize: 'var(--text-sm)' }}>
-                    <span>{r.productName}</span>
+                    <span>{productDisplayName(r.productName, r.productId)}</span>
                     <span style={{ color: '#C13A54' }}>可用 {r.available} / 安全 {r.safety} · 建议补 {r.suggest}</span>
                   </div>
                 ))}
@@ -100,7 +101,7 @@ export default function DashboardOverview() {
               rows={recentPurchase.map((o) => [
                 <span className="mono">{o.code}</span>,
                 o.supplierName || '—',
-                <span style={{ fontSize: 'var(--text-sm)' }}>{o.items.map((it) => `${it.productName}×${it.quantity}`).join('、')}</span>,
+                <span style={{ fontSize: 'var(--text-sm)' }}>{o.items.map((it) => `${productDisplayName(it.productName, it.productId)}×${it.quantity}`).join('、')}</span>,
                 <span className="mono">¥{o.amount.toLocaleString()}</span>,
                 <span style={{ fontSize: 'var(--text-sm)' }}>{PURCHASE_CONFIRM_LABELS[o.confirmStatus ?? 'pending']}</span>,
               ])}
@@ -112,7 +113,7 @@ export default function DashboardOverview() {
               rows={salesOrders.map((o) => [
                 <span className="mono">{o.code}</span>,
                 o.partner,
-                <><Tag category={o.teaCategory} /> {o.product}</>,
+                <><Tag category={o.teaCategory} /> {productDisplayName(o.product)}</>,
                 <span className="mono">{o.amount}</span>,
                 <StatusTag variant={orderStatusToVariant(o.status)} label={orderStatusLabel(o.status)} />,
               ])}

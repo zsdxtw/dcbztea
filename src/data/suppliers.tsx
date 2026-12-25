@@ -9,6 +9,7 @@ const rawSupplierItems: RawSupplierItem[] = [
     id: '1',
     types: ['brand'],
     name: '杭州西湖茶叶有限公司',
+    shortName: '西湖茶叶',
     unifiedCreditCode: '91330100MA2XXXXX1',
     cooperationAgreements: ['西湖牌合作协议.pdf'],
     brandAuthAgreements: ['西湖牌品牌授权书.pdf'],
@@ -56,6 +57,7 @@ const rawSupplierItems: RawSupplierItem[] = [
     id: '2',
     types: ['brand'],
     name: '福建正山堂茶业有限责任公司',
+    shortName: '正山堂',
     unifiedCreditCode: '91350783MA8XXXXX2',
     cooperationAgreements: ['正山堂合作协议.pdf'],
     brandAuthAgreements: ['正山堂品牌授权书.pdf', '金骏眉授权书.pdf'],
@@ -104,6 +106,7 @@ const rawSupplierItems: RawSupplierItem[] = [
     id: '3',
     types: ['brand'],
     name: '八马茶业股份有限公司',
+    shortName: '八马茶业',
     unifiedCreditCode: '91350500MA2XXXXX3',
     cooperationAgreements: ['八马合作协议.pdf'],
     brandAuthAgreements: ['八马品牌授权书.pdf'],
@@ -152,6 +155,7 @@ const rawSupplierItems: RawSupplierItem[] = [
     id: '4',
     types: ['brand'],
     name: '云南大益茶业集团有限公司',
+    shortName: '大益茶业',
     unifiedCreditCode: '91532800MA6XXXXX4',
     cooperationAgreements: ['大益合作协议.pdf'],
     brandAuthAgreements: ['大益品牌授权书.pdf'],
@@ -203,6 +207,7 @@ const rawSupplierItems: RawSupplierItem[] = [
     id: '5',
     types: ['brand'],
     name: '福建品品香茶业有限公司',
+    shortName: '品品香',
     unifiedCreditCode: '91350982MA3XXXXX5',
     cooperationAgreements: ['品品香合作协议.pdf'],
     brandAuthAgreements: ['品品香品牌授权书.pdf'],
@@ -250,6 +255,7 @@ const rawSupplierItems: RawSupplierItem[] = [
     id: '6',
     types: ['service'],
     name: '厦门茶叶进出口有限公司',
+    shortName: '厦茶',
     unifiedCreditCode: '91350200MA9XXXXX6',
     cooperationAgreements: ['海堤合作协议.pdf'],
     brandAuthAgreements: ['海堤品牌授权书.pdf'],
@@ -299,6 +305,7 @@ const rawSupplierItems: RawSupplierItem[] = [
     id: '7',
     types: ['supplier'],
     name: '安徽省祁门红茶发展有限公司',
+    shortName: '祁门红茶',
     unifiedCreditCode: '91341000MA1XXXXX7',
     cooperationAgreements: ['天之红合作协议.pdf'],
     brandAuthAgreements: ['天之红品牌授权书.pdf'],
@@ -346,6 +353,7 @@ const rawSupplierItems: RawSupplierItem[] = [
     id: '8',
     types: ['brand'],
     name: '四川省峨眉山竹叶青茶业有限公司',
+    shortName: '竹叶青',
     unifiedCreditCode: '91511100MA7XXXXX8',
     cooperationAgreements: ['竹叶青合作协议.pdf'],
     brandAuthAgreements: ['竹叶青品牌授权书.pdf'],
@@ -393,6 +401,7 @@ const rawSupplierItems: RawSupplierItem[] = [
     id: '9',
     types: ['supplier'],
     name: '湖南省白沙溪茶厂股份有限公司',
+    shortName: '白沙溪',
     unifiedCreditCode: '91430900MA4XXXXX9',
     cooperationAgreements: ['白沙溪合作协议.pdf'],
     brandAuthAgreements: ['白沙溪品牌授权书.pdf'],
@@ -442,6 +451,7 @@ const rawSupplierItems: RawSupplierItem[] = [
     id: '10',
     types: ['supplier'],
     name: '北京张一元茶叶有限责任公司',
+    shortName: '张一元',
     unifiedCreditCode: '91110100MA0XXXX0',
     cooperationAgreements: ['张一元合作协议.pdf'],
     brandAuthAgreements: ['张一元品牌授权书.pdf'],
@@ -489,6 +499,7 @@ const rawSupplierItems: RawSupplierItem[] = [
     id: '11',
     types: ['supplier', 'service'],
     name: '杭州云茶供应链管理有限公司',
+    shortName: '云茶供应链',
     unifiedCreditCode: '91330106MA2P8KQ3X7',
     cooperationAgreements: ['云茶供应链合作协议.pdf'],
     brandAuthAgreements: [],
@@ -672,6 +683,11 @@ const EMPTY_TERMINAL: SupplierTerminal = { enabled: false, username: '', status:
 /** 生成合作商编号：HZS- + 3 位顺序号 */
 export const genSupplierCode = (seq: number) => `HZS-${String(seq).padStart(3, '0')}`;
 
+/** 合作仓编号初始化：仓库编号全局依次递增，自有仓初始占 CK-ZY0001~0012（6 个独立仓 + 6 个门店仓），
+ *  合作仓从 CK-HZ0013 起按合作商顺序依次编号并固化，后续删除不回收、不重排 */
+const PARTNER_WH_CODE_BASE = 12;
+let partnerWarehouseSeq = PARTNER_WH_CODE_BASE;
+
 export const supplierItems: SupplierItem[] = rawSupplierItems.map((s, idx) => ({
   ...s,
   code: genSupplierCode(idx + 1),
@@ -680,6 +696,11 @@ export const supplierItems: SupplierItem[] = rawSupplierItems.map((s, idx) => ({
   mainBrands: MAIN_BRANDS_MAP[s.id] ?? [],
   brandAuthFiles: BRAND_AUTH_FILES_MAP[s.id] ?? {},
   stores: STORES_MAP[s.id] ?? [],
+  warehouses: s.warehouses.map(w => {
+    if (w.code) return w;
+    partnerWarehouseSeq += 1;
+    return { ...w, code: `CK-HZ${String(partnerWarehouseSeq).padStart(4, '0')}` };
+  }),
   terminal: TERMINAL_MAP[s.id] ?? EMPTY_TERMINAL,
 }));
 

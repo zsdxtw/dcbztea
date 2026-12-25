@@ -1,9 +1,10 @@
 import { useEffect, useMemo, useState } from 'react';
-import { specOfProduct } from '../../utils/productSpec';
+import { productDisplayName, specOfProduct } from '../../utils/productSpec';
 import ContentHeader from '../../components/layout/ContentHeader';
 import Card from '../../components/common/Card';
 import Table from '../../components/common/Table';
 import Button from '../../components/common/Button';
+import { ZoomImage } from '../../components/common/ZoomImage';
 import DetailDrawer, { DrawerSection } from '../../components/common/DetailDrawer';
 import Pagination from '../../components/common/Pagination';
 import SalesOrderEntryModal from '../../components/business/SalesOrderEntryModal';
@@ -109,9 +110,9 @@ export default function SalesOrderProcessing() {
   const detailFamily = detailOrder ? families.find((f) => f.rootCode === detailOrder.code) ?? null : null;
   const dispatchOrder = dispatchOf ? orders.find((o) => o.id === dispatchOf.id) ?? null : null;
 
-  const brandCountOf = (items: ExternalOrderItem[]) =>
-    new Set(items.map((it) => products.find((p) => p.id === it.productId)?.brand
-      ?? products.find((p) => p.name === it.productName)?.brand ?? '其他')).size;
+  /** 品类数：订单内含有的不同商品数 */
+  const categoryCountOf = (items: ExternalOrderItem[]) =>
+    new Set(items.map((it) => it.productId || it.productName)).size;
 
   const openEdit = (o: ExternalOrder) => {
     if (o.sourceChannel !== 'manual') return;
@@ -195,7 +196,7 @@ export default function SalesOrderProcessing() {
     const order = orders.find((o) => o.id === reportCtx.orderId);
     if (!order) { setReportCtx(null); return; }
     if (codes.length === 0) { setReportCtx(null); flash('请至少勾选一条报备记录'); return; }
-    // 人工匹配：整单生成一张履约单后直接转出至所选报备合作商（无中间待确认状态）
+    // 人工匹配：整单生成一张履约单后直接转出至所选报备服务商（无中间待确认状态）
     const res = store.getState().splitSalesOrderToFulfillments(order.id, [reportCtx.items]);
     const child = res.created?.[0];
     if (!res.ok || !child) { setReportCtx(null); window.alert(res.msg); return; }
@@ -213,7 +214,7 @@ export default function SalesOrderProcessing() {
         <div style={{ marginBottom: 'var(--space-4)', fontSize: 'var(--text-sm)', color: 'var(--color-neutral-500)', padding: 'var(--space-3) var(--space-4)', background: 'var(--color-module-current-lightest)', borderRadius: 'var(--radius-md)', lineHeight: 1.7 }}>
           销售单处理是销售订单进入系统的<strong>第一站</strong>：<strong>手工录入</strong>与<strong>平台直连推送</strong>的订单一律先进入本页。
           可查看详情、修改（手工单）、取消；<strong>拆单</strong>先预生成履约单 TAB，确认后落库；<strong>分发</strong>可先拆单，再为每张履约单 TAB 预确定分发方式（自营（淡茶半盏）/ 转派-报备 / 转派-比单 / 转派-指定），点击「确认拆单并分发」后生成全部履约单：已预确定的同步分发，未预确定的进入待分发；
-          <strong>匹配报备</strong>由人工处理：打开报备匹配弹窗人工勾选命中的报备记录（订单 / 商品 / 地区），确认后整单直接转出至报备合作商。未送分发的销售单不进入履约单分发。
+          <strong>匹配报备</strong>由人工处理：打开报备匹配弹窗人工勾选命中的报备记录（订单 / 商品 / 地区），确认后整单直接转出至报备服务商。未送分发的销售单不进入履约单分发。
         </div>
 
         {msg && (
@@ -239,7 +240,7 @@ export default function SalesOrderProcessing() {
 
         <Card style={{ padding: 0 }}>
           <Table
-            headers={['序号', '销售单号', '订单来源', '销售路径', '客户', '收货人 / 地区', '品牌/数量', '总金额', '订单状态', '录入时间', '操作']}
+            headers={['序号', '销售单号', '订单来源', '销售路径', '客户', '收货人 / 地区', '品类/数量', '总金额', '订单状态', '录入时间', '操作']}
             rows={pagedRows.map((o, idx) => [
               <span key="no" className="mono cell-muted">{(page - 1) * pageSize + idx + 1}</span>,
               <span key="c" className="cell-mono-emph" style={{ whiteSpace: 'nowrap' }}>
@@ -267,7 +268,7 @@ export default function SalesOrderProcessing() {
                 <span className="cell-emph" style={{ fontSize: 'var(--text-sm)', display: 'block' }}>{o.receiver}</span>
                 <span style={{ display: 'block', fontSize: 'var(--text-xs)', color: 'var(--color-neutral-400)', whiteSpace: 'nowrap' }}>{regionText(o)}</span>
               </span>,
-              <span key="items" className="mono" style={{ fontSize: 'var(--text-sm)', whiteSpace: 'nowrap' }}>{brandCountOf(o.items)}种/{totalQty(o.items)}份</span>,
+              <span key="items" className="mono" style={{ fontSize: 'var(--text-sm)', whiteSpace: 'nowrap' }}>{categoryCountOf(o.items)}种/{totalQty(o.items)}份</span>,
               <span key="a" className="mono" style={{ fontWeight: 'var(--font-semibold)' }}>{money(o.totalAmount)}</span>,
               <span key="st">
                 {(() => {
@@ -408,11 +409,19 @@ export default function SalesOrderProcessing() {
 
             <DrawerSection title="商品明细">
               <table className="detail-inline-table">
-                <thead><tr><th>商品名称</th><th>规格</th><th style={{ width: 100 }}>数量</th><th style={{ width: 120 }}>销售实价</th><th style={{ width: 110 }}>小计</th><th style={{ width: 70 }}>操作</th></tr></thead>
+                <thead><tr><th style={{ width: 44 }}>序号</th><th style={{ width: 50 }}>图片</th><th>商品名称</th><th>规格</th><th style={{ width: 100 }}>数量</th><th style={{ width: 120 }}>销售实价</th><th style={{ width: 110 }}>小计</th><th style={{ width: 70 }}>操作</th></tr></thead>
                 <tbody>
-                  {editForm.items.map((it, i) => (
+                  {editForm.items.map((it, i) => {
+                    const prod = products.find((x) => x.id === it.productId) ?? products.find((x) => x.name === it.productName);
+                    const img = prod?.mainImages?.[0];
+                    return (
                     <tr key={`${it.productId}-${i}`}>
-                      <td style={{ fontWeight: 'var(--font-medium)' }}>{it.productName}</td>
+                      <td className="mono" style={{ color: 'var(--color-neutral-400)' }}>{i + 1}</td>
+                      <td>{img
+                        ? <ZoomImage src={img} alt={productDisplayName(it.productName, it.productId)} size={40} />
+                        : <span style={{ display: 'inline-flex', width: 40, height: 40, borderRadius: 'var(--radius-sm)', background: 'var(--color-neutral-100)', alignItems: 'center', justifyContent: 'center', fontSize: 10, color: 'var(--color-neutral-400)' }}>无图</span>}
+                      </td>
+                      <td style={{ fontWeight: 'var(--font-medium)' }}>{productDisplayName(it.productName, it.productId)}</td>
                       <td>{specOfProduct(it.productId, it.spec)}</td>
                       <td><input className="filter-input mono" type="number" min={1} style={{ width: 72 }} value={it.quantity}
                         onChange={(e) => setEditForm((f) => (f ? { ...f, items: f.items.map((x, j) => (j === i ? { ...x, quantity: Number(e.target.value) || 0 } : x)) } : f))} /></td>
@@ -422,7 +431,8 @@ export default function SalesOrderProcessing() {
                       <td><Button size="sm" variant="ghost" disabled={editForm.items.length <= 1}
                         onClick={() => setEditForm((f) => (f ? { ...f, items: f.items.filter((_, j) => j !== i) } : f))}>删除</Button></td>
                     </tr>
-                  ))}
+                    );
+                  })}
                 </tbody>
               </table>
             </DrawerSection>
@@ -440,7 +450,7 @@ export default function SalesOrderProcessing() {
       {/* ── 拆单弹窗（预生成） ── */}
       {splitOf && (
         <div className="category-dialog-overlay" onClick={() => setSplitOf(null)}>
-          <div className="category-dialog" onClick={(e) => e.stopPropagation()} style={{ width: 980, maxWidth: '94vw', maxHeight: '90vh', display: 'flex', flexDirection: 'column' }}>
+          <div className="category-dialog" onClick={(e) => e.stopPropagation()} style={{ width: 980, maxWidth: '94vw', height: '90vh', maxHeight: 'calc(100vh - 48px)', display: 'flex', flexDirection: 'column', overflow: 'hidden' }}>
             <div style={{ fontSize: 'var(--text-lg)', fontWeight: 'var(--font-semibold)', marginBottom: 'var(--space-2)', flexShrink: 0 }}>拆单 · {splitOf.code}</div>
             <div style={{ fontSize: 'var(--text-sm)', color: 'var(--color-neutral-500)', marginBottom: 'var(--space-3)', lineHeight: 1.7, flexShrink: 0 }}>
               填写拆出数量后点击「拆出」预生成履约单 TAB；可生成多张、删除后数量归还。未拆出的剩余数量作为末尾虚线「剩余部分」TAB，随确认一并生成履约单；无剩余数量时不显示该虚线 TAB。

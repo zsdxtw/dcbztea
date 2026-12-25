@@ -1,10 +1,11 @@
 import { useState, useMemo, useEffect } from 'react';
 import Pagination from '../../components/common/Pagination';
+import HScrollBox from '../../components/common/HScrollBox';
 import Button from '../../components/common/Button';
 import DetailDrawer, { DrawerSection, InfoGrid, InfoItem } from '../../components/common/DetailDrawer';
 import { PageHead, Pill, REPORT_STATUS_TONE, REPORT_TYPE_TONE } from './PartnerUI';
 import { getPartnerAuth } from './PartnerLayout';
-import { specWithBox } from '../../utils/productSpec';
+import { specWithBox, productDisplayName } from '../../utils/productSpec';
 import { useReportStore, reportActive } from '../../stores/reportStore';
 import { useSupplierStore } from '../../stores/supplierStore';
 import { useCustomerStore } from '../../stores/customerStore';
@@ -95,12 +96,12 @@ function ProductPicker({ products, selected, onToggle }: {
                     background: on ? '#E6F2ED' : 'var(--color-neutral-0)',
                   }}>
                   {img ? (
-                    <img src={img} alt={p.name} style={{ width: 40, height: 40, objectFit: 'cover', borderRadius: 'var(--radius-sm)', flexShrink: 0, border: '1px solid var(--color-neutral-100)' }} />
+                    <img src={img} alt={productDisplayName(p.name, p.id)} style={{ width: 40, height: 40, objectFit: 'cover', borderRadius: 'var(--radius-sm)', flexShrink: 0, border: '1px solid var(--color-neutral-100)' }} />
                   ) : (
                     <span style={{ width: 40, height: 40, borderRadius: 'var(--radius-sm)', background: 'var(--color-neutral-100)', flexShrink: 0, display: 'flex', alignItems: 'center', justifyContent: 'center', fontSize: 10, color: 'var(--color-neutral-400)' }}>无图</span>
                   )}
                   <span style={{ flex: 1, minWidth: 0 }}>
-                    <span style={{ display: 'block', fontSize: 13, fontWeight: 'var(--font-medium)', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>{p.name}</span>
+                    <span style={{ display: 'block', fontSize: 13, fontWeight: 'var(--font-medium)', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>{productDisplayName(p.name, p.id)}</span>
                     <span style={{ display: 'block', fontSize: 11, color: 'var(--color-neutral-400)', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>{p.brand} · {specWithBox(p)}</span>
                     <span className="mono" style={{ display: 'block', fontSize: 11, color: on ? '#01795D' : 'var(--color-neutral-400)' }}>{money(p.marketPrice)}{on ? ' · 已选' : ''}</span>
                   </span>
@@ -128,10 +129,10 @@ function ProductPicker({ products, selected, onToggle }: {
             const prod = products.find((p) => p.name === name);
             const img = prod?.mainImages?.[0];
             return img ? (
-              <img key={name} src={img} title={`${name}（点击取消选择）`} alt={name} onClick={() => onToggle(name)}
+              <img key={name} src={img} title={`${productDisplayName(name)}（点击取消选择）`} alt={productDisplayName(name)} onClick={() => onToggle(name)}
                 style={{ width: 20, height: 20, borderRadius: 3, objectFit: 'cover', border: '1px solid var(--color-neutral-200)', cursor: 'pointer' }} />
             ) : (
-              <span key={name} title={`${name}（点击取消选择）`} onClick={() => onToggle(name)}
+              <span key={name} title={`${productDisplayName(name)}（点击取消选择）`} onClick={() => onToggle(name)}
                 style={{ width: 20, height: 20, borderRadius: 3, background: 'var(--color-neutral-200)', display: 'inline-flex', alignItems: 'center', justifyContent: 'center', cursor: 'pointer', fontSize: 9, color: 'var(--color-neutral-500)' }}>无图</span>
             );
           })}
@@ -304,7 +305,7 @@ export default function PartnerReports() {
 
   const targetText = (r: PartnerReport) => {
     if (r.type === 'order') return `${r.customerName ?? '—'} · ${r.expectOrderDate ?? '—'} 下单 · ${r.contactPhone ?? '—'}`;
-    if (r.type === 'product') return `${r.productNames?.join('、') ?? '—'} · ${regionsText(r)}`;
+    if (r.type === 'product') return `${r.productNames?.length ? r.productNames.map((n) => productDisplayName(n)).join('、') : '—'} · ${regionsText(r)}`;
     return regionsText(r);
   };
 
@@ -360,6 +361,7 @@ export default function PartnerReports() {
         </div>
         <div className="pk-panel-body">
         <div className="pk-table-panel" style={{ margin: 0 }}>
+        <HScrollBox className="table-wrapper">
           <table>
             <thead>
               <tr>
@@ -401,6 +403,7 @@ export default function PartnerReports() {
               )}
             </tbody>
           </table>
+        </HScrollBox>
         </div>
         {(filtered.length > 0) && (
           <Pagination total={filtered.length} page={page} pageSize={pageSize} onPage={setPage} onPageSize={setPageSize} label="条报备" />
@@ -442,14 +445,14 @@ export default function PartnerReports() {
                     <InfoItem label="下单地区">{regionsText(selected)}</InfoItem>
                     <InfoItem label="下单\收件人">{selected.contactName ?? '—'}</InfoItem>
                     <InfoItem label="下单\收件电话" mono>{selected.contactPhone ?? '—'}</InfoItem>
-                    <InfoItem label="下单商品（多选）" span={3}>{selected.productNames?.length ? selected.productNames.join('、') : '—（未填）'}</InfoItem>
+                    <InfoItem label="下单商品（多选）" span={3}>{selected.productNames?.length ? selected.productNames.map((n) => productDisplayName(n)).join('、') : '—（未填）'}</InfoItem>
                     <InfoItem label="内部 SKU" mono>{selected.sku ?? '—（未填）'}</InfoItem>
                     <InfoItem label="内部下单编号" mono>{selected.internalOrderNo ?? '—（未填）'}</InfoItem>
                   </>
                 )}
                 {selected.type === 'product' && (
                   <>
-                    <InfoItem label="报备商品（多选）" emph span={3}>{selected.productNames?.join('、') ?? '—'}</InfoItem>
+                    <InfoItem label="报备商品（多选）" emph span={3}>{selected.productNames?.length ? selected.productNames.map((n) => productDisplayName(n)).join('、') : '—'}</InfoItem>
                     <InfoItem label="报备地区（复选）" span={3}>{regionsText(selected)}</InfoItem>
                   </>
                 )}
@@ -467,7 +470,7 @@ export default function PartnerReports() {
             <DrawerSection title="匹配与转派说明">
               <div style={{ fontSize: 'var(--text-sm)', color: 'var(--color-neutral-600)', lineHeight: 1.8 }}>
                 匹配优先级：<strong>订单报备 &gt; 商品报备 &gt; 地区报备</strong>；报备在<strong>有效日期（含当日）</strong>内参与匹配，过期自动失效。
-                {selected.status === 'approved' && selected.type === 'order' && selected.orderKind === 'self' && !expired(selected) && ' 已通过：命中的订单自动转入「订单管理 → 销售订单」由我方履约。'}
+                {selected.status === 'approved' && selected.type === 'order' && selected.orderKind === 'self' && !expired(selected) && ' 已通过：命中的订单自动转入「销售订单」由我方履约。'}
                 {selected.status === 'approved' && selected.type === 'order' && selected.orderKind === 'no_supply' && !expired(selected) && ' 已通过：命中的订单由平台自营或转派服务商（可指定 / 可比单）履约，本终端同步可见。'}
                 {selected.type === 'product' && selected.status === 'approved' && !expired(selected) && ' 已通过：该客户在报备地区内命中报备商品的新订单自动匹配转给我方。'}
                 {selected.type === 'region' && selected.status === 'approved' && !expired(selected) && ' 已通过：该客户在报备地区内的新订单（含未经营品牌）自动匹配转给我方。'}
@@ -481,7 +484,7 @@ export default function PartnerReports() {
       {/* 新增报备弹窗 */}
       {showAdd && (
         <div className="category-dialog-overlay" onClick={() => setShowAdd(false)}>
-          <div className="category-dialog" onClick={e => e.stopPropagation()} style={{ width: 860, maxWidth: '94vw', maxHeight: '88vh', display: 'flex', flexDirection: 'column' }}>
+          <div className="category-dialog" onClick={e => e.stopPropagation()} style={{ width: 860, maxWidth: '94vw', height: '88vh', maxHeight: 'calc(100vh - 48px)', display: 'flex', flexDirection: 'column', overflow: 'hidden' }}>
             <div className="pk-dialog-title">新增报备</div>
             <div style={{ flex: 1, minHeight: 0, overflowY: 'auto' }}>
 

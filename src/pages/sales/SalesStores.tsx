@@ -3,9 +3,14 @@ import ContentHeader from '../../components/layout/ContentHeader';
 import Card from '../../components/common/Card';
 import Table from '../../components/common/Table';
 import Button from '../../components/common/Button';
+import Pagination from '../../components/common/Pagination';
 import DetailDrawer, { DrawerSection, InfoGrid, InfoItem } from '../../components/common/DetailDrawer';
-import type {StoreItem} from '../../types';
-import { storeItems as initialStores, generateStoreCode } from '../../data/stores';
+import type {StoreItem, Warehouse} from '../../types';
+import { generateStoreCode } from '../../data/stores';
+import { allocateOwnWarehouseCode } from '../../data/warehouses';
+import { useStoreStore } from '../../stores/storeStore';
+import { useInventoryStore } from '../../stores/inventoryStore';
+import Toggle from '../../components/common/Toggle';
 import { PROVINCE_NAMES, getCityNames, getDistricts } from '../../data/regions';
 
 const PRIMARY = '#0F64B5';
@@ -28,11 +33,16 @@ const emptyForm: StoreItem = {
   area: 0,
   status: 'active',
   remark: '',
+  asWarehouse: true,
 };
 
 export default function SalesStores() {
   const [keyword, setKeyword] = useState('');
-  const [data, setData] = useState<StoreItem[]>(initialStores);
+  const data = useStoreStore(s => s.stores);
+  const addStore = useStoreStore(s => s.addStore);
+  const updateStore = useStoreStore(s => s.updateStore);
+  const removeStores = useStoreStore(s => s.removeStores);
+  const invWarehouses = useInventoryStore(s => s.warehouses);
   const [deleteMode, setDeleteMode] = useState(false);
   const [selectedForDelete, setSelectedForDelete] = useState<Set<string>>(new Set());
   const [showDeleteConfirm, setShowDeleteConfirm] = useState(false);
@@ -40,6 +50,8 @@ export default function SalesStores() {
   const [showAddDrawer, setShowAddDrawer] = useState(false);
   const [editing, setEditing] = useState<StoreItem | null>(null);
   const [form, setForm] = useState<StoreItem>(emptyForm);
+  const [currentPage, setCurrentPage] = useState(1);
+  const [pageSize, setPageSize] = useState(10);
 
   const filtered = useMemo(() => {
     if (!keyword) return data;
@@ -50,12 +62,16 @@ export default function SalesStores() {
     );
   }, [data, keyword]);
 
+  const paged = useMemo(() => filtered.slice((currentPage - 1) * pageSize, currentPage * pageSize), [filtered, currentPage, pageSize]);
+
   const enterDeleteMode = () => { setDeleteMode(true); setSelectedForDelete(new Set()); };
   const exitDeleteMode = () => { setDeleteMode(false); setSelectedForDelete(new Set()); };
   const toggleSelect = (id: string) => setSelectedForDelete(prev => { const n = new Set(prev); n.has(id) ? n.delete(id) : n.add(id); return n; });
 
   const confirmDelete = () => {
-    setData(prev => prev.filter(s => !selectedForDelete.has(s.id)));
+    const ids = Array.from(selectedForDelete);
+    removeStores(ids);
+    useInventoryStore.setState(s => ({ warehouses: s.warehouses.filter(w => !ids.some(id => w.id === `wh-store-${id}`)) }));
     setShowDeleteConfirm(false);
     exitDeleteMode();
   };
@@ -72,13 +88,50 @@ export default function SalesStores() {
     setShowAddDrawer(true);
   };
 
+  /** 门店与仓库档案联动：asWarehouse 为是时新增/更新门店仓，为否时移除 */
+  const syncStoreWarehouse = (store: StoreItem, asWarehouse: boolean) => {
+    const inv = useInventoryStore.getState();
+    const id = `wh-store-${store.id}`;
+    if (!asWarehouse) {
+      if (inv.warehouses.some(x => x.id === id)) useInventoryStore.setState(s => ({ warehouses: s.warehouses.filter(x => x.id !== id) }));
+      return;
+    }
+    const code = inv.warehouses.find(x => x.id === id)?.code
+      ?? allocateOwnWarehouseCode(inv.warehouses.filter(x => x.category === 'independent' || x.category === 'store').map(x => x.code));
+    const wh: Warehouse = {
+      id,
+      name: `${store.name}仓`,
+      code,
+      province: store.province,
+      city: store.city,
+      district: store.district,
+      address: store.address,
+      manager: store.manager,
+      phone: store.phone,
+      category: 'store',
+      enabled: store.status === 'active',
+      isDefault: false,
+      supplierId: store.id,
+      supplierName: store.name,
+      kind: 'store',
+      ownership: '淡茶半盏',
+      acceptsConsignment: true,
+    };
+    if (inv.warehouses.some(x => x.id === id)) inv.updateWarehouse(id, wh);
+    else inv.addWarehouse(wh);
+  };
+
   const handleSave = () => {
     if (!form.name.trim() || !form.code.trim() || !form.province || !form.city) return;
+    const asWarehouse = form.asWarehouse !== false;
     if (editing) {
-      setData(prev => prev.map(s => s.id === editing.id ? { ...form } : s));
-      setDetailStore({ ...form });
+      updateStore(editing.id, { ...form, asWarehouse });
+      syncStoreWarehouse({ ...form, asWarehouse }, asWarehouse);
+      setDetailStore({ ...form, asWarehouse });
     } else {
-      setData(prev => [...prev, { ...form, id: `store-${Date.now()}` }]);
+      const created: StoreItem = { ...form, id: `store-${Date.now()}`, asWarehouse };
+      addStore(created);
+      syncStoreWarehouse(created, asWarehouse);
     }
     setShowAddDrawer(false);
     setEditing(null);
@@ -104,13 +157,16 @@ export default function SalesStores() {
 
   const canSave = form.name.trim().length > 0 && form.code.trim().length > 0 && form.province.length > 0 && form.city.length > 0;
 
+  /** 门店联动的仓库档案（自有仓，编号 CK-ZY 系列） */
+  const linkedWarehouse = detailStore ? invWarehouses.find(w => w.id === `wh-store-${detailStore.id}`) : undefined;
+
   return (
     <>
       <ContentHeader title="门店管理" breadcrumbs={['人员', '门店管理']} />
       <div className="content-body">
 
         <div style={{ display: 'flex', alignItems: 'center', gap: 'var(--space-2)', marginBottom: 'var(--space-5)' }}>
-          <input className="filter-input" placeholder="搜索门店名称、编号、店长、地区..." value={keyword} onChange={e => setKeyword(e.target.value)} style={{ width: 280 }} />
+          <input className="filter-input" placeholder="搜索门店名称、编号、店长、地区..." value={keyword} onChange={e => { setKeyword(e.target.value); setCurrentPage(1); }} style={{ width: 280 }} />
           <Button onClick={openAdd}>
             <svg viewBox="0 0 16 16" fill="none" style={{ width: 14, height: 14 }}><path d="M8 3v10M3 8h10" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round" /></svg>
             新增门店
@@ -135,8 +191,8 @@ export default function SalesStores() {
         <Card style={{ padding: 0 }}>
           <Table
             headers={[...(deleteMode ? ['选择'] : ['序号']), '门店编号', '门店名称', '所在地区', '详细地址', '店长', '联系电话', '营业时间', '面积', '状态', '操作']}
-            rows={filtered.map((s, idx) => [
-              deleteMode ? <input key="chk" type="checkbox" checked={selectedForDelete.has(s.id)} onChange={() => toggleSelect(s.id)} /> : <span key="idx" className="mono">{idx + 1}</span>,
+            rows={paged.map((s, idx) => [
+              deleteMode ? <input key="chk" type="checkbox" checked={selectedForDelete.has(s.id)} onChange={() => toggleSelect(s.id)} /> : <span key="idx" className="mono">{(currentPage - 1) * pageSize + idx + 1}</span>,
               <span key="code" className="mono" style={{ color: 'var(--color-neutral-600)' }}>{s.code}</span>,
               <span key="name" className="cell-emph">{s.name}</span>,
               <span key="region" style={{ fontSize: 'var(--text-sm)' }}>{[s.province, s.city, s.district].filter(Boolean).join(' / ')}</span>,
@@ -152,6 +208,7 @@ export default function SalesStores() {
               </div>,
             ])}
           />
+          <Pagination total={filtered.length} page={currentPage} pageSize={pageSize} onPage={setCurrentPage} onPageSize={setPageSize} label="家门店" />
         </Card>
       </div>
 
@@ -192,7 +249,8 @@ export default function SalesStores() {
                 <InfoItem label="营业时间">{detailStore.businessHours || '—'}</InfoItem>
                 <InfoItem label="开业日期">{detailStore.openingDate || '—'}</InfoItem>
                 <InfoItem label="门店面积" mono>{detailStore.area}㎡</InfoItem>
-                <InfoItem label="关联门店仓库">{detailStore.name}仓（WH-ST）</InfoItem>
+                <InfoItem label="关联仓库档案">{linkedWarehouse ? `${linkedWarehouse.name}（${linkedWarehouse.code}）` : '—'}</InfoItem>
+                <InfoItem label="门店地址作为仓库地址">{detailStore.asWarehouse === false ? '否' : '是'}</InfoItem>
               </InfoGrid>
             </DrawerSection>
 
@@ -211,7 +269,7 @@ export default function SalesStores() {
 
             <DrawerSection title="联动说明">
               <div style={{ padding: 'var(--space-3)', background: 'var(--color-neutral-50)', borderRadius: 'var(--radius-md)', fontSize: 'var(--text-xs)', color: 'var(--color-neutral-500)' }}>
-                门店地址已联动至「仓储 &gt; 仓库设置 &gt; 门店仓库」，作为门店仓库的地址来源。
+                门店地址已联动至「仓储 &gt; 仓储设置 &gt; 仓库档案」，作为自有仓-门店仓的地址来源。
               </div>
             </DrawerSection>
           </>
@@ -266,6 +324,13 @@ export default function SalesStores() {
                 <label className="drawer-label">详细地址</label>
                 <input className="filter-input" style={inputStyle} placeholder="请输入详细地址" value={form.address} onChange={e => setForm({ ...form, address: e.target.value })} />
               </div>
+              <div className="drawer-form-field" style={{ marginBottom: 'var(--space-4)' }}>
+                <label className="drawer-label">门店地址同时作为仓库地址</label>
+                <span style={{ display: 'inline-flex', alignItems: 'center', gap: 8 }}>
+                  <Toggle active={form.asWarehouse !== false} onChange={v => setForm({ ...form, asWarehouse: v })} />
+                  <span style={{ fontSize: 'var(--text-sm)', color: 'var(--color-neutral-500)' }}>{form.asWarehouse !== false ? '是' : '否'}</span>
+                </span>
+              </div>
 
               <div className="drawer-form-row">
                 <div className="drawer-form-field">
@@ -305,7 +370,7 @@ export default function SalesStores() {
                 <textarea className="filter-input" style={{ ...inputStyle, height: 'auto', padding: 'var(--space-2) var(--space-3)', minHeight: 60, resize: 'vertical' }} placeholder="请输入备注" value={form.remark || ''} onChange={e => setForm({ ...form, remark: e.target.value })} />
               </div>
               <div style={{ padding: 'var(--space-3)', background: PRIMARY_LIGHT, borderRadius: 'var(--radius-md)', fontSize: 'var(--text-xs)', color: PRIMARY }}>
-                门店保存后，将自动在「仓储 &gt; 仓库设置 &gt; 门店仓库」中创建对应的门店仓库，仓库地址取自门店地址。
+                门店地址作为仓库地址时，保存后将在「仓储 &gt; 仓储设置 &gt; 仓库档案」中同步对应的自有仓（编号 CK-ZY 系列），仓库地址取自门店地址；在仓库档案中编辑或删除该仓库，也会同步更新门店信息。
               </div>
             </div>
             <div className="drawer-footer">

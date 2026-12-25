@@ -1,6 +1,6 @@
 /**
- * 仓储 · 库存总览（《采购与仓储重塑设计方案》8.7）
- * 指标：平台可用（自有仓 + 寄售）、预留、在途、不可用、库存金额；待办：待收货 / 待出库 / 预警。
+ * 仓储 · 库存总览（《采购及仓储模块需求设计说明书》5.8）
+ * 指标：平台可用（自有仓 + 寄存）、预留、在途、不可用、库存金额；待办：待收货 / 待出库 / 预警。
  * 各仓卡片 + 预警列表（预警商品由库存预警页自动生成采购申请）。
  */
 import { useMemo } from 'react';
@@ -12,6 +12,7 @@ import Button from '../../components/common/Button';
 import { useInventoryStore } from '../../stores/inventoryStore';
 import { usePurchaseStore } from '../../stores/purchaseStore';
 import { useOrderFlowStore } from '../../stores/orderFlowStore';
+import { productDisplayName } from '../../utils/productSpec';
 
 const money = (n: number) => `¥${Math.round(n).toLocaleString()}`;
 
@@ -52,7 +53,7 @@ export default function InventoryOverview() {
       <ContentHeader title="库存总览" breadcrumbs={['仓储', '库存总览']} />
       <div className="content-body">
         <div style={{ display: 'flex', gap: 'var(--space-3)', flexWrap: 'wrap', marginBottom: 'var(--space-4)' }}>
-          {card('平台可用', summary.available.toLocaleString(), `自有仓 ${summary.ownAvailable} · 寄售 ${summary.consignAvailable}`)}
+          {card('平台可用', summary.available.toLocaleString(), `自有仓 ${summary.ownAvailable} · 寄存 ${summary.consignAvailable}`)}
           {card('预留', summary.reserved.toLocaleString(), '已被履约单占用')}
           {card('在途', summary.inTransit.toLocaleString(), '采购已确认、未入库')}
           {card('不可用', summary.unavailable.toLocaleString(), '质检中 / 冻结 / 次品')}
@@ -84,9 +85,9 @@ export default function InventoryOverview() {
           <div style={{ display: 'grid', gridTemplateColumns: 'repeat(4, 1fr)', gap: 'var(--space-3)' }}>
             {warehouseCards.map(({ w, s }) => (
               <div key={w.id} style={{ padding: 'var(--space-3)', border: '1px solid var(--color-neutral-100)', borderRadius: 'var(--radius-md)' }}>
-                <div style={{ fontWeight: 'var(--font-medium)' }}>{w.name}{w.category === 'partner' && <span style={{ marginLeft: 6, fontSize: 'var(--text-xs)', color: '#0DAFC6' }}>寄售</span>}</div>
+                <div style={{ fontWeight: 'var(--font-medium)' }}>{w.name}{w.category === 'partner' && <span style={{ marginLeft: 6, fontSize: 'var(--text-xs)', color: '#0DAFC6' }}>寄存</span>}</div>
                 <div style={{ fontSize: 'var(--text-xs)', color: 'var(--color-neutral-400)', marginBottom: 6 }}>
-                  {w.category === 'partner' ? '合作仓' : w.category === 'store' ? '门店仓' : '自有仓'} · 可用 {s.available} · 预留 {s.reserved} · 在途 {s.inTransit}
+                  {w.category === 'partner' ? '合作仓' : w.category === 'external' ? '外部仓' : '自有仓'} · 可用 {s.available} · 预留 {s.reserved} · 在途 {s.inTransit}
                 </div>
                 <div className="mono" style={{ fontSize: 'var(--text-sm)', color: 'var(--color-neutral-500)' }}>金额 {money(s.value)}</div>
               </div>
@@ -98,7 +99,7 @@ export default function InventoryOverview() {
           <Table
             headers={['商品', '平台可用', '安全库存', '建议补货量']}
             rows={warnings.map((r) => [
-              <span key="p" className="cell-emph">{r.productName}</span>,
+              <span key="p" className="cell-emph">{productDisplayName(r.productName, r.productId)}</span>,
               <span key="a" className="mono" style={{ color: '#C13A54' }}>{r.available}</span>,
               <span key="s" className="mono">{r.safety}</span>,
               <span key="g" className="mono" style={{ color: '#B26A00', fontWeight: 600 }}>{r.suggest}</span>,
@@ -114,7 +115,7 @@ export default function InventoryOverview() {
           <Table
             headers={['商品', '仓库', '批次', '生产日期', '剩余天数', '数量', '批次成本']}
             rows={expiring.slice(0, 20).map((b) => [
-              <span key="p" className="cell-emph">{b.productName}</span>,
+              <span key="p" className="cell-emph">{productDisplayName(b.productName, b.productId)}</span>,
               <span key="w" style={{ fontSize: 'var(--text-sm)' }}>{b.warehouseName}</span>,
               <span key="b" className="mono" style={{ fontSize: 'var(--text-xs)' }}>{b.batchNo}</span>,
               <span key="d" className="mono" style={{ fontSize: 'var(--text-sm)' }}>{b.productionDate ?? '—'}</span>,
@@ -127,8 +128,8 @@ export default function InventoryOverview() {
         </Card>
 
         <div style={{ marginTop: 'var(--space-3)', fontSize: 'var(--text-xs)', color: 'var(--color-neutral-400)' }}>
-          已生成 {applications.length} 张采购申请；自营订单缺口请到「销售单自营 → 供应方案」提交采购。
-          {orders.filter((o) => o.path === 'self' && !o.selfPo).length > 0 && ' 当前存在待提交供应方案的自营订单。'}
+          已生成 {applications.length} 张采购申请；自营订单缺口请到自营工作台「订单处理 › 自营订单 → 以销定采」发起。
+          {orders.filter((o) => o.path === 'self').length > 0 && ' 自营订单可随时出库发货或发起以销定采。'}
         </div>
       </div>
     </>

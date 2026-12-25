@@ -3,12 +3,12 @@ import ContentHeader from '../../components/layout/ContentHeader';
 import Card from '../../components/common/Card';
 import Table from '../../components/common/Table';
 import Button from '../../components/common/Button';
+import Pagination from '../../components/common/Pagination';
 import Toggle from '../../components/common/Toggle';
 import DetailDrawer, { DrawerSection, InfoGrid, InfoItem } from '../../components/common/DetailDrawer';
 import { useOrderFlowStore, getSelfPurchaseEstimate } from '../../stores/orderFlowStore';
 import { usePurchaseStore } from '../../stores/purchaseStore';
 import { useSupplierStore } from '../../stores/supplierStore';
-import { usePriceStore } from '../../stores/priceStore';
 import { useSettlementStore, statementOfOrder } from '../../stores/settlementStore';
 import { useScoreStore, getScoreSummary } from '../../stores/scoreStore';
 import { EXTERNAL_PLATFORM_LABELS, EXTERNAL_CHANNEL_LABELS,
@@ -18,11 +18,17 @@ import { SalesOrderDetailTabs } from './SalesOrderDetail';
 import { CUSTOMER_COL_WIDTH, PARTNER_COL_WIDTH } from './SalesOrders';
 import SalesOrderInfoModal from '../../components/business/SalesOrderInfoModal';
 import TakebackDialog from '../../components/business/TakebackDialog';
-import { buildFamilies, familyStatesOf, orderProgressOf, FAMILY_STATE_COLORS } from '../../utils/salesOrderFamily';
+import { buildFamilies, familyStatesOf, orderProgressOf, FAMILY_STATE_COLORS, isAggregateMother } from '../../utils/salesOrderFamily';
+import { hasShipmentOf } from '../../utils/fulfillmentRows';
+import { fulfillmentNoOf } from '../../utils/orderCodes';
 import SplitDraftBuilder, { type DraftFulfillment } from '../../components/business/SplitDraftBuilder';
 import DispatchDialog from '../../components/business/DispatchDialog';
 import CompareManageModal from '../../components/business/CompareManageModal';
-import { dachaRateOf } from '../../utils/purchasePricing';
+import CompareRuleDialog from '../../components/business/CompareRuleDialog';
+import { productDisplayName } from '../../utils/productSpec';
+import { compareLinePriceOf } from '../../utils/purchasePricing';
+import { orderPlatformRate } from '../../stores/customerStore';
+import { itemFloorUnitOf, itemMaxQuoteUnitOf, quoteScoreOf, round2 } from '../../utils/compareScoring';
 import type { ExternalOrder } from '../../types';
 
 const pill = (bg: string, color: string, text: string) => (
@@ -32,8 +38,8 @@ const pill = (bg: string, color: string, text: string) => (
 /** 状态键（分发状态直接使用，无归并） */
 const mergedStatus = (s: string) => s;
 
-/** 销售履约单号：子履约单取自身编号；未拆分的销售单本身即履约单，按规则展示为 -LY01 */
-const fulfillmentCodeOf = (o: ExternalOrder): string => (o.parentCode ? o.code : `${o.code}-LY01`);
+/** 销售履约单号：任何一张履约单都有独立编号——整单转履约也生成 `母单号-LY01`；拆单后取子履约单编号 */
+const fulfillmentCodeOf = (o: ExternalOrder): string => fulfillmentNoOf(o.code, o.parentCode);
 /** 销售单订单号（履约单上层订单编号）：子履约单指向母销售单；未拆分时为自身 */
 const salesOrderCodeOf = (o: ExternalOrder): string => o.parentCode ?? o.code;
 
@@ -41,9 +47,9 @@ const salesOrderCodeOf = (o: ExternalOrder): string => o.parentCode ?? o.code;
 const DISTRIBUTE_STATE: Record<string, { label: string; bg: string; color: string }> = {
   pending: { label: '待分发', bg: '#FFF3E0', color: '#B26A00' },
   comparing: { label: '转派比单中', bg: '#EDE7F6', color: '#5E35B1' },
-  self_pending: { label: '自营待接单', bg: '#E3F2FD', color: '#0F64B5' },
+  self_pending: { label: '自营待接单', bg: '#FFF4E5', color: '#B26A00' },
   distribute_pending: { label: '转派待接单', bg: '#E8F1FB', color: '#0F64B5' },
-  processed: { label: '分发已完成', bg: '#E8F5E9', color: '#2E7D32' },
+  processed: { label: '分发已完成（已接单）', bg: '#E8F5E9', color: '#2E7D32' },
 };
 const distributeStateOf = (o: ExternalOrder) =>
   DISTRIBUTE_STATE[mergedStatus(o.processStatus)] ?? { label: '—', bg: '#F5F5F5', color: '#9E9E9E' };
@@ -90,14 +96,12 @@ export default function ExternalOrders() {
   const store = useOrderFlowStore;
   const suppliers = useSupplierStore((s) => s.suppliers);
   const scoreEntries = useScoreStore((s) => s.entries);
-  const products = usePriceStore((s) => s.products);
 
-  /** 品牌/数量：本单商品去重品牌数 + 商品总数量 */
-  const brandQtyOf = (o: ExternalOrder) => {
-    const brands = new Set(o.items.map((it) => products.find((p) => p.id === it.productId)?.brand
-      ?? products.find((p) => p.name === it.productName)?.brand ?? '其他'));
+  /** 品类/数量：本单不同商品数 + 商品总数量 */
+  const categoryQtyOf = (o: ExternalOrder) => {
+    const kinds = new Set(o.items.map((it) => it.productId || it.productName)).size;
     const qty = o.items.reduce((s, it) => s + it.quantity, 0);
-    return `${brands.size}种/${qty}份`;
+    return `${kinds}种/${qty}份`;
   };
 
   const [filterStatus, setFilterStatus] = useState('');
@@ -125,7 +129,7 @@ export default function ExternalOrders() {
 
   /** 删除确认弹窗 */
   const [deleting, setDeleting] = useState<ExternalOrder | null>(null);
-  /** 取回弹窗（自营待接单 / 转派待接单 / 分发已完成） */
+  /** 取回弹窗（自营待安排 / 转派待接单 / 分发已完成） */
   const [recallOf, setRecallOf] = useState<ExternalOrder | null>(null);
   const [recallMsg, setRecallMsg] = useState('');
   /** 报名处理弹窗（转派比单中） */
@@ -133,6 +137,8 @@ export default function ExternalOrders() {
   const [enrollMsg, setEnrollMsg] = useState('');
   /** 比单管理弹窗（履约单分发内嵌，不跳转页面） */
   const [compareOpen, setCompareOpen] = useState(false);
+  /** 比单规则弹窗（比单管理前） */
+  const [ruleOpen, setRuleOpen] = useState(false);
   /** 直接选定弹窗 */
   const [awarding, setAwarding] = useState<{ orderId: string; supplierId: string; supplierName: string } | null>(null);
   const [awardReason, setAwardReason] = useState('');
@@ -162,14 +168,18 @@ export default function ExternalOrders() {
   const kwMatch = (o: ExternalOrder, kw: string) =>
     o.code.includes(kw) || (o.parentCode ?? '').includes(kw) || o.customerName.includes(kw) || (o.externalOrderNo ?? '').includes(kw);
 
-  // 已拆分的母销售单不在分发列表/计数展示（由其下各子履约单呈现）
-  const motherCodes = useMemo(() => new Set(orders.map((x) => x.parentCode).filter(Boolean) as string[]), [orders]);
+  // 已拆单且不再承担履约的母销售单不在分发列表/计数展示（由其下各子履约单呈现）
   const salesStatements = useSettlementStore((s) => s.salesStatements);
   /** 已纳入销售结算单的履约单抽离到「履约单结算」阶段，不在分发列表展示 */
-  const listOrders = useMemo(() => orders.filter((o) => o.processStatus !== 'unprocessed' && o.processStatus !== 'cancelled' && (o.parentCode || !motherCodes.has(o.code)) && !statementOfOrder(salesStatements, o.id)), [orders, motherCodes, salesStatements]);
+  const listOrders = useMemo(() => orders.filter((o) => o.processStatus !== 'unprocessed' && o.processStatus !== 'cancelled' && (o.parentCode || !isAggregateMother(o, orders)) && !statementOfOrder(salesStatements, o.id)), [orders, salesStatements]);
   const filtered = useMemo(() => listOrders.filter((o) => {
     if (keyword && !kwMatch(o, keyword.trim())) return false;
-    if (filterStatus !== '') return mergedStatus(o.processStatus) === filterStatus;
+    if (filterStatus !== '') {
+      if (mergedStatus(o.processStatus) !== filterStatus) return false;
+      /* 「分发已完成（已接单）」只含尚未产生任何发货记录的履约单：进入发货阶段后自动移出 */
+      if (filterStatus === 'processed' && hasShipmentOf(o, purchaseDocs)) return false;
+      return true;
+    }
     // 「全部」模式下应用地区 + 分发路径筛选
     if (listPath && pathKey(o) !== listPath) return false;
     if (listProv || listCity || listDist) {
@@ -179,35 +189,19 @@ export default function ExternalOrders() {
       if (listDist && d !== listDist) return false;
     }
     return true;
-  }), [listOrders, keyword, filterStatus, listProv, listCity, listDist, listPath]);
+  }), [listOrders, keyword, filterStatus, listProv, listCity, listDist, listPath, purchaseDocs]);
 
   const listCityOpts = listProv ? getCities(listProv).map((c) => c.name) : [];
   const listDistOpts = listProv && listCity ? getDistricts(listProv, listCity) : [];
 
-  const countOf = (key: string) => (key === '' ? listOrders.length : listOrders.filter((o) => mergedStatus(o.processStatus) === key).length);
+  const countOf = (key: string) => (key === '' ? listOrders.length : listOrders.filter((o) => mergedStatus(o.processStatus) === key
+    && !(key === 'processed' && hasShipmentOf(o, purchaseDocs))).length);
 
   /** 列表分页：筛选/搜索/页大小变化回第 1 页，越界自动收敛 */
   const totalPages = Math.max(1, Math.ceil(filtered.length / pageSize));
   const pagedOrders = filtered.slice((page - 1) * pageSize, page * pageSize);
   useEffect(() => { setPage(1); }, [keyword, filterStatus, listProv, listCity, listDist, listPath, pageSize]);
   useEffect(() => { if (page > totalPages) setPage(totalPages); }, [page, totalPages]);
-
-  /** 页码按钮（列表下方分页数字，当前页模块主色） */
-  const pageBtn = (n: number) => (
-    <button
-      key={n}
-      onClick={() => setPage(n)}
-      style={{
-        minWidth: 28, height: 28, padding: '0 6px', borderRadius: 'var(--radius-md)', cursor: 'pointer',
-        border: `1px solid ${page === n ? 'var(--color-module-current-base)' : 'var(--color-neutral-200)'}`,
-        background: page === n ? 'var(--color-module-current-base)' : 'var(--color-neutral-0)',
-        color: page === n ? 'var(--color-neutral-0)' : 'var(--color-neutral-600)',
-        fontSize: 'var(--text-sm)', fontWeight: 500, fontFamily: 'var(--font-family-mono)',
-      }}
-    >
-      {n}
-    </button>
-  );
 
   /* ── 详情抽屉开启（查看/查单） ── */
   const openDetail = (id: string) => setSelectedId(id);
@@ -221,9 +215,9 @@ export default function ExternalOrders() {
           <div style={{ marginBottom: 'var(--space-3)', padding: '10px 14px', borderRadius: 'var(--radius-md)', fontSize: 'var(--text-sm)', background: '#E8F5E9', color: '#01795D' }}>{recallMsg}</div>
         )}
         <div style={{ marginBottom: 'var(--space-4)', fontSize: 'var(--text-sm)', color: 'var(--color-neutral-500)', padding: 'var(--space-3) var(--space-4)', background: 'var(--color-module-current-lightest)', borderRadius: 'var(--radius-md)', lineHeight: 1.7 }}>
-          履约单分发决定<strong>销售订单由谁来供货发货</strong>（自营仓发货 / 合作商采购直发），均<strong>逐个展示子单</strong>（母单聚合总览请前往「销售单管理 → 销售订单」）。两个来源渠道：<strong>手工录入</strong>与<strong>直连推送</strong>，订单进入系统不做自动报备匹配，均由管理员人工处理。
-          报备匹配由<strong>人工处理</strong>：点击「分发」后在弹窗中选择「转派-报备」，人工勾选命中的报备记录（订单 / 商品 / 地区），确认后整单直接转出报备合作商；其余分发方向为自营（淡茶半盏）/ 转派-指定 / 转派-比单，比单可限定合作商地区。
-          履约状态进入已接单及后续后分发状态自动变为<strong>分发已完成</strong>；全部包裹妥投后由管理后台「确认收货」→ 履约已确收；自营待接单 / 转派待接单的履约单可「取回」回到待分发重新选择路径。
+          履约单分发决定<strong>销售订单由谁来供货发货</strong>（自营：库存发货 + 品牌商 / 供应商采购入库或直发；转派：仅服务商履约），均<strong>逐个展示子单</strong>（母单聚合总览请前往「销售单管理 → 销售订单」）。两个来源渠道：<strong>手工录入</strong>与<strong>直连推送</strong>，订单进入系统不做自动报备匹配，均由管理员人工处理。
+          报备匹配由<strong>人工处理</strong>：点击「分发」后在弹窗中选择「转派-报备」，人工勾选命中的报备记录（订单 / 商品 / 地区），确认后整单直接转出报备服务商；其余分发方向为自营（淡茶半盏）/ 转派-指定 / 转派-比单，<strong>转派三个方向均仅服务商承接</strong>，比单可限定服务商地区。
+          履约状态进入已接单及后续后分发状态自动变为<strong>分发已完成（已接单）</strong>（仅含尚未产生任何发货记录的履约单，一旦发货即自动移出）；全部包裹妥投后由管理后台「确认收货」→ 履约已确收；分发选「自营」后订单先进入<strong>自营待接单</strong>，由自营在自营工作台「订单处理 › 自营订单」接单后出库发货 / 以销定采；转派待接单的履约单可「取回」回到待分发重新选择路径。
           尚未送去分发的销售单在「销售单管理 → 销售单处理」中，送去分发生成履约单后才会出现在本页。
         </div>
 
@@ -231,19 +225,20 @@ export default function ExternalOrders() {
           <div style={{ marginBottom: 'var(--space-3)', padding: '10px 14px', background: '#E8F5E9', color: '#01795D', borderRadius: 'var(--radius-md)', fontSize: 'var(--text-sm)', fontWeight: 'var(--font-medium)' }}>{flowMsg}</div>
         )}
 
-        {/* 状态栏流程图：待处理(左中) ─ 顶中出线→[自营]→[自营待接单]→已处理顶中 / 底中出线→[2×2虚线框]→[转派待接单]→已处理底中，两个待接单右缘对齐 */}
+        {/* 状态栏流程图：待分发(左中) ─ 顶中出线→[自营待接单] / 底中出线→[2×2虚线框]→[转派待接单]，两个待接单右缘垂直对齐 */}
         <style>{`
           .eop-flowbar { display: flex; align-items: center; gap: 14px; margin-bottom: var(--space-4); flex-wrap: nowrap; overflow-x: auto; padding: 6px 0; }
           .eop-flow { display: flex; align-items: center; gap: 20px; }
           .eop-nodebox { position: relative; display: flex; flex: none; }
-          .eop-nodebox > .tab-card-simple { position: relative; z-index: 1; }
-          /* 上路线：从按钮顶中向上 39px，再向右横接分支区左缘 */
-          .eop-nodebox .up-v { position: absolute; left: 50%; transform: translateX(-1px); bottom: 100%; height: 39px; width: 2px; background: var(--color-neutral-300); }
-          .eop-nodebox .up-h { position: absolute; top: -39px; left: 50%; width: calc(50% + 20px); height: 2px; background: var(--color-neutral-300); }
+          /* 节点按钮固定高 50px，在 192px 高的分支区旁垂直居中（顶边 71px / 底边 121px），下方连线偏移由此为确定值 */
+          .eop-nodebox > .tab-card-simple { position: relative; z-index: 1; height: 50px; }
+          /* 上路线：横线落在分支区上行中线（y=32）上，与上行内的连线共为一条直线；竖线自按钮顶边向上接到横线 */
+          .eop-nodebox .up-v { position: absolute; left: 50%; transform: translateX(-1px); bottom: 100%; height: 40px; width: 2px; background: var(--color-neutral-300); }
+          .eop-nodebox .up-h { position: absolute; top: -40px; left: 50%; width: calc(50% + 20px); height: 2px; background: var(--color-neutral-300); }
           .eop-nodebox.right .up-h { left: auto; right: 50%; }
-          /* 下路线：从按钮底中向下 29px，再向右横接分支区左缘 */
-          .eop-nodebox .dn-v { position: absolute; left: 50%; transform: translateX(-1px); top: 100%; height: 29px; width: 2px; background: var(--color-neutral-300); }
-          .eop-nodebox .dn-h { position: absolute; top: calc(100% + 29px); left: 50%; width: calc(50% + 20px); height: 2px; background: var(--color-neutral-300); }
+          /* 下路线：横线落在分支区下行中线（y=150）上；竖线自按钮底边向下接到横线 */
+          .eop-nodebox .dn-v { position: absolute; left: 50%; transform: translateX(-1px); top: 100%; height: 28px; width: 2px; background: var(--color-neutral-300); }
+          .eop-nodebox .dn-h { position: absolute; top: calc(100% + 28px); left: 50%; width: calc(50% + 20px); height: 2px; background: var(--color-neutral-300); }
           .eop-nodebox.right .dn-h { left: auto; right: 50%; }
           /* 路线标签（嵌在待处理出线的横线上） */
           .eop-lbl { position: absolute; font-size: var(--text-xs); color: var(--color-neutral-500); background: var(--color-neutral-0); padding: 0 4px; line-height: 14px; z-index: 1; }
@@ -253,14 +248,14 @@ export default function ExternalOrders() {
           .eop-arr-r::after { content: ''; position: absolute; right: -1px; top: 50%; transform: translateY(-50%); border-left: 5px solid var(--color-neutral-300); border-top: 4px solid transparent; border-bottom: 4px solid transparent; }
           .eop-arr-d::after { content: ''; position: absolute; bottom: -1px; left: 50%; transform: translateX(-50%); border-top: 5px solid var(--color-neutral-300); border-left: 4px solid transparent; border-right: 4px solid transparent; }
           .eop-arr-u::after { content: ''; position: absolute; top: -1px; left: 50%; transform: translateX(-50%); border-bottom: 5px solid var(--color-neutral-300); border-left: 4px solid transparent; border-right: 4px solid transparent; }
-          .eop-nodebox.right .up-v { bottom: auto; top: -39px; height: 39px; }  /* 已处理侧竖线向下到顶中 */
-          .eop-nodebox.right .dn-v { top: auto; bottom: -29px; height: 29px; }  /* 已处理侧竖线向上到底中 */
+          .eop-nodebox.right .up-v { bottom: auto; top: -40px; height: 40px; }  /* 已处理侧竖线向下到顶中 */
+          .eop-nodebox.right .dn-v { top: auto; bottom: -28px; height: 28px; }  /* 已处理侧竖线向上到底中 */
           /* 分支区：固定行高保证连线锚点稳定（上行64 + 中缝44 + 下行84 = 192） */
           .eop-branches { display: flex; flex-direction: column; flex: none; }
           .eop-toprow { height: 64px; display: flex; align-items: center; }
           .eop-midgap { height: 44px; }
           .eop-botrow { height: 84px; display: flex; align-items: center; }
-          .eop-grow { flex: 1; min-width: 12px; height: 2px; background: var(--color-neutral-300); }
+          .eop-grow { position: relative; flex: 1; min-width: 12px; height: 2px; background: var(--color-neutral-300); }  /* position 使右端箭头锚定在线段自身右端 */
           .eop-hln { position: relative; width: 18px; height: 2px; background: var(--color-neutral-300); flex: none; }
           /* 虚线框：报备·指定·比单中 一行并列 */
           .eop-box { display: flex; gap: 12px; padding: 9px 12px; align-items: center; border: 1.5px dashed var(--color-neutral-300); border-radius: 12px; flex: none; }
@@ -277,7 +272,7 @@ export default function ExternalOrders() {
             {/* 待处理：顶中出上线(自营) / 底中出下线(分发) */}
             <div className="eop-nodebox">
               <i className="up-v" aria-hidden="true" />
-              <i className="up-h eop-arr-r" aria-hidden="true" />
+              <i className="up-h" aria-hidden="true" />
               <span className="eop-lbl up" aria-hidden="true">自营</span>
               <i className="dn-v" aria-hidden="true" />
               <i className="dn-h eop-arr-r" aria-hidden="true" />
@@ -289,9 +284,8 @@ export default function ExternalOrders() {
             </div>
 
             <div className="eop-branches">
-              {/* 上路：自营(路径，置灰) ─ 弹性连线 ─ 自营待接单（推至右缘，与转派待接单横向对齐） */}
+              {/* 上路：自营待接单（与下路「转派待接单」右缘垂直对齐） */}
               <div className="eop-toprow">
-                <button className="tab-card-simple eop-dim" disabled title="选择自营路径即时进入自营待接单，无中间状态">自营</button>
                 <i className="eop-grow eop-arr-r" aria-hidden="true" />
                 <button className={`tab-card-simple${filterStatus === 'self_pending' ? ' active' : ''}`} onClick={() => setFilterStatus('self_pending')}>
                   自营待接单
@@ -323,13 +317,13 @@ export default function ExternalOrders() {
               <i className="up-h" aria-hidden="true" />
               <i className="dn-v eop-arr-u" aria-hidden="true" />
               <i className="dn-h" aria-hidden="true" />
-              <button className={`tab-card-simple${filterStatus === 'processed' ? ' active' : ''}`} onClick={() => setFilterStatus('processed')}>
-                分发已完成
+              <button className={`tab-card-simple${filterStatus === 'processed' ? ' active' : ''}`} onClick={() => setFilterStatus('processed')} title="已接单且尚未产生任何发货记录的履约单；一旦进入发货阶段（产生包裹）自动移出本集合">
+                分发已完成（已接单）
                 <span className="tab-card-simple-count">{countOf('processed')}</span>
               </button>
             </div>
 
-            {/* 已取消不再在分发环节展示（已取消的履约单仅在销售单列表查看） */}
+            {/* 已取消不在分发环节展示（已取消的履约单在销售单列表 / 履约单履约「已取消」页签查看） */}
           </div>
         </div>
         <div style={{ display: 'flex', alignItems: 'center', gap: 'var(--space-2)', marginBottom: 'var(--space-4)', flexWrap: 'wrap' }}>
@@ -360,7 +354,12 @@ export default function ExternalOrders() {
           )}
           <span style={{ marginLeft: 'auto', display: 'flex', gap: 'var(--space-2)' }}>
             {/* 管理按钮仅在对应状态页面展示 */}
-            {filterStatus === 'comparing' && <Button onClick={() => setCompareOpen(true)}>比单管理</Button>}
+            {filterStatus === 'comparing' && (
+              <>
+                <Button onClick={() => setRuleOpen(true)} title="查看比单设置与默认参数">比单设置</Button>
+                <Button onClick={() => setCompareOpen(true)}>比单管理</Button>
+              </>
+            )}
           </span>
         </div>
 
@@ -368,7 +367,7 @@ export default function ExternalOrders() {
         <Card style={{ padding: 0 }}>
           <Table
             colMinWidths={COL_MIN_WIDTHS}
-            headers={['序号', '销售履约单号', '销售单号', '订单来源', '销售路径', '客户', '收件人 / 地区', '品牌/数量', '金额', '订单进度', '分发状态', '分发方式', '履约主体', '录入时间', '操作']}
+            headers={['序号', '销售履约单号', '销售单号', '订单来源', '销售路径', '客户', '收货人/电话', '收货地区', '品类/数量', '金额', '订单进度', '分发状态', '分发方式', '履约主体', '录入时间', '操作']}
             rows={pagedOrders.map((o, idx) => [
               <span key="no" className="mono cell-muted">{(page - 1) * pageSize + idx + 1}</span>,
               <span key="c" className="cell-mono-emph" style={{ whiteSpace: 'nowrap' }}>{fulfillmentCodeOf(o)}<span style={{ display: 'block', fontWeight: 400, fontSize: 'var(--text-xs)', color: 'var(--color-neutral-400)' }}>{o.externalOrderNo ?? '—'}</span></span>,
@@ -404,11 +403,9 @@ export default function ExternalOrders() {
                   : pill('#E8F5E9', '#2E7D32', '直接销售')}
               </span>,
               <span key="cu" className="cell-emph">{o.customerName}</span>,
-              <span key="rcv" style={{ minWidth: 0 }}>
-                <span className="cell-emph" style={{ fontSize: 'var(--text-sm)', display: 'block' }}>{o.receiver}</span>
-                <span style={{ display: 'block', fontSize: 'var(--text-xs)', color: 'var(--color-neutral-400)', whiteSpace: 'nowrap' }}>{regionText(o)}</span>
-              </span>,
-              <span key="bq" className="mono" style={{ fontSize: 'var(--text-sm)', whiteSpace: 'nowrap' }}>{brandQtyOf(o)}</span>,
+              <span key="rcv" style={{ fontSize: 'var(--text-sm)', whiteSpace: 'nowrap' }}>{o.receiver} / <span className="mono">{o.receiverPhone}</span></span>,
+              <span key="rg" style={{ fontSize: 'var(--text-sm)' }}>{regionText(o)}</span>,
+              <span key="bq" className="mono" style={{ fontSize: 'var(--text-sm)', whiteSpace: 'nowrap' }}>{categoryQtyOf(o)}</span>,
               <span key="a" className="mono" style={{ fontWeight: 'var(--font-semibold)' }}>{money(o.totalAmount)}</span>,
               <span key="pg" style={{ whiteSpace: 'nowrap' }}>{progressPill(o)}</span>,
               <span key="s" style={{ whiteSpace: 'nowrap' }}>
@@ -425,12 +422,6 @@ export default function ExternalOrders() {
                     <Button size="sm" onClick={() => { setSplitting(o); setSplitDrafts([]); setSplitSelected(null); setSplitNotice(''); }}>拆单</Button>
                   </>
                 )}
-                {o.processStatus === 'self_pending' && (
-                  <>
-                    <Button size="sm" variant="ghost" onClick={() => openDetail(o.id)}>查看</Button>
-                    <Button size="sm" style={{ background: 'var(--color-module-current-secondary)', borderColor: 'var(--color-module-current-secondary)', color: '#fff' }} onClick={() => { setRecallOf(o); setRecallMsg(''); }}>取回</Button>
-                  </>
-                )}
                 {o.processStatus === 'distribute_pending' && (
                   <>
                     <Button size="sm" variant="ghost" onClick={() => openDetail(o.id)}>查看</Button>
@@ -444,33 +435,19 @@ export default function ExternalOrders() {
                   </>
                 )}
                 {o.processStatus === 'processed' && (
-                  <Button size="sm" variant="ghost" onClick={() => openDetail(o.id)}>查看</Button>
+                  <>
+                    <Button size="sm" variant="ghost" onClick={() => openDetail(o.id)}>查看</Button>
+                    {/* 已接单（含部分发货）可取回未发部分：取回部分生成新履约单，剩余沿用原编号 */}
+                    <Button size="sm" style={{ background: 'var(--color-module-current-secondary)', borderColor: 'var(--color-module-current-secondary)', color: '#fff' }} onClick={() => { setRecallOf(o); setRecallMsg(''); }}>取回</Button>
+                  </>
                 )}
               </div>,
             ])}
           />
         </Card>
 
-        {/* 列表分页：下方页码数字 + 右下角每页条数下拉（10/20/50 条/页） */}
-        {filtered.length > 0 && (
-          <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'flex-end', gap: 'var(--space-2)', marginTop: 'var(--space-3)', flexWrap: 'wrap' }}>
-            <span style={{ fontSize: 'var(--text-sm)', color: 'var(--color-neutral-500)', marginRight: 'auto' }}>
-              共 {filtered.length} 条 · 第 {page} / {totalPages} 页
-            </span>
-            <Button size="sm" variant="ghost" disabled={page <= 1} onClick={() => setPage(page - 1)}>上一页</Button>
-            {Array.from({ length: totalPages }, (_, i) => i + 1).map((n) => pageBtn(n))}
-            <Button size="sm" variant="ghost" disabled={page >= totalPages} onClick={() => setPage(page + 1)}>下一页</Button>
-            <select
-              className="filter-select"
-              value={pageSize}
-              onChange={(e) => setPageSize(Number(e.target.value))}
-            >
-              <option value={10}>10 条/页</option>
-              <option value={20}>20 条/页</option>
-              <option value={50}>50 条/页</option>
-            </select>
-          </div>
-        )}
+        {/* 列表分页（统一使用公共 Pagination 组件） */}
+        <Pagination total={filtered.length} page={page} pageSize={pageSize} onPage={setPage} onPageSize={setPageSize} label="条" />
       </div>
 
       {/* ── 详情抽屉（统一使用销售单列表详情：销售单信息 + 履约单 Tab） ── */}
@@ -494,7 +471,7 @@ export default function ExternalOrders() {
         footer={
           <>
             <Button variant="ghost" onClick={() => setSelectedId(null)}>关闭</Button>
-            {current && ['self_pending', 'distribute_pending'].includes(current.processStatus) && (
+            {current && ['self_pending', 'distribute_pending', 'processed'].includes(current.processStatus) && (
               <Button style={{ background: 'var(--color-module-current-secondary)', borderColor: 'var(--color-module-current-secondary)', color: '#fff' }} onClick={() => { setRecallOf(current); setRecallMsg(''); }}>取回</Button>
             )}
           </>
@@ -510,7 +487,9 @@ export default function ExternalOrders() {
               key={`${rootCode}-${current.code}`}
               family={fam}
               poDocs={purchaseDocs}
-              initialTab={current.code}
+              salesOrderCode={rootCode}
+              fulfillmentCode={current.code}
+              defaultTab="fulfillment"
             />
           );
         })()}
@@ -542,15 +521,17 @@ export default function ExternalOrders() {
       {/* ── 报名处理弹窗（转派比单中·单笔订单，内容同「比单管理」中的单张比单） ── */}
       {enrollOrder?.compare && (() => {
         const cmp = enrollOrder.compare;
-        const minQuote = cmp.quotes.length > 0 ? Math.min(...cmp.quotes.map((q) => q.amount)) : 0;
         return (
           <div className="category-dialog-overlay" onClick={() => setEnrollOf(null)}>
-            <div className="category-dialog" onClick={(e) => e.stopPropagation()} style={{ width: 880, maxWidth: '94vw', maxHeight: '85vh', overflowY: 'auto' }}>
-              <div style={{ fontSize: 'var(--text-lg)', fontWeight: 'var(--font-semibold)', marginBottom: 'var(--space-2)' }}>报名处理 · {enrollOrder.code}</div>
+            <div className="category-dialog" onClick={(e) => e.stopPropagation()} style={{ width: 880, maxWidth: '94vw', height: '85vh', maxHeight: 'calc(100vh - 48px)', overflowY: 'auto' }}>
+              <div style={{ fontSize: 'var(--text-lg)', fontWeight: 'var(--font-semibold)', marginBottom: 'var(--space-1)' }}>报名处理 · {enrollOrder.code}</div>
+              <div style={{ fontSize: 'var(--text-sm)', color: 'var(--color-neutral-600)', marginBottom: 'var(--space-2)' }}>
+                销售路径：<strong>{enrollOrder.salesPath === 'via_platform' ? `经平台销售（${enrollOrder.platformCustomerName ?? '—'}）` : '直接销售'}</strong>
+              </div>
               <div style={{ fontSize: 'var(--text-sm)', color: 'var(--color-neutral-500)', marginBottom: 'var(--space-3)', lineHeight: 1.7 }}>
-                该笔<strong>转派比单中</strong>订单的公开报名情况（仅服务商参加·扣点模式，报价不得低于底价），支持<strong>延长报名</strong>、<strong>评分定标</strong>
+                该笔<strong>转派比单中</strong>订单的公开报名情况（仅服务商参加，报价须在最低报价 ~ 最高报价之间），支持<strong>延长报名</strong>、<strong>评分定标</strong>
                 （截止前可强制：评分=报价 {settings.compareWeights.quote}0% + 积分 {settings.compareWeights.score}0%，按商品积分排名定标）与<strong>直接选定</strong>（按比单报价定标）。
-                采购价 = 比单报价 ×（1 − 淡茶扣点）；采购价不低于销售实价的报名标红。
+                比单路径下向服务商的<strong>采购价 / 结算价即比单报价</strong>；淡茶利润 = 销售单价 ×（1 − 平台扣点）− 报价（直接销售平台扣点按 0 计），利润为负的报名标红。
               </div>
               <div style={{ border: '1px solid var(--color-neutral-100)', borderRadius: 'var(--radius-md)', padding: 'var(--space-3)', marginBottom: 'var(--space-3)' }}>
                 <div style={{ display: 'flex', alignItems: 'center', gap: 'var(--space-3)', flexWrap: 'wrap', marginBottom: 'var(--space-2)' }}>
@@ -558,7 +539,7 @@ export default function ExternalOrders() {
                   <span className="cell-emph">{enrollOrder.customerName}</span>
                   <span className="mono" style={{ fontSize: 'var(--text-sm)' }}>{money(enrollOrder.totalAmount)}</span>
                   {cmp.region && pill('#E0F7FA', '#00838F', `限 ${[cmp.region.province, cmp.region.city, cmp.region.district].filter(Boolean).join(' ')}`)}
-                  <span style={{ fontSize: 'var(--text-xs)', color: '#B26A00' }}>底价：{cmp.floorNote}</span>
+                  <span style={{ fontSize: 'var(--text-xs)', color: '#B26A00' }}>报价规则：{cmp.floorNote}</span>
                   <span style={{ marginLeft: 'auto', fontSize: 'var(--text-sm)' }}>
                     截止剩余 <strong className="mono" style={{ color: cmp.deadline - tick > 0 ? '#7B1FA2' : '#C62828' }}>
                       {Math.max(0, Math.floor((cmp.deadline - tick) / 60000))} 分 {Math.max(0, Math.floor(((cmp.deadline - tick) % 60000) / 1000))} 秒
@@ -566,32 +547,37 @@ export default function ExternalOrders() {
                   </span>
                 </div>
                 <table className="detail-inline-table" style={{ marginBottom: 'var(--space-2)' }}>
-                  <thead><tr><th>报名合作商</th><th>报名报价</th><th>采购价</th><th>淡茶利润</th><th>报价分预览</th><th>积分</th><th>报名商品</th><th>报名时间</th><th>操作</th></tr></thead>
+                  <thead><tr><th>报名服务商</th><th>报名报价</th><th>采购/结算价</th><th>淡茶利润</th><th>报价分预览</th><th>积分</th><th>报名商品</th><th>报名时间</th><th>操作</th></tr></thead>
                   <tbody>
-                    {cmp.quotes.length === 0 && <tr><td colSpan={9} style={{ color: 'var(--color-neutral-400)', textAlign: 'center', padding: 'var(--space-2)' }}>暂无合作商报名</td></tr>}
+                    {cmp.quotes.length === 0 && <tr><td colSpan={9} style={{ color: 'var(--color-neutral-400)', textAlign: 'center', padding: 'var(--space-2)' }}>暂无服务商报名</td></tr>}
                     {cmp.quotes.map((q) => {
                       const sc = scoreOf(q.supplierId, q.supplierName);
-                      const quoteScore = q.amount > 0 && minQuote > 0 ? Math.round((minQuote / q.amount) * 100) : 0;
-                      // 采购价 = 比单报价 ×（1 − 淡茶扣点）；淡茶利润 = 报名商品销售实价 − 采购价
+                      // 比单路径：采购价 / 结算价即比单报价（不乘扣点）；淡茶利润 = 销售单价 ×（1 − 平台扣点）− 报价（直接销售平台扣点按 0）
                       const quoteItems = q.items ?? enrollOrder.items.map((i) => i.productName);
-                      const salesAmount = enrollOrder.items
-                        .filter((it) => quoteItems.includes(it.productName))
-                        .reduce((sum, it) => sum + it.price * it.quantity, 0);
-                      const purchaseAmount = Math.round(q.amount * (1 - dachaRateOf(enrollOrder) / 100));
-                      const profit = salesAmount - purchaseAmount;
-                      const overpriced = purchaseAmount >= salesAmount;
+                      const selItems = enrollOrder.items.filter((it) => quoteItems.includes(it.productName));
+                      const salesAmount = selItems.reduce((sum, it) => sum + it.price * it.quantity, 0);
+                      const purchaseAmount = q.amount;
+                      const platformRate = orderPlatformRate(enrollOrder);
+                      const profit = Math.round(salesAmount * (1 - platformRate / 100) - purchaseAmount);
+                      const overpriced = profit < 0;
+                      const orderTotal = Math.max(1, enrollOrder.items.reduce((sum, it) => sum + it.price * it.quantity, 0));
+                      const quoteScores = selItems.map((it) => {
+                        const bid = q.unitPrices?.[it.productId] ?? compareLinePriceOf(q.amount, orderTotal, it.price, it.quantity);
+                        return quoteScoreOf(bid, itemFloorUnitOf(it.price, cmp.floorRule, it.productId), itemMaxQuoteUnitOf(cmp, it));
+                      });
+                      const quoteScore = quoteScores.length ? round2(quoteScores.reduce((a, b) => a + b, 0) / quoteScores.length) : 0;
                       return (
                         <tr key={q.supplierId}>
                           <td style={{ fontWeight: 'var(--font-medium)' }}>{q.supplierName}</td>
                           <td className="mono">{money(q.amount)}</td>
                           <td className="mono" style={{ color: overpriced ? '#C62828' : undefined, fontWeight: overpriced ? 'var(--font-semibold)' : undefined }}>
                             {money(purchaseAmount)}
-                            {overpriced && <span style={{ display: 'block', fontSize: 'var(--text-xs)', fontWeight: 400 }}>不低于销售实价</span>}
+                            {overpriced && <span style={{ display: 'block', fontSize: 'var(--text-xs)', fontWeight: 400 }}>利润为负</span>}
                           </td>
                           <td className="mono" style={{ color: profit > 0 ? '#01795D' : '#C62828' }}>{money(profit)}</td>
                           <td className="mono">{quoteScore}</td>
                           <td className="mono">{sc.total}</td>
-                          <td style={{ fontSize: 'var(--text-sm)' }}>{(q.items ?? enrollOrder.items.map((i) => i.productName)).join('、')}</td>
+                          <td style={{ fontSize: 'var(--text-sm)' }}>{(q.items ?? enrollOrder.items.map((i) => i.productName)).map((n) => productDisplayName(n)).join('、')}</td>
                           <td className="mono">{q.quoteTime}</td>
                           <td><Button size="sm" variant="ghost" onClick={() => { setAwarding({ orderId: enrollOrder.id, supplierId: q.supplierId, supplierName: q.supplierName }); setAwardReason(''); }}>直接选定</Button></td>
                         </tr>
@@ -621,9 +607,9 @@ export default function ExternalOrders() {
       {awarding && (
         <div className="category-dialog-overlay" onClick={() => setAwarding(null)}>
           <div className="category-dialog" onClick={(e) => e.stopPropagation()} style={{ width: 500 }}>
-            <div style={{ fontSize: 'var(--text-lg)', fontWeight: 'var(--font-semibold)', marginBottom: 'var(--space-2)' }}>直接选定合作商</div>
+            <div style={{ fontSize: 'var(--text-lg)', fontWeight: 'var(--font-semibold)', marginBottom: 'var(--space-2)' }}>直接选定服务商</div>
             <div style={{ fontSize: 'var(--text-sm)', color: 'var(--color-neutral-500)', marginBottom: 'var(--space-3)', lineHeight: 1.7 }}>
-              选定 <strong>{awarding.supplierName}</strong>，订单将跳过评分直接按比单报价定标（采购价 = 比单报价 ×（1 − 淡茶扣点）），进入转派待接单等待其接单。
+              选定 <strong>{awarding.supplierName}</strong>，订单将跳过评分直接按比单报价定标（采购价 / 结算价即比单报价），进入转派待接单等待其接单。
             </div>
             <div style={{ marginBottom: 'var(--space-3)' }}>
               <label style={{ display: 'block', fontSize: 'var(--text-sm)', fontWeight: 'var(--font-medium)', marginBottom: 'var(--space-1)' }}>选定理由 *</label>
@@ -644,6 +630,7 @@ export default function ExternalOrders() {
 
       {/* ── 比单管理弹窗（履约单分发 → 比单管理，内嵌比单列表与报名明细） ── */}
       {compareOpen && <CompareManageModal onClose={() => setCompareOpen(false)} />}
+      {ruleOpen && <CompareRuleDialog onClose={() => setRuleOpen(false)} />}
 
       {/* ── 履约单分发弹窗（仅整单分发 + 四方向，报备方向内嵌人工匹配；可跳转拆单） ── */}
       <DispatchDialog
@@ -663,8 +650,11 @@ export default function ExternalOrders() {
       {/* ── 拆单弹窗（预生成，与销售单处理一致） ── */}
       {splitting && (
         <div className="category-dialog-overlay" onClick={() => setSplitting(null)}>
-          <div className="category-dialog" onClick={(e) => e.stopPropagation()} style={{ width: 980, maxWidth: '94vw', maxHeight: '90vh', display: 'flex', flexDirection: 'column' }}>
-            <div style={{ fontSize: 'var(--text-lg)', fontWeight: 'var(--font-semibold)', marginBottom: 'var(--space-2)', flexShrink: 0 }}>拆单 · {splitting.code}</div>
+          <div className="category-dialog" onClick={(e) => e.stopPropagation()} style={{ width: 980, maxWidth: '94vw', height: '90vh', maxHeight: 'calc(100vh - 48px)', display: 'flex', flexDirection: 'column', overflow: 'hidden' }}>
+            <div style={{ fontSize: 'var(--text-lg)', fontWeight: 'var(--font-semibold)', marginBottom: 'var(--space-1)', flexShrink: 0 }}>拆单 · {splitting.code}</div>
+            <div style={{ fontSize: 'var(--text-sm)', color: 'var(--color-neutral-600)', marginBottom: 'var(--space-2)', flexShrink: 0 }}>
+              销售路径：<strong>{splitting.salesPath === 'via_platform' ? `经平台销售（${splitting.platformCustomerName ?? '—'}）` : '直接销售'}</strong>
+            </div>
             <div style={{ fontSize: 'var(--text-sm)', color: 'var(--color-neutral-500)', marginBottom: 'var(--space-3)', lineHeight: 1.7, flexShrink: 0 }}>
               填写拆出数量后点击「拆出」预生成履约单 TAB；可生成多张、删除后数量归还。未拆出的剩余数量作为末尾虚线「剩余部分」TAB，随确认一并生成履约单；无剩余数量时不显示该虚线 TAB。
             </div>

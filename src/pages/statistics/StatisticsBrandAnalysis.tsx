@@ -112,7 +112,7 @@ function RankBarChart({ title, data, period, onPeriodChange }: { title: string; 
     <Card title={title} className="rank-chart-card" headerRight={
       <div className="rank-period-toggle">
         {periods.map((p) => (
-          <button key={p.key} className={`rank-period-btn${period === p.key ? ' active' : ''}`} onClick={() => onPeriodChange(p.key)}>{p.label}</button>
+          <button key={p.key} data-tab-trigger className={`rank-period-btn${period === p.key ? ' active' : ''}`} onClick={() => onPeriodChange(p.key)}>{p.label}</button>
         ))}
       </div>
     }>

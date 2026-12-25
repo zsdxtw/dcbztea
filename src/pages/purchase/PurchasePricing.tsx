@@ -2,8 +2,9 @@ import { useEffect, useMemo, useState } from 'react';
 import ContentHeader from '../../components/layout/ContentHeader';
 import Card from '../../components/common/Card';
 import Button from '../../components/common/Button';
+import Pagination from '../../components/common/Pagination';
 import { teaProducts } from '../../data/teaProducts';
-import { specWithBox } from '../../utils/productSpec';
+import { productDisplayName, specWithBox } from '../../utils/productSpec';
 import { useSupplierStore } from '../../stores/supplierStore';
 import type { SupplierItem, SupplierType, TeaProduct } from '../../types';
 
@@ -17,7 +18,7 @@ function ProductThumb({ p }: { p: TeaProduct }) {
   const src = p.mainImages?.[0];
   if (!src || failed) {
     return (
-      <div style={{ width: 70, height: 70, borderRadius: 'var(--radius-sm)', background: 'var(--color-neutral-100)', display: 'flex', alignItems: 'center', justifyContent: 'center', flexShrink: 0 }} title={p.name}>
+      <div style={{ width: 70, height: 70, borderRadius: 'var(--radius-sm)', background: 'var(--color-neutral-100)', display: 'flex', alignItems: 'center', justifyContent: 'center', flexShrink: 0 }} title={productDisplayName(p.name, p.id)}>
         <svg viewBox="0 0 20 20" fill="none" style={{ width: 18, height: 18, color: 'var(--color-neutral-300)' }}>
           <path d="M10 3C6.8 6.5 5 9.2 5 11.4a5 5 0 0010 0C15 9.2 13.2 6.5 10 3z" stroke="currentColor" strokeWidth="1.3" />
         </svg>
@@ -109,23 +110,6 @@ function PurchaseQuoteConfigurator({ partners, selectedId, onSelect }: {
   const pagedProducts = listProducts.slice((page - 1) * pageSize, page * pageSize);
   useEffect(() => { setPage(1); }, [keyword, supplyFilter, modeFilter, selectedBrand, pageSize, partner?.id]);
   useEffect(() => { if (page > totalPages) setPage(totalPages); }, [page, totalPages]);
-
-  /** 页码按钮（当前页模块主色） */
-  const pageBtn = (n: number) => (
-    <button
-      key={n}
-      onClick={() => setPage(n)}
-      style={{
-        minWidth: 28, height: 28, padding: '0 6px', borderRadius: 'var(--radius-md)', cursor: 'pointer',
-        border: `1px solid ${page === n ? 'var(--color-module-current-base)' : 'var(--color-neutral-200)'}`,
-        background: page === n ? 'var(--color-module-current-base)' : 'var(--color-neutral-0)',
-        color: page === n ? 'var(--color-neutral-0)' : 'var(--color-neutral-600)',
-        fontSize: 'var(--text-sm)', fontWeight: 500, fontFamily: 'var(--font-family-mono)',
-      }}
-    >
-      {n}
-    </button>
-  );
 
   if (!partner) return null;
 
@@ -317,7 +301,7 @@ function PurchaseQuoteConfigurator({ partners, selectedId, onSelect }: {
                       <td className="mono" style={{ color: 'var(--color-neutral-500)' }}>{(page - 1) * pageSize + idx + 1}</td>
                       <td><ProductThumb p={p} /></td>
                       <td>
-                        <div className="cell-emph" style={{ maxWidth: 200, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>{p.name}</div>
+                        <div className="cell-emph" style={{ maxWidth: 200, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>{productDisplayName(p.name, p.id)}</div>
                         <div style={{ fontSize: 'var(--text-xs)', color: 'var(--color-neutral-400)' }}>{specWithBox(p)}</div>
                       </td>
                       <td style={{ fontSize: 'var(--text-sm)' }}>{p.brand}</td>
@@ -377,26 +361,8 @@ function PurchaseQuoteConfigurator({ partners, selectedId, onSelect }: {
             </table>
           </div>
 
-          {/* 分页（总数超过每页条数时展示；每页 10/20/50 可调） */}
-          {listProducts.length > pageSize && (
-            <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'flex-end', gap: 'var(--space-2)', marginTop: 'var(--space-3)', flexWrap: 'wrap' }}>
-              <span style={{ fontSize: 'var(--text-sm)', color: 'var(--color-neutral-500)', marginRight: 'auto' }}>
-                共 {listProducts.length} 条 · 第 {page} / {totalPages} 页
-              </span>
-              <Button size="sm" variant="ghost" disabled={page <= 1} onClick={() => setPage(page - 1)}>上一页</Button>
-              {Array.from({ length: totalPages }, (_, i) => i + 1).map((n) => pageBtn(n))}
-              <Button size="sm" variant="ghost" disabled={page >= totalPages} onClick={() => setPage(page + 1)}>下一页</Button>
-              <select
-                className="filter-select"
-                value={pageSize}
-                onChange={(e) => setPageSize(Number(e.target.value))}
-              >
-                <option value={10}>10 条/页</option>
-                <option value={20}>20 条/页</option>
-                <option value={50}>50 条/页</option>
-              </select>
-            </div>
-          )}
+          {/* 分页（统一使用公共 Pagination 组件） */}
+          <Pagination total={listProducts.length} page={page} pageSize={pageSize} onPage={setPage} onPageSize={setPageSize} label="条" />
 
           <div style={{ fontSize: 'var(--text-xs)', color: 'var(--color-neutral-400)', marginTop: 10, lineHeight: 1.7 }}>
             供货报价方式优先级：单独报价 &gt; 单独折扣 &gt; 品牌统一折扣 &gt;（供货未报价时）市场价。供货状态由合作商在工作台「报价管理」中以开关维护，本页实时同步展示；
@@ -411,7 +377,7 @@ function PurchaseQuoteConfigurator({ partners, selectedId, onSelect }: {
           <div className="category-dialog" onClick={(e) => e.stopPropagation()} style={{ width: 440, maxWidth: '94vw' }}>
             <h3 style={{ fontSize: 'var(--text-lg)', fontWeight: 'var(--font-semibold)', marginBottom: 4 }}>设置单品供货报价</h3>
             <div style={{ fontSize: 'var(--text-xs)', color: 'var(--color-text-tertiary)', marginBottom: 'var(--space-4)', lineHeight: 1.8 }}>
-              {partner.name} · {overrideDialog.product.name} · {overrideDialog.product.brand} · 市场价 {formatMoney(overrideDialog.product.marketPrice)}
+              {partner.name} · {productDisplayName(overrideDialog.product.name, overrideDialog.product.id)} · {overrideDialog.product.brand} · 市场价 {formatMoney(overrideDialog.product.marketPrice)}
               {setting.brandDiscounts[overrideDialog.product.brand] !== undefined ? ` · 品牌折扣 ${setting.brandDiscounts[overrideDialog.product.brand]}%` : ''}
               {isSupplied(overrideDialog.product.id) ? ' · 该商品该合作商已选择供货' : ' · 该商品该合作商未选择供货（设置报价后仍需合作商供货才有供货价）'}
             </div>

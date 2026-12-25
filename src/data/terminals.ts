@@ -15,7 +15,7 @@ export interface TerminalDef {
   docTitle: string;
   /** 路由前缀 */
   base: string;
-  /** 登录入口（admin 免登，指向首页） */
+  /** 登录入口 */
   loginPath: string;
   /** 侧边栏品牌副题（admin 主站无副题） */
   brandSub?: string;
@@ -30,7 +30,7 @@ export const TERMINALS: Record<TerminalKey, TerminalDef> = {
     short: '管理后台',
     docTitle: '淡茶半盏 — 管理后台',
     base: '',
-    loginPath: '/dashboard',
+    loginPath: '/login',
     themeModule: 'dashboard',
   },
   partner: {
@@ -59,16 +59,18 @@ export const TERMINALS: Record<TerminalKey, TerminalDef> = {
     short: '自营工作台',
     docTitle: '淡茶半盏 — 自营工作台',
     base: '/selfop',
+    /** 独立登录页：可直接登录，也可从管理后台右上角「工作台入口」凭后台登录态单点进入 */
     loginPath: '/selfop/login',
     brandSub: '自营工作台',
-    themeModule: 'sales',
+    /** 色调与合作商工作台一致（商品模块翡翠绿主题） */
+    themeModule: 'product',
   },
 };
 
-/** 顶栏终端切换按钮顺序（管理后台视角，不含自身） */
+/** 顶栏「工作台入口」里的终端顺序（管理后台视角，不含自身） */
 export const TERMINAL_SWITCH_LIST: TerminalDef[] = [
-  TERMINALS.partner,
   TERMINALS.selfop,
+  TERMINALS.partner,
   TERMINALS.customer,
 ];
 
