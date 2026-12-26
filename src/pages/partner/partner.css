@@ -519,7 +519,7 @@
 .pk-reg-item-body { flex: 1; min-width: 0; }
 .pk-reg-item-del { border: none; background: none; color: #C13A54; font-size: 12px; cursor: pointer; flex-shrink: 0; padding: 4px 2px; }
 
-/* 寄存管理：方向切换胶囊（出库单 / 入库单合并展示） */
+/* 寄存收发：方向切换胶囊（出库单 / 入库单合并展示） */
 .pk-doc-chip {
   display: inline-flex; align-items: center; padding: 4px;
   border-radius: 10px; border: 1px solid rgba(1, 121, 93, 0.45);

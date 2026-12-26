@@ -206,7 +206,7 @@ export default function PartnerCustomers() {
                 <path d="M10 9v5" stroke="#D98B00" strokeWidth="1.8" strokeLinecap="round" />
                 <circle cx="10" cy="6.2" r="1.1" fill="#D98B00" />
               </svg>
-              <span>如客户不在客户池内，但有购买需求的，请联系客服</span>
+              <span>客户或商品不在客户池内，但有需求或有关系推品的，请联系客服</span>
             </div>
             <div>
               经营地区默认全部地区，可自由切换。展示入合作池范围覆盖当前经营地区的客户（入合作池=是）；点击客户卡片，上方展示平台设置的合作规则（基础要求/订单流程/发货要求/结算规则/推品规则/注意事项），下方展示该客户报品商品与报价（由平台报品报（调）价统一设置）。
