@@ -1,5 +1,5 @@
 /**
- * 合作商工作台 · 寄存管理
+ * 合作商工作台 · 寄存收发
  * 寄存仓的出入库统一管理，所有合作商均可见。页面按方向分为「出库 / 入库」两个列表：
  * - 出库：代发出库（按出库单整单拣货发货给客户并回填物流，回写履约单）、调库出库（管理后台发起调库后，本合作商做调出确认）；
  * - 入库：采购入库（确认采购商品寄存到本合作商寄存仓）、调库入库（确认其他仓库调拨到本合作商寄存仓的收货）。
@@ -273,7 +273,7 @@ export default function PartnerConsignInOut() {
   };
 
   if (!partner) {
-    return <div className="pk-page"><PageHead eyebrow="合作商终端 · 寄存管理" title="寄存管理" desc="当前登录账号未关联合作商档案。" /></div>;
+    return <div className="pk-page"><PageHead eyebrow="合作商终端 · 寄存收发" title="寄存收发" desc="当前登录账号未关联合作商档案。" /></div>;
   }
 
   const total = direction === 'out' ? outFiltered.length : inFiltered.length;
@@ -392,8 +392,8 @@ export default function PartnerConsignInOut() {
   return (
     <div className="pk-page">
       <PageHead
-        eyebrow="合作商终端 · 寄存管理"
-        title="寄存管理"
+        eyebrow="合作商终端 · 寄存收发"
+        title="寄存收发"
         desc={<>管理寄存在本合作商合作仓的商品出入库：<strong>出库</strong>包含代发出库（按出库单发货给客户）与调库出库（调出确认，调库由管理后台发起）；<strong>入库</strong>包含采购入库与调库入库的收货确认。可随时查看「寄存明细」了解寄存批次与库龄。采购下单、登记发货、退货在「供货订单」处理。</>}
       />
 
@@ -798,23 +798,32 @@ export default function PartnerConsignInOut() {
                 <HScrollBox className="table-wrapper">
                   <table>
                     <thead>
-                      <tr><th>序号</th><th>寄存仓</th><th>商品</th><th>批次号</th><th>数量</th><th>可用 / 预留</th><th>入库日期</th><th>库龄</th></tr>
+                      <tr><th>序号</th><th>寄存仓</th><th>图片</th><th>商品</th><th>规格</th><th>批次号</th><th>数量</th><th>可用 / 预留</th><th>入库日期</th><th>库龄</th></tr>
                     </thead>
                     <tbody>
-                      {consignRows.map((r, idx) => (
-                        <tr key={r.id}>
-                          <td className="mono" style={{ color: 'var(--pk-ink3)' }}>{idx + 1}</td>
-                          <td style={{ fontSize: 13 }}>{r.warehouseName}</td>
-                          <td style={{ fontSize: 13 }}>{productDisplayName(r.productName, r.productId)}</td>
-                          <td className="mono">{r.batchNo}</td>
-                          <td className="mono" style={{ fontWeight: 600 }}>{r.qty}</td>
-                          <td className="mono">{Math.max(0, r.qty - r.reserved - r.unavailable)} / {r.reserved}</td>
-                          <td className="mono" style={{ fontSize: 12 }}>{r.inboundTime.slice(0, 10)}</td>
-                          <td className="mono" style={{ color: r.age > consignAgeDays ? '#C13A54' : r.age > consignAgeDays / 2 ? '#B26A00' : '#01795D' }}>{r.age} 天</td>
-                        </tr>
-                      ))}
+                      {consignRows.map((r, idx) => {
+                        const prod = teaProducts.find((x) => x.id === r.productId) ?? teaProducts.find((x) => x.name === r.productName);
+                        return (
+                          <tr key={r.id}>
+                            <td className="mono" style={{ color: 'var(--pk-ink3)' }}>{idx + 1}</td>
+                            <td style={{ fontSize: 13 }}>{r.warehouseName}</td>
+                            <td>
+                              {prod?.mainImages?.[0]
+                                ? <ZoomImage src={prod.mainImages[0]} alt={r.productName} size={28} />
+                                : <span style={{ display: 'inline-block', width: 28, height: 28, borderRadius: 'var(--radius-sm)', background: 'var(--color-neutral-100)' }} />}
+                            </td>
+                            <td style={{ fontSize: 13 }}>{productDisplayName(r.productName, r.productId)}</td>
+                            <td style={{ fontSize: 13, color: 'var(--pk-ink3)' }}>{specOfProductName(r.productName, (prod as { spec?: string } | undefined)?.spec) || '—'}</td>
+                            <td className="mono">{r.batchNo}</td>
+                            <td className="mono" style={{ fontWeight: 600 }}>{r.qty}</td>
+                            <td className="mono">{Math.max(0, r.qty - r.reserved - r.unavailable)} / {r.reserved}</td>
+                            <td className="mono" style={{ fontSize: 12 }}>{r.inboundTime.slice(0, 10)}</td>
+                            <td className="mono" style={{ color: r.age > consignAgeDays ? '#C13A54' : r.age > consignAgeDays / 2 ? '#B26A00' : '#01795D' }}>{r.age} 天</td>
+                          </tr>
+                        );
+                      })}
                       {consignRows.length === 0 && (
-                        <tr><td colSpan={8} style={{ textAlign: 'center', color: 'var(--pk-ink3)', padding: '28px 0' }}>暂无寄存库存。淡茶半盏的寄存入库确认后出现在这里。</td></tr>
+                        <tr><td colSpan={10} style={{ textAlign: 'center', color: 'var(--pk-ink3)', padding: '28px 0' }}>暂无寄存库存。淡茶半盏的寄存入库确认后出现在这里。</td></tr>
                       )}
                     </tbody>
                   </table>
@@ -1001,7 +1010,7 @@ export default function PartnerConsignInOut() {
 
             <DrawerSection title="说明">
               <div style={{ fontSize: 'var(--text-sm)', color: 'var(--color-neutral-500)', lineHeight: 1.8 }}>
-                采购到货寄存入库确认后，寄存库存增加并记入库存流水；若采购分配行勾选「寄存并代发」，入库确认会自动为履约单预留并生成待出库单，随后可在「寄存管理 › 出库」按出库单发货。
+                采购到货寄存入库确认后，寄存库存增加并记入库存流水；若采购分配行勾选「寄存并代发」，入库确认会自动为履约单预留并生成待出库单，随后可在「寄存收发 › 出库」按出库单发货。
               </div>
             </DrawerSection>
           </DetailDrawer>
@@ -1075,7 +1084,7 @@ export default function PartnerConsignInOut() {
 
             <DrawerSection title="作业说明">
               <div style={{ fontSize: 'var(--text-sm)', color: 'var(--color-neutral-500)', lineHeight: 1.8 }}>
-                库内调拨不走快递：调出仓在「寄存管理 › 出库」点击「调出确认」后，货源从寄存仓出库并记在途；调入仓为合作商寄存仓时，在「寄存管理 › 入库」点击「收货确认」，调入淡茶自有仓时在管理后台「仓储 › 库内作业 › 库存调拨」收货确认，收货后库存增加，短少数量留在在途。
+                库内调拨不走快递：调出仓在「寄存收发 › 出库」点击「调出确认」后，货源从寄存仓出库并记在途；调入仓为合作商寄存仓时，在「寄存收发 › 入库」点击「收货确认」，调入淡茶自有仓时在管理后台「仓储 › 库内作业 › 库存调拨」收货确认，收货后库存增加，短少数量留在在途。
                 {isOutbound && !isInbound && t.status === 'pending' ? ' 当前调拨单待调出确认。' : ''}
                 {isInbound && t.status === 'in_transit' ? ' 当前调拨单在途，可点击「收货确认」确认入库。' : ''}
               </div>

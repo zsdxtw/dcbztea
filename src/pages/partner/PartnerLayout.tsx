@@ -90,13 +90,13 @@ const PARTNER_MENUS: { key: string; label: string; path: string; icon: ReactNode
     icon: <svg viewBox="0 0 20 20" fill="none"><path d="M3 6.5h9V14H3zM12 9.5h3l2 3V14h-5" stroke="currentColor" strokeWidth="1.3" strokeLinejoin="round"/><circle cx="6.5" cy="15.5" r="1.6" stroke="currentColor" strokeWidth="1.3"/><circle cx="14.5" cy="15.5" r="1.6" stroke="currentColor" strokeWidth="1.3"/></svg>,
   },
   {
-    key: 'settlement', label: '结算管理', path: '/partner/settlement',
-    icon: <svg viewBox="0 0 20 20" fill="none"><rect x="2" y="5" width="16" height="10" rx="2" stroke="currentColor" strokeWidth="1.3"/><path d="M5 9h2M5 12h5" stroke="currentColor" strokeWidth="1.2" strokeLinecap="round"/><circle cx="14" cy="10" r="2" stroke="currentColor" strokeWidth="1.2"/></svg>,
+    /* 寄存收发：所有合作商均可见（不区分是否支持寄存）；出库（代发出库 / 调库出库）+ 入库（采购入库 / 调库入库）+ 寄存明细 */
+    key: 'consign', label: '寄存收发', path: '/partner/consign',
+    icon: <svg viewBox="0 0 20 20" fill="none"><path d="M3 8l2-4h10l2 4v8a1 1 0 01-1 1H4a1 1 0 01-1-1V8z" stroke="currentColor" strokeWidth="1.3" strokeLinejoin="round"/><path d="M3 8h14M10 15v-4M8 13l2-2 2 2" stroke="currentColor" strokeWidth="1.2" strokeLinecap="round" strokeLinejoin="round"/></svg>,
   },
   {
-    /* 寄存管理：所有合作商均可见（不区分是否支持寄存）；出库（代发出库 / 调库出库）+ 入库（采购入库 / 调库入库）+ 寄存明细 */
-    key: 'consign', label: '寄存管理', path: '/partner/consign',
-    icon: <svg viewBox="0 0 20 20" fill="none"><path d="M3 8l2-4h10l2 4v8a1 1 0 01-1 1H4a1 1 0 01-1-1V8z" stroke="currentColor" strokeWidth="1.3" strokeLinejoin="round"/><path d="M3 8h14M10 15v-4M8 13l2-2 2 2" stroke="currentColor" strokeWidth="1.2" strokeLinecap="round" strokeLinejoin="round"/></svg>,
+    key: 'settlement', label: '结算管理', path: '/partner/settlement',
+    icon: <svg viewBox="0 0 20 20" fill="none"><rect x="2" y="5" width="16" height="10" rx="2" stroke="currentColor" strokeWidth="1.3"/><path d="M5 9h2M5 12h5" stroke="currentColor" strokeWidth="1.2" strokeLinecap="round"/><circle cx="14" cy="10" r="2" stroke="currentColor" strokeWidth="1.2"/></svg>,
   },
   {
     key: 'referrals', label: '业务推介', path: '/partner/referrals',
@@ -167,7 +167,7 @@ export default function PartnerLayout() {
     return n;
   }, [partner, flowOrdersRaw, reports, purchaseDocs, allReturns]);
 
-  /** 寄存管理待处理数量：待出库（待发货出库单 + 待调出调拨单）+ 待入库（待寄存入库发货单 + 待收货调拨单），与寄存管理页口径一致 */
+  /** 寄存收发待处理数量：待出库（待发货出库单 + 待调出调拨单）+ 待入库（待寄存入库发货单 + 待收货调拨单），与寄存收发页口径一致 */
   const consignOutbounds = useInventoryStore(s => s.outbounds);
   const consignTransfers = useInventoryStore(s => s.transfers);
   const consignWarehouses = useInventoryStore(s => s.warehouses);

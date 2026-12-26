@@ -145,7 +145,7 @@ export default function SelfOutboundDialog({
 
         <table className="detail-inline-table" style={{ marginBottom: 'var(--space-3)' }}>
           <thead>
-            <tr><th style={{ width: 44 }}>序号</th><th style={{ width: 56 }}>图片</th><th>商品名称</th><th>规格</th><th>待安排</th><th>待出库</th><th>采购中</th><th>本次合计</th><th>可用库存（点击数量填入该仓）</th></tr>
+            <tr><th style={{ width: 44 }}>序号</th><th style={{ width: 56 }}>图片</th><th>商品名称</th><th>规格</th><th>数量</th><th>待安排</th><th>待出库</th><th>采购中</th><th>本次合计</th><th>可用库存（点击数量填入该仓）</th></tr>
           </thead>
           <tbody>
             {rows.map((l, i) => {
@@ -162,6 +162,7 @@ export default function SelfOutboundDialog({
                   </td>
                   <td style={{ fontWeight: 500 }}>{productDisplayName(l.productName, l.productId)}</td>
                   <td>{specOfProductName(l.productName, (prod as { spec?: string } | undefined)?.spec)}</td>
+                  <td className="mono">{l.ordered}</td>
                   <td className="mono">{l.allocatable}</td>
                   <td className="mono">{l.pendingOutbound}</td>
                   <td className="mono">{l.purchasing}</td>

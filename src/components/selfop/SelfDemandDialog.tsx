@@ -5,6 +5,8 @@
  */
 import { useState } from 'react';
 import Button from '../common/Button';
+import { ZoomImage } from '../common/ZoomImage';
+import { teaProducts } from '../../data/teaProducts';
 import { specOfProduct, productDisplayName } from '../../utils/productSpec';
 import { useInventoryStore } from '../../stores/inventoryStore';
 import { usePurchaseStore } from '../../stores/purchaseStore';
@@ -31,6 +33,13 @@ export default function SelfDemandDialog({
   const [notice, setNotice] = useState('');
 
   const rows = ledger.lines.filter((l) => l.ordered > 0 || l.allocatable > 0);
+  /** 仓库可用：自有仓（独立仓 / 门店仓）+ 合作仓（接受寄存）+ 外部仓的可用库存合计 */
+  const totalAvailableOf = (productId: string) => inv.warehouses
+    .filter((w) => w.enabled && (
+      w.category === 'independent' || w.category === 'store' || w.category === 'external'
+      || (w.category === 'partner' && (w.acceptsConsignment ?? true))
+    ))
+    .reduce((s, w) => s + inv.availableOf(productId, w.id), 0);
 
   const submit = () => {
     const lines = ledger.lines
@@ -69,7 +78,7 @@ export default function SelfDemandDialog({
 
   return (
     <div className="category-dialog-overlay" onClick={onClose}>
-      <div className="category-dialog" onClick={(e) => e.stopPropagation()} style={{ width: 880, maxWidth: '96vw', maxHeight: 'calc(100vh - 48px)', overflowY: 'auto' }}>
+      <div className="category-dialog" onClick={(e) => e.stopPropagation()} style={{ width: 1000, maxWidth: '96vw', maxHeight: 'calc(100vh - 48px)', overflowY: 'auto' }}>
         <div style={{ fontSize: 'var(--text-lg)', fontWeight: 'var(--font-semibold)', marginBottom: 4 }}>以销定采 · {order.code}</div>
         <div style={{ fontSize: 'var(--text-sm)', color: 'var(--color-neutral-500)', marginBottom: 'var(--space-3)', lineHeight: 1.7 }}>
           填写需要采购的商品与数量，提交后生成<strong>采购申请</strong>；供货方、采购价、实际采购数量与「直发 / 入库」数量由管理后台采购在生成采购单时确定。
@@ -87,7 +96,7 @@ export default function SelfDemandDialog({
                 style={{ minWidth: 190 }}
               >
                 <option value="yes">允许（可直发客户或入库）</option>
-                <option value="no">不允许（只能入库采购）</option>
+                <option value="no">不允许（只能采购入库）</option>
               </select>
             </div>
           </div>
@@ -103,35 +112,44 @@ export default function SelfDemandDialog({
         <table className="detail-inline-table" style={{ marginBottom: 'var(--space-3)' }}>
           <thead>
             <tr>
-              <th>商品</th><th>规格</th><th>订单数量</th><th>已发货</th><th>待出库</th><th>采购中</th><th>待安排</th><th>自有仓可用</th><th style={{ width: 110 }}>采购数量</th>
+              <th style={{ width: 44 }}>序号</th><th style={{ width: 56 }}>图片</th><th>商品名称</th><th>规格</th><th>数量</th><th>待安排</th><th>待出库</th><th>采购中</th><th>仓库可用</th><th style={{ width: 110 }}>采购数量</th>
             </tr>
           </thead>
           <tbody>
-            {rows.map((l) => (
-              <tr key={l.productId}>
-                <td style={{ fontWeight: 'var(--font-medium)' }}>{productDisplayName(l.productName, l.productId)}</td>
-                <td style={{ fontSize: 'var(--text-sm)' }}>{specOfProduct(l.productId, order.items.find((x) => x.productId === l.productId)?.spec)}</td>
-                <td className="mono">{l.ordered}</td>
-                <td className="mono" style={{ color: l.shipped > 0 ? '#01795D' : 'var(--color-neutral-400)' }}>{l.shipped}</td>
-                <td className="mono" style={{ color: l.pendingOutbound > 0 ? '#B26A00' : 'var(--color-neutral-400)' }}>{l.pendingOutbound}</td>
-                <td className="mono" style={{ color: l.purchasing > 0 ? '#0F64B5' : 'var(--color-neutral-400)' }}>{l.purchasing}</td>
-                <td className="mono" style={{ fontWeight: 500 }}>{l.allocatable}</td>
-                <td className="mono" style={{ color: inv.ownAvailableOf(l.productId) > 0 ? '#01795D' : 'var(--color-neutral-400)' }}>{inv.ownAvailableOf(l.productId)}</td>
-                <td>
-                  <input
-                    className="filter-input mono"
-                    type="number" min={0} max={l.allocatable}
-                    disabled={l.allocatable <= 0}
-                    placeholder={l.allocatable <= 0 ? '已安排完' : '0'}
-                    value={qty[l.productId] ?? ''}
-                    onChange={(e) => setQty((m) => ({ ...m, [l.productId]: e.target.value }))}
-                    style={{ width: 90, minWidth: 0 }}
-                  />
-                </td>
-              </tr>
-            ))}
+            {rows.map((l, i) => {
+              const prod = teaProducts.find((x) => x.id === l.productId) ?? teaProducts.find((x) => x.name === l.productName);
+              const img = prod?.mainImages?.[0];
+              const avail = totalAvailableOf(l.productId);
+              return (
+                <tr key={l.productId}>
+                  <td className="mono" style={{ color: 'var(--color-neutral-400)' }}>{i + 1}</td>
+                  <td>{img
+                    ? <ZoomImage src={img} alt={productDisplayName(l.productName, l.productId)} size={25} />
+                    : <span title="无图" style={{ display: 'inline-block', width: 25, height: 25, borderRadius: 'var(--radius-sm)', background: 'var(--color-neutral-100)' }} />}
+                  </td>
+                  <td style={{ fontWeight: 'var(--font-medium)' }}>{productDisplayName(l.productName, l.productId)}</td>
+                  <td style={{ fontSize: 'var(--text-sm)' }}>{specOfProduct(l.productId, order.items.find((x) => x.productId === l.productId)?.spec)}</td>
+                  <td className="mono">{l.ordered}</td>
+                  <td className="mono" style={{ fontWeight: 500 }}>{l.allocatable}</td>
+                  <td className="mono" style={{ color: l.pendingOutbound > 0 ? '#B26A00' : 'var(--color-neutral-400)' }}>{l.pendingOutbound}</td>
+                  <td className="mono" style={{ color: l.purchasing > 0 ? '#0F64B5' : 'var(--color-neutral-400)' }}>{l.purchasing}</td>
+                  <td className="mono" style={{ color: avail > 0 ? '#01795D' : 'var(--color-neutral-400)' }}>{avail}</td>
+                  <td>
+                    <input
+                      className="filter-input mono"
+                      type="number" min={0} max={l.allocatable}
+                      disabled={l.allocatable <= 0}
+                      placeholder={l.allocatable <= 0 ? '已安排完' : '0'}
+                      value={qty[l.productId] ?? ''}
+                      onChange={(e) => setQty((m) => ({ ...m, [l.productId]: e.target.value }))}
+                      style={{ width: 90, minWidth: 0 }}
+                    />
+                  </td>
+                </tr>
+              );
+            })}
             {rows.length === 0 && (
-              <tr><td colSpan={9} style={{ textAlign: 'center', color: 'var(--color-neutral-400)', padding: 'var(--space-3)' }}>订单商品已全部发货或已安排</td></tr>
+              <tr><td colSpan={10} style={{ textAlign: 'center', color: 'var(--color-neutral-400)', padding: 'var(--space-3)' }}>订单商品已全部发货或已安排</td></tr>
             )}
           </tbody>
         </table>

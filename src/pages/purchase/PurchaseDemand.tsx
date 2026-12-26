@@ -70,10 +70,11 @@ export default function PurchaseDemand({ embedded = false, salesOnly = false }: 
   const [itemSearch, setItemSearch] = useState('');
   const [pickerPage, setPickerPage] = useState(1);
 
-  /* 生成采购单：付款条件三要素 + 按商品行的计划分配（去向行） */
-  const [supplierId, setSupplierId] = useState('');
+  /* 生成采购单：每个商品行可选不同供货方（按供货方拆成多张采购单）+ 每行计划分配（去向行） */
+  const [rowSupplier, setRowSupplier] = useState<Record<string, string>>({});
+  const [supplierTerms, setSupplierTerms] = useState<Record<string, PurchasePaymentTerms>>({});
+  const [batchSupplier, setBatchSupplier] = useState('');
   const [prices, setPrices] = useState<Record<string, string>>({});
-  const [paymentTerms, setPaymentTerms] = useState<PurchasePaymentTerms>({ method: 'on_delivery' });
   /** 勾选要生成的商品行：没勾的留在申请里，申请变「部分转单」 */
   const [selected, setSelected] = useState<Record<string, boolean>>({});
   type AllocDraft = { key: number; destination: PurchaseShipmentDestination; warehouseId?: string; qty: number; counted: boolean; consignDropship: boolean };
@@ -91,7 +92,10 @@ export default function PurchaseDemand({ embedded = false, salesOnly = false }: 
     () => shown.slice((currentPage - 1) * pageSize, currentPage * pageSize),
     [shown, currentPage, pageSize],
   );
-  const supplier = suppliers.find((s) => s.id === supplierId);
+  const selectableSuppliers = useMemo(
+    () => suppliers.filter((s) => s.status === 'active' && (s.types.includes('brand') || s.types.includes('supplier'))),
+    [suppliers],
+  );
 
   /** 参考区：自营订单还有缺口、但尚未发起以销定采（缺口在自营订单里发起，采购不直接下单） */
   const selfGaps = useMemo(() => {
@@ -154,8 +158,9 @@ export default function PurchaseDemand({ embedded = false, salesOnly = false }: 
   const openOrder = (a: PurchaseApplication) => {
     setOrdering(a);
     const presetSupplier = a.supplierId ?? '';
-    setSupplierId(presetSupplier);
-    setPaymentTerms(presetSupplier ? defaultPaymentTermsOf(presetSupplier) : { method: 'on_delivery' });
+    setBatchSupplier(presetSupplier);
+    setRowSupplier(Object.fromEntries(a.items.map((it) => [it.productId, presetSupplier])));
+    setSupplierTerms(presetSupplier ? { [presetSupplier]: defaultPaymentTermsOf(presetSupplier) } : {});
     setPrices(Object.fromEntries(a.items.map((it) => [it.productId, String(presetSupplier ? resolveSupplierQuote(presetSupplier, it.productId, it.productName).price : (teaProducts.find((p) => p.id === it.productId)?.marketPrice ?? ''))])));
     setSelected(Object.fromEntries(a.items.map((it) => [it.productId, true])));
     const own = warehouses.find((w) => (w.category === 'independent' || w.category === 'store') && w.enabled) ?? warehouses.find((w) => w.category === 'independent' || w.category === 'store');
@@ -174,17 +179,35 @@ export default function PurchaseDemand({ embedded = false, salesOnly = false }: 
   const quantityOf = (productId: string) => (rowDrafts[productId]?.allocations ?? []).reduce((s, a) => s + (Number(a.qty) || 0), 0);
   const countedOf = (productId: string) => (rowDrafts[productId]?.allocations ?? []).filter((a) => a.counted).reduce((s, a) => s + (Number(a.qty) || 0), 0);
   /** 打开整箱采购：采购数量按箱规向上取整，多出的尾货按默认去向生成一行去向行（不计入需求） */
+  /** 切换某商品行的供货方：带出该供货方报价，并把寄存去向的收货仓切到该供货方名下合作仓 */
+  const applySupplierToRow = (it: PurchaseApplicationItem, sid: string) => {
+    setRowSupplier((m) => ({ ...m, [it.productId]: sid }));
+    if (!sid) return;
+    setPrices((m) => ({ ...m, [it.productId]: String(resolveSupplierQuote(sid, it.productId, it.productName).price) }));
+    setSupplierTerms((m) => (m[sid] ? m : { ...m, [sid]: defaultPaymentTermsOf(sid) }));
+    const firstConsign = warehouses.find((w) => w.category === 'partner' && w.supplierId === sid && (w.acceptsConsignment ?? true));
+    patchRow(it.productId, (r) => ({
+      ...r,
+      allocations: r.allocations.map((a) => (a.destination === 'consign' ? { ...a, warehouseId: firstConsign?.id ?? '' } : a)),
+    }));
+  };
+  const applyBatchSupplier = (sid: string) => {
+    setBatchSupplier(sid);
+    if (!ordering || !sid) return;
+    ordering.items.forEach((it) => applySupplierToRow(it, sid));
+  };
   const toggleFullCase = (it: PurchaseApplicationItem, on: boolean) => {
     const caseQty = teaProducts.find((p) => p.id === it.productId)?.perBoxSpec?.quantity ?? 0;
     if (!on) { patchRow(it.productId, (r) => ({ ...r, fullCase: false })); return; }
     if (!(caseQty > 0)) { setNotice(`${productDisplayName(it.productName, it.productId)} 档案没有箱规，按散买处理`); return; }
+    const sid = rowSupplier[it.productId];
     patchRow(it.productId, (r) => {
       const current = r.allocations.reduce((s, a) => s + (Number(a.qty) || 0), 0);
       const target = Math.ceil(Math.max(1, current) / caseQty) * caseQty;
       const extra = target - current;
       if (extra <= 0) return { ...r, fullCase: true };
       /* 尾货默认去向：供货方接受尾货寄存就寄存供货方仓，否则入自有仓（D3） */
-      const consignWh = supplier ? warehouses.find((w) => w.category === 'partner' && w.supplierId === supplier.id && (w.acceptsConsignment ?? true)) : undefined;
+      const consignWh = sid ? warehouses.find((w) => w.category === 'partner' && w.supplierId === sid && (w.acceptsConsignment ?? true)) : undefined;
       const own = warehouses.find((w) => (w.category === 'independent' || w.category === 'store') && w.enabled) ?? warehouses.find((w) => w.category === 'independent' || w.category === 'store');
       return {
         ...r, fullCase: true,
@@ -192,23 +215,56 @@ export default function PurchaseDemand({ embedded = false, salesOnly = false }: 
       };
     });
   };
+  /** 已勾选商品行按供货方分组（每个供货方生成一张采购单） */
+  const supplierGroups = useMemo(() => {
+    if (!ordering) return [] as { id: string; name: string; items: PurchaseApplicationItem[]; qty: number; amount: number }[];
+    const map = new Map<string, { id: string; name: string; items: PurchaseApplicationItem[]; qty: number; amount: number }>();
+    for (const it of ordering.items) {
+      if (!selected[it.productId]) continue;
+      const sid = rowSupplier[it.productId];
+      const sup = selectableSuppliers.find((s) => s.id === sid);
+      if (!sup) continue;
+      const g = map.get(sid) ?? { id: sid, name: sup.name, items: [], qty: 0, amount: 0 };
+      const q = quantityOf(it.productId);
+      g.items.push(it);
+      g.qty += q;
+      g.amount += q * (Number(prices[it.productId] ?? 0) || 0);
+      map.set(sid, g);
+    }
+    return [...map.values()];
+  }, [ordering, selected, rowSupplier, selectableSuppliers, rowDrafts, prices]);
   const submitOrder = () => {
-    if (!ordering || !supplier) { setNotice('请选择供货方（仅品牌商 / 供应商）'); return; }
+    if (!ordering) return;
     const rows = ordering.items.filter((it) => selected[it.productId]);
     if (rows.length === 0) { setNotice('请至少勾选一个商品行'); return; }
-    const r = usePurchaseStore.getState().createDocFromApplication(ordering.id, {
-      supplierId: supplier.id, supplierName: supplier.name, paymentTerms,
-      items: rows.map((it) => ({
-        productId: it.productId,
-        price: Number(prices[it.productId] ?? 0),
-        quantity: quantityOf(it.productId),
-        fullCase: rowDrafts[it.productId]?.fullCase,
-        allocations: (rowDrafts[it.productId]?.allocations ?? []).map((a) => ({
-          destination: a.destination, warehouseId: a.warehouseId, qty: Number(a.qty) || 0, counted: a.counted, consignDropship: a.consignDropship,
+    for (const it of rows) {
+      if (!rowSupplier[it.productId]) { setNotice(`请为「${productDisplayName(it.productName, it.productId)}」选择供货方（品牌商 / 供应商）`); return; }
+    }
+    const grouped = new Map<string, PurchaseApplicationItem[]>();
+    for (const it of rows) {
+      const sid = rowSupplier[it.productId];
+      grouped.set(sid, [...(grouped.get(sid) ?? []), it]);
+    }
+    const createdCodes: string[] = [];
+    for (const [sid, gRows] of grouped) {
+      const sup = selectableSuppliers.find((s) => s.id === sid);
+      if (!sup) { setNotice('供货方仅限启用中的品牌商 / 供应商'); return; }
+      const terms = supplierTerms[sid] ?? defaultPaymentTermsOf(sid);
+      const r = usePurchaseStore.getState().createDocFromApplication(ordering.id, {
+        supplierId: sup.id, supplierName: sup.name, paymentTerms: terms,
+        items: gRows.map((it) => ({
+          productId: it.productId,
+          price: Number(prices[it.productId] ?? 0),
+          quantity: quantityOf(it.productId),
+          fullCase: rowDrafts[it.productId]?.fullCase,
+          allocations: (rowDrafts[it.productId]?.allocations ?? []).map((a) => ({
+            destination: a.destination, warehouseId: a.warehouseId, qty: Number(a.qty) || 0, counted: a.counted, consignDropship: a.consignDropship,
+          })),
         })),
-      })),
-    });
-    if (!r.ok) { setNotice(r.msg); return; }
+      });
+      if (!r.ok) { setNotice(`${sup.name}：${r.msg}${createdCodes.length ? `（已生成 ${createdCodes.join('、')}）` : ''}`); return; }
+      createdCodes.push(r.doc!.code);
+    }
     setOrdering(null);
   };
 
@@ -455,56 +511,25 @@ export default function PurchaseDemand({ embedded = false, salesOnly = false }: 
           <div className="category-dialog" onClick={(e) => e.stopPropagation()} style={{ width: 1080, maxWidth: '96vw', height: '90vh', maxHeight: 'calc(100vh - 48px)', overflowY: 'auto' }}>
             <div style={{ fontSize: 'var(--text-lg)', fontWeight: 'var(--font-semibold)', marginBottom: 4 }}>生成采购单 · {ordering.code}</div>
             <div style={{ fontSize: 'var(--text-sm)', color: 'var(--color-neutral-500)', marginBottom: 'var(--space-3)', lineHeight: 1.7 }}>
+              一个采购申请可向不同品牌商 / 供应商采购：为每个商品行选择供货方（或统一批量设置），系统按供货方拆成多张采购单，各供货方单独设置付款方式。
               {ordering.kind === 'sales'
-                ? `以销定采：同一供货方的需求合成一张采购单。每个商品行下设置「去向行」（直发客户 / 入自有仓 / 寄存合作仓），去向数量合计 = 采购数量；计入需求的数量不超过申请数量，多出的是尾货。${ordering.allowDirect === false ? ' 本申请由自营设定「不允许直发」，不能选直发客户。' : ''}`
-                : '选供货方（品牌商 / 供应商），按采购报价带出，可改成采购实价；每个商品行设置去向与收货仓。'}
+                ? `每个商品行下设置「去向行」（直发客户 / 入自有仓 / 寄存合作仓），去向数量合计 = 采购数量；计入需求的数量不超过申请数量，多出的是尾货。${ordering.allowDirect === false ? ' 本申请由自营设定「不允许直发」，不能选直发客户。' : ''}`
+                : '按采购报价带出采购实价，可手动修改；每个商品行设置去向与收货仓。'}
               只勾选部分商品行时，其余留在申请里，申请变为「部分转单」。
             </div>
 
             {/* 基本 */}
             <div style={{ display: 'flex', gap: 'var(--space-3)', marginBottom: 'var(--space-3)', flexWrap: 'wrap' }}>
-              <div style={{ flex: 2, minWidth: 240 }}>
-                <label className="drawer-label">供货方 *</label>
-                <select className="filter-select" style={{ width: '100%' }} value={supplierId} onChange={(e) => {
-                  const id = e.target.value; setSupplierId(id);
-                  setPrices(Object.fromEntries(ordering.items.map((it) => [it.productId, String(resolveSupplierQuote(id, it.productId, it.productName).price)])));
-                  if (id) setPaymentTerms(defaultPaymentTermsOf(id));
-                }}>
-                  <option value="">请选择品牌商 / 供应商</option>
-                  {suppliers.filter((s) => s.status === 'active' && (s.types.includes('brand') || s.types.includes('supplier'))).map((s) => <option key={s.id} value={s.id}>{s.name}</option>)}
+              <div style={{ flex: 2, minWidth: 280 }}>
+                <label className="drawer-label">批量设置供货方（可选）</label>
+                <select className="filter-select" style={{ width: '100%' }} value={batchSupplier} onChange={(e) => applyBatchSupplier(e.target.value)}>
+                  <option value="">请选择品牌商 / 供应商（统一设置全部商品行）</option>
+                  {selectableSuppliers.map((s) => <option key={s.id} value={s.id}>{s.name}</option>)}
                 </select>
                 <div style={{ fontSize: 'var(--text-xs)', color: 'var(--color-neutral-400)', marginTop: 2 }}>
-                  供货方由采购确定（仅品牌商 / 供应商）；{supplier ? (supplier.allowSplit === false ? '该供货方不允许拆箱，整箱采购只能整箱直发或整箱入自有仓' : '该供货方允许拆箱') : ''}
+                  供货方由采购确定（仅品牌商 / 供应商）；可在下方商品行逐行改选不同供货方，保存后按供货方拆成多张采购单。
                 </div>
               </div>
-              <div style={{ flex: 1, minWidth: 160 }}>
-                <label className="drawer-label">付款方式</label>
-                <select className="filter-select" style={{ width: '100%' }} value={paymentTerms.method} onChange={(e) => {
-                  const method = e.target.value as PurchasePaymentTerms['method'];
-                  setPaymentTerms(method === 'prepay' ? { method, prepaidRatio: paymentTerms.prepaidRatio ?? 30 }
-                    : method === 'on_delivery' ? { method, creditDays: paymentTerms.creditDays ?? 15 }
-                      : { method, creditDays: paymentTerms.creditDays ?? 30 });
-                }}>
-                  <option value="prepay">先款后货</option>
-                  <option value="on_delivery">货到付款</option>
-                  <option value="credit">账期结算</option>
-                </select>
-                <div style={{ fontSize: 'var(--text-xs)', color: 'var(--color-neutral-400)', marginTop: 2 }}>默认取合作商档案的结算方式，可在采购单上修改</div>
-              </div>
-              {paymentTerms.method === 'prepay' && (
-                <div style={{ width: 150 }}>
-                  <label className="drawer-label">预付比例（%）</label>
-                  <input className="filter-input mono" type="number" min={1} max={100} style={{ width: '100%' }} value={paymentTerms.prepaidRatio ?? 30}
-                    onChange={(e) => setPaymentTerms((t) => ({ ...t, prepaidRatio: Math.min(100, Math.max(1, Number(e.target.value) || 1)) }))} />
-                </div>
-              )}
-              {paymentTerms.method !== 'prepay' && (
-                <div style={{ width: 150 }}>
-                  <label className="drawer-label">账期天数</label>
-                  <input className="filter-input mono" type="number" min={0} style={{ width: '100%' }} value={paymentTerms.creditDays ?? ''}
-                    onChange={(e) => setPaymentTerms((t) => ({ ...t, creditDays: Number(e.target.value) || 0 }))} />
-                </div>
-              )}
               {ordering.expectedDate && (
                 <div style={{ width: 170 }}>
                   <label className="drawer-label">需求到货时间</label>
@@ -517,8 +542,8 @@ export default function PurchaseDemand({ embedded = false, salesOnly = false }: 
             <table className="detail-inline-table" style={{ marginBottom: 'var(--space-2)' }}>
               <thead>
                 <tr>
-                  <th style={{ width: 36 }}>生成</th><th>商品 / 规格（箱规）</th><th style={{ width: 84 }}>需求数量</th><th style={{ width: 96 }}>整箱采购</th>
-                  <th style={{ width: 84 }}>采购数量</th><th style={{ width: 84 }}>尾货数量</th><th style={{ width: 110 }}>采购实价</th><th style={{ width: 100 }}>金额</th>
+                  <th style={{ width: 36 }}>生成</th><th>商品 / 规格（箱规）</th><th style={{ width: 72 }}>需求数量</th><th style={{ width: 190 }}>供货方</th><th style={{ width: 88 }}>整箱采购</th>
+                  <th style={{ width: 78 }}>采购数量</th><th style={{ width: 78 }}>尾货数量</th><th style={{ width: 104 }}>采购实价</th><th style={{ width: 96 }}>金额</th>
                 </tr>
               </thead>
               <tbody>
@@ -528,7 +553,9 @@ export default function PurchaseDemand({ embedded = false, salesOnly = false }: 
                   const quantity = quantityOf(it.productId);
                   const counted = countedOf(it.productId);
                   const price = Number(prices[it.productId] ?? 0) || 0;
-                  const consignWhs = supplier ? warehouses.filter((w) => w.category === 'partner' && w.supplierId === supplier.id && (w.acceptsConsignment ?? true)) : [];
+                  const sid = rowSupplier[it.productId] ?? '';
+                  const rowSup = selectableSuppliers.find((s) => s.id === sid);
+                  const consignWhs = sid ? warehouses.filter((w) => w.category === 'partner' && w.supplierId === sid && (w.acceptsConsignment ?? true)) : [];
                   const ownWhs = warehouses.filter((w) => (w.category === 'independent' || w.category === 'store') && w.enabled);
                   return (
                     <Fragment key={it.productId}>
@@ -542,6 +569,17 @@ export default function PurchaseDemand({ embedded = false, salesOnly = false }: 
                         </td>
                         <td className="mono">{it.qty}</td>
                         <td>
+                          <select className="filter-select" style={{ width: '100%', minWidth: 0 }} value={sid} onChange={(e) => applySupplierToRow(it, e.target.value)}>
+                            <option value="">请选择供货方</option>
+                            {selectableSuppliers.map((s) => <option key={s.id} value={s.id}>{s.name}</option>)}
+                          </select>
+                          {rowSup && (
+                            <div style={{ fontSize: 'var(--text-xs)', color: 'var(--color-neutral-400)', marginTop: 2 }}>
+                              {rowSup.allowSplit === false ? '不允许拆箱' : '允许拆箱'}
+                            </div>
+                          )}
+                        </td>
+                        <td>
                           <button type="button" role="switch" aria-checked={!!draft?.fullCase} title="整箱采购：采购数量按箱规向上取整" onClick={() => toggleFullCase(it, !draft?.fullCase)}
                             style={{ position: 'relative', width: 38, height: 20, borderRadius: 999, border: 'none', cursor: 'pointer', padding: 0, background: draft?.fullCase ? 'var(--color-module-current-base)' : 'var(--color-neutral-300)' }}>
                             <span style={{ position: 'absolute', top: 2, left: draft?.fullCase ? 20 : 2, width: 16, height: 16, borderRadius: '50%', background: '#fff' }} />
@@ -553,7 +591,7 @@ export default function PurchaseDemand({ embedded = false, salesOnly = false }: 
                         <td className="mono">{money(Math.round(price * quantity))}</td>
                       </tr>
                       <tr>
-                        <td colSpan={8} style={{ background: 'var(--color-neutral-25, #FAFAF8)', padding: '6px 12px 10px 44px' }}>
+                        <td colSpan={9} style={{ background: 'var(--color-neutral-25, #FAFAF8)', padding: '6px 12px 10px 44px' }}>
                           <div style={{ fontSize: 'var(--text-xs)', color: 'var(--color-neutral-500)', marginBottom: 4 }}>去向行（计划）：合计 = 采购数量；计入需求合计 ≤ 需求数量；未计入需求的是尾货</div>
                           {(draft?.allocations ?? []).map((a) => (
                             <div key={a.key} style={{ display: 'flex', gap: 6, alignItems: 'center', marginBottom: 4, flexWrap: 'wrap' }}>
@@ -596,18 +634,63 @@ export default function PurchaseDemand({ embedded = false, salesOnly = false }: 
                 })}
               </tbody>
             </table>
+            {/* 按供货方拆单：每个供货方一张采购单，各自设置付款方式 */}
+            {supplierGroups.length > 0 && (
+              <div style={{ border: '1px solid var(--color-neutral-150)', borderRadius: 'var(--radius-md)', padding: 'var(--space-2) var(--space-3)', marginBottom: 'var(--space-2)' }}>
+                <div style={{ fontSize: 'var(--text-xs)', color: 'var(--color-neutral-500)', marginBottom: 4 }}>
+                  按供货方生成采购单（共 {supplierGroups.length} 张）：每个供货方单独设置付款方式，默认取合作商档案结算方式，可在此修改
+                </div>
+                {supplierGroups.map((g, gi) => {
+                  const t = supplierTerms[g.id] ?? defaultPaymentTermsOf(g.id);
+                  const setT = (patch: Partial<PurchasePaymentTerms>) => setSupplierTerms((m) => ({ ...m, [g.id]: { ...t, ...patch } }));
+                  const prepayAmt = Math.round(g.amount * (t.prepaidRatio ?? 100) / 100);
+                  return (
+                    <div key={g.id} style={{ display: 'flex', gap: 'var(--space-2)', alignItems: 'center', flexWrap: 'wrap', padding: '6px 0', borderTop: gi > 0 ? '1px dashed var(--color-neutral-100)' : undefined }}>
+                      <span style={{ minWidth: 190, fontSize: 'var(--text-sm)', fontWeight: 500 }}>{g.name}</span>
+                      <span className="mono" style={{ fontSize: 'var(--text-xs)', color: 'var(--color-neutral-400)' }}>{g.items.length} 行 · {g.qty} 件 · {money(g.amount)}</span>
+                      <select className="filter-select" value={t.method} onChange={(e) => {
+                        const method = e.target.value as PurchasePaymentTerms['method'];
+                        setT(method === 'prepay' ? { method, prepaidRatio: t.prepaidRatio ?? 30 }
+                          : method === 'on_delivery' ? { method, creditDays: t.creditDays ?? 15 }
+                            : { method, creditDays: t.creditDays ?? 30 });
+                      }}>
+                        <option value="prepay">先款后货</option>
+                        <option value="on_delivery">货到付款</option>
+                        <option value="credit">账期结算</option>
+                      </select>
+                      {t.method === 'prepay' ? (
+                        <label style={{ fontSize: 'var(--text-xs)', display: 'inline-flex', alignItems: 'center', gap: 4 }}>
+                          预付
+                          <input className="filter-input mono" type="number" min={1} max={100} style={{ width: 72, minWidth: 0 }} value={t.prepaidRatio ?? 30}
+                            onChange={(e) => setT({ prepaidRatio: Math.min(100, Math.max(1, Number(e.target.value) || 1)) })} />%
+                        </label>
+                      ) : (
+                        <label style={{ fontSize: 'var(--text-xs)', display: 'inline-flex', alignItems: 'center', gap: 4 }}>
+                          账期
+                          <input className="filter-input mono" type="number" min={0} style={{ width: 72, minWidth: 0 }} value={t.creditDays ?? ''}
+                            onChange={(e) => setT({ creditDays: Number(e.target.value) || 0 })} />天
+                        </label>
+                      )}
+                      {t.method === 'prepay' && (
+                        <span style={{ fontSize: 'var(--text-xs)', color: 'var(--color-neutral-500)' }}>发货前应付 <strong className="mono">{money(prepayAmt)}</strong></span>
+                      )}
+                    </div>
+                  );
+                })}
+              </div>
+            )}
             <div style={{ fontSize: 'var(--text-sm)', textAlign: 'right', borderTop: '1px solid var(--color-neutral-100)', paddingTop: 'var(--space-3)', marginBottom: 'var(--space-3)' }}>
               已勾选 <strong className="mono">{ordering.items.filter((it) => selected[it.productId]).length}</strong> 行 · 合计数量 <strong className="mono" style={{ color: 'var(--color-module-current-base)' }}>
                 {ordering.items.filter((it) => selected[it.productId]).reduce((s, it) => s + quantityOf(it.productId), 0)}
               </strong> 件 · 合计金额 <strong className="mono" style={{ color: 'var(--color-module-current-base)' }}>
                 {money(ordering.items.filter((it) => selected[it.productId]).reduce((s, it) => s + quantityOf(it.productId) * (Number(prices[it.productId] ?? 0) || 0), 0))}
               </strong>
-              {paymentTerms.method === 'prepay' && <> · 发货前应付 <strong className="mono">{money(Math.round(ordering.items.filter((it) => selected[it.productId]).reduce((s, it) => s + quantityOf(it.productId) * (Number(prices[it.productId] ?? 0) || 0), 0) * (paymentTerms.prepaidRatio ?? 100) / 100))}</strong></>}
+              {supplierGroups.length > 0 && <> · 将生成 <strong className="mono" style={{ color: 'var(--color-module-current-base)' }}>{supplierGroups.length}</strong> 张采购单</>}
             </div>
             {notice && <div style={{ padding: '8px 12px', background: '#FDECEA', color: '#C13A54', borderRadius: 'var(--radius-md)', fontSize: 'var(--text-sm)', marginBottom: 'var(--space-2)' }}>{notice}</div>}
             <div style={{ display: 'flex', justifyContent: 'flex-end', gap: 'var(--space-3)' }}>
               <Button variant="ghost" onClick={() => setOrdering(null)}>关闭</Button>
-              <Button onClick={submitOrder}>生成采购单</Button>
+              <Button onClick={submitOrder}>生成采购单{supplierGroups.length > 1 ? `（${supplierGroups.length} 张）` : ''}</Button>
             </div>
           </div>
         </div>
