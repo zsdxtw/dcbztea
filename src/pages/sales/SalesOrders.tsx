@@ -1,4 +1,4 @@
-import { useState, useEffect, useMemo, useRef } from 'react';
+﻿﻿import { useState, useEffect, useMemo, useRef } from 'react';
 import { useSearchParams } from 'react-router-dom';
 import { productDisplayName, specOfProduct } from '../../utils/productSpec';
 import { useCustomerStore } from '../../stores/customerStore';
@@ -308,13 +308,13 @@ export default function SalesOrders() {
     <>
       <ContentHeader
         title="销售单列表"
-        breadcrumbs={['销售', '销售单管理', '销售单列表']}
+        breadcrumbs={['销售', '销售单列表']}
       />
       <div className="content-body">
         {/* ── 母销售单一行 + 展开子履约单 ── */}
         <>          <div style={{ marginBottom: 'var(--space-4)', fontSize: 'var(--text-sm)', color: 'var(--color-neutral-500)', padding: 'var(--space-3) var(--space-4)', background: 'var(--color-module-current-lightest)', borderRadius: 'var(--radius-md)', lineHeight: 1.7 }}>
             展示<strong>全部母销售单</strong>：以<strong>手工录入</strong>或<strong>直连推送</strong>的母销售单（XS）为一行，销售单含<strong>订单状态</strong>（未处理 / 处理中 / 已办结 / 已取消）与<strong>分发 / 履约 / 结算</strong>三个进度聚合；点击母销售单行展开其下全部子履约单（FO）；未拆分的母销售单即履约单；点击「查看」进入履约单详情页。
-            逐单分发操作请前往「<strong>销售单管理 → 履约单分发</strong>」；履约进度跟踪见「履约单履约」。
+            逐单分发操作请前往「<strong>销售履约单 → 履约单分发</strong>」；履约进度跟踪见「销售履约单 → 履约单履约」。
           </div>
 
           {/* 双视图切换（页内 Tab，方案 1）：两视图共享同一套筛选 / 搜索 / 排序 / 分页 / URL 查询参数 */}
@@ -536,7 +536,7 @@ export default function SalesOrders() {
                           {/* 子单列表头（与主表头同款字样，底色与子单内容行一致） */}
                           <div style={{ display: 'grid', gridTemplateColumns: GRID, gap: 'var(--space-2)', alignItems: 'center', padding: 'var(--space-2) var(--space-4)', borderTop: '1px solid var(--color-neutral-150)', borderBottom: '1px solid var(--color-neutral-150)', fontSize: 'var(--text-xs)', fontWeight: 'var(--font-semibold)', color: 'var(--color-neutral-500)', background: 'var(--color-neutral-0)' }}>
                             <span /><span />
-                            <span>履约单号（{units.length} 单）</span>
+                            <span>销售履约单号（{units.length} 单）</span>
                             <span>分发方式</span>
                             <span style={{ gridColumn: 'span 2' }}>履约主体</span>
                             <span>物流进度</span>
@@ -647,7 +647,7 @@ export default function SalesOrders() {
                   return (
                     <>
                       <div style={{ display: 'grid', gridTemplateColumns: FLAT_GRID, gap: 'var(--space-2)', padding: 'var(--space-3) var(--space-4)', margin: 'var(--space-2) var(--space-3) 0', border: '1px solid var(--color-neutral-150)', borderRadius: 10, fontSize: 'var(--text-xs)', fontWeight: 'var(--font-semibold)', color: 'var(--color-neutral-500)', background: 'var(--color-neutral-50)' }}>
-                        <span>序号</span><span>销售单号</span><span>履约单号</span><span>订单来源</span><span>销售路径</span><span>客户</span><span>收货人 / 地区</span><span>履约主体</span><span>金额</span><span>状态</span><span>发货进度</span><span>录入时间</span><span style={{ textAlign: 'center' }}>操作</span>
+                        <span>序号</span><span>销售单号</span><span>销售履约单号</span><span>订单来源</span><span>销售路径</span><span>客户</span><span>收货人 / 地区</span><span>履约主体</span><span>金额</span><span>状态</span><span>发货进度</span><span>录入时间</span><span style={{ textAlign: 'center' }}>操作</span>
                       </div>
                       {pagedFlatRows.map(({ f, u }, idx) => {
                         const prog = shipProgressOf(u.underlying, poDocs);

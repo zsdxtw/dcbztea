@@ -34,18 +34,19 @@ export default function SelfopDashboard() {
 
   /** 每张自营履约单的行状态与数量账（与自营订单页同口径） */
   const rows = useMemo(() => orders.map((o: ExternalOrder) => {
-    const group = buildFulfillGroup(o, purchaseDocs.filter((d) => d.childOrderId === o.id || d.orderId === o.id), returns);
+    const group = buildFulfillGroup(o, purchaseDocs.filter((d) => d.childOrderId === o.id || d.orderId === o.id), returns, { applications, outbounds });
     return {
       order: o,
       fulfillmentCode: group.fulfillmentCode,
-      status: group.rows[0]?.status ?? 'accepted',
+      status: group.rows[0]?.status ?? 'pending_handle',
       ledger: buildSelfLedger({ order: o, outbounds, applications, docs: purchaseDocs }),
     };
   }), [orders, purchaseDocs, returns, outbounds, applications]);
   const countOf = (...statuses: FulfillRowStatus[]) => rows.filter((r) => statuses.includes(r.status)).length;
 
-  const toAccept = countOf('pending_accept');
-  const toArrange = rows.filter((r) => r.status === 'accepted' && r.ledger.allocatable > 0).length;
+  const toArrange = rows.filter((r) => r.status === 'pending_handle' && r.ledger.allocatable > 0).length;
+  const purchasing = countOf('purchasing');
+  const pendingOutbound = countOf('pending_outbound');
   const selfOrderIds = new Set(orders.map((o) => o.id));
   const pendingOutbounds = outbounds.filter((o) => o.status === 'pending' && !!o.orderId && selfOrderIds.has(o.orderId));
   /** 出库作业只处理自有仓 / 外部仓出库单，合作仓寄存代发在合作商工作台发货，不计入待拣货 */
@@ -59,9 +60,10 @@ export default function SelfopDashboard() {
   const monthAmount = orders.filter((o) => o.entryTime.startsWith(monthKey)).reduce((s, o) => s + o.totalAmount, 0);
 
   const stats = [
-    { label: '待接单', value: String(toAccept), unit: '单', sub: '分发转自营，等待确认接单', accent: false },
-    { label: '待安排', value: String(toArrange), unit: '单', sub: '已接单，出库发货 / 以销定采', accent: false },
-    { label: '待出库', value: String(toPick), unit: '张', sub: '出库单等待仓库拣货发货', accent: false },
+    { label: '待处理', value: String(toArrange), unit: '单', sub: '待安排出库发货 / 以销定采', accent: false },
+    { label: '采购中', value: String(purchasing), unit: '单', sub: '以销定采，采购在途', accent: false },
+    { label: '待出库', value: String(pendingOutbound), unit: '单', sub: '提交库存发货，待仓库出库', accent: false },
+    { label: '待拣货', value: String(toPick), unit: '张', sub: '出库单等待仓库拣货发货', accent: false },
     { label: '运输中', value: String(shipping), unit: '单', sub: '已发货，跟踪至妥投', accent: false },
     { label: '待确认出库', value: String(toConfirmOutbound), unit: '张', sub: '到货自动预留，等待自营确认', accent: false },
     { label: '待确收', value: String(delivered), unit: '单', sub: '已妥投，等待客户确认收货', accent: false },
@@ -71,17 +73,18 @@ export default function SelfopDashboard() {
 
   /** 待办：只列有数量的项，点击直达对应页签 */
   const todos = [
-    { label: '待接单订单', count: toAccept, desc: '请尽快确认接单', path: '/selfop/orders?tab=pending_accept' },
-    { label: '已接单待安排', count: toArrange, desc: '出库发货 / 以销定采', path: '/selfop/orders?tab=accepted' },
+    { label: '待处理订单', count: toArrange, desc: '出库发货 / 以销定采', path: '/selfop/orders?tab=pending_handle' },
+    { label: '采购中履约单', count: purchasing, desc: '以销定采，跟进采购到货', path: '/selfop/orders?tab=purchasing' },
+    { label: '待出库履约单', count: pendingOutbound, desc: '库存发货已提交，待仓库出库', path: '/selfop/orders?tab=pending_outbound' },
     { label: '出库单待拣货', count: toPick, desc: '仓库拣货、登记物流后出库', path: '/selfop/outbound' },
-    { label: '到货待确认出库', count: toConfirmOutbound, desc: '以销定采到货已自动预留', path: '/selfop/orders?tab=accepted' },
+    { label: '到货待确认出库', count: toConfirmOutbound, desc: '以销定采到货已自动预留', path: '/selfop/orders?tab=pending_outbound' },
     { label: '采购申请待转采购单', count: demandPending, desc: '以销定采申请，确定供货方后下单', path: '/selfop/demand' },
     { label: '运输中 / 待确收', count: shipping + delivered, desc: '跟踪物流，妥投后推进确认收货', path: '/selfop/orders?tab=shipped' },
     { label: '退货单待受理', count: returnsPending, desc: '管理后台「销售退货」发起', path: '/selfop/returns' },
   ].filter((t) => t.count > 0);
 
   const shortcuts = [
-    { label: '自营订单', path: '/selfop/orders', desc: '接单、出库发货、以销定采' },
+    { label: '自营订单', path: '/selfop/orders', desc: '出库发货、以销定采、履约跟踪' },
     { label: '出库作业', path: '/selfop/outbound', desc: '拣货出库、登记物流' },
     { label: '采购申请', path: '/selfop/demand', desc: '以销定采申请转采购单' },
     { label: '库存查询', path: '/selfop/stock', desc: '各仓可用库存与寄存库存' },
@@ -99,7 +102,7 @@ export default function SelfopDashboard() {
       <PageHead
         eyebrow="自营工作台 · 工作台"
         title="工作台"
-        desc={`${greetingOf()}，${user?.name ?? ''}。今天是 ${dateStr}。自营订单在这里完成接单 → 出库发货 / 以销定采 → 物流跟踪 → 退货处理；采购、仓储、财务的其余作业在管理后台进行，两边数据实时同步。`}
+        desc={`${greetingOf()}，${user?.name ?? ''}。今天是 ${dateStr}。自营订单在这里完成出库发货 / 以销定采 → 采购跟踪 → 物流跟踪 → 退货处理；采购、仓储、财务的其余作业在管理后台进行，两边数据实时同步。`}
       />
 
       {/* 统计带 */}

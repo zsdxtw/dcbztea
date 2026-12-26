@@ -118,6 +118,9 @@ interface SignUpDialogState {
 const ROW_TAB: Record<FulfillRowStatus, string> = {
   pending_accept: 'pending',
   accepted: 'accepted',
+  pending_handle: 'accepted',
+  purchasing: 'accepted',
+  pending_outbound: 'accepted',
   shipped: 'shipped',
   delivered: 'delivered',
   confirmed: 'confirmed',
@@ -129,6 +132,9 @@ const ROW_TAB: Record<FulfillRowStatus, string> = {
 const ROW_STATUS_TONE: Record<FulfillRowStatus, 'green' | 'gray' | 'purple' | 'amber' | 'blue' | 'red'> = {
   pending_accept: 'amber',
   accepted: 'blue',
+  pending_handle: 'blue',
+  purchasing: 'amber',
+  pending_outbound: 'blue',
   shipped: 'purple',
   delivered: 'green',
   confirmed: 'green',

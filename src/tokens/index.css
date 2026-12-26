@@ -986,6 +986,27 @@ div:hover > .img-hover-label { opacity: 1 !important; }
 .tab-card-simple-count { margin-left: auto; font-family: var(--font-family-mono); font-size: var(--text-xs); color: var(--color-neutral-400); }
 .tab-card-simple.active .tab-card-simple-count { color: var(--color-module-current-base); }
 
+/* ── 状态页签树：父页签与其它页签同水平；子状态页签纵向排列在父页签下方，虚线连接线从父页签连续引出 ── */
+.tab-tree-bar { display: flex; flex-wrap: wrap; align-items: flex-start; gap: var(--space-2); margin-bottom: var(--space-3); }
+.tab-tree-group { display: flex; flex-direction: column; gap: 6px; padding: 0; background: transparent; border: none; }
+.tab-tree-children { display: flex; flex-direction: column; gap: 6px; }
+.tab-tree-row { position: relative; padding-left: 18px; }
+/* 每行一段 L 形虚线：竖线向上延伸覆盖行间距，首行直达父页签底部，形成从父页签引出的连续虚线 */
+.tab-tree-row::before {
+  content: ''; position: absolute; left: 8px; top: -6px; height: calc(50% + 6px); width: 10px;
+  border-left: 1.5px dashed var(--color-neutral-300); border-bottom: 1.5px dashed var(--color-neutral-300);
+  border-bottom-left-radius: 5px;
+}
+.tab-card-sub {
+  display: flex; align-items: center; gap: 6px; padding: 4px 8px; border-radius: var(--radius-md);
+  border: 1px dashed var(--color-neutral-200); background: var(--color-neutral-0); cursor: pointer;
+  font-size: var(--text-xs); font-weight: var(--font-medium); color: var(--color-neutral-500); transition: var(--transition-fast);
+}
+.tab-card-sub:hover { border-color: var(--color-module-current-light); color: var(--color-module-current-base); }
+.tab-card-sub.active { border-style: solid; border-color: var(--color-module-current-base); background: var(--color-module-current-lightest); color: var(--color-module-current-base); }
+.tab-card-sub-count { font-family: var(--font-family-mono); font-size: var(--text-xs); color: var(--color-neutral-400); }
+.tab-card-sub.active .tab-card-sub-count { color: var(--color-module-current-base); }
+
 /* 带介绍：标题 + 描述 + 数量 */
 .tab-card-desc {
   cursor: pointer; border-radius: var(--radius-lg); padding: var(--space-5);

@@ -1,7 +1,8 @@
 /**
  * 自营订单 · 以销定采弹窗
- * 选商品填采购数量 + 是否允许直发 → 生成采购申请（CGSQ-），
- * 由管理后台在「采购 → 采购管理 → 采购申请」确定供货方、采购价与直发/入库数量后生成采购单。
+ * 选商品填采购交货数量 + 是否允许直发 → 生成采购单（CG-），
+ * 由管理后台在「采购 → 采购单处理 → 分发」确定供货方、采购价与去向行后生成采购履约单。
+ * 采购交货数量 = 采购后要交货给客户的数量（不支持采购后只发部分），必须 ≤ 订单待安排数量。
  */
 import { useState } from 'react';
 import Button from '../common/Button';
@@ -45,33 +46,46 @@ export default function SelfDemandDialog({
     const lines = ledger.lines
       .map((l) => ({ line: l, value: Number(qty[l.productId] ?? 0) || 0 }))
       .filter((x) => x.value > 0);
-    if (lines.length === 0) { setNotice('请填写采购数量（留空表示该商品暂不采购）'); return; }
+    if (lines.length === 0) { setNotice('请填写采购交货数量（留空表示该商品暂不采购）'); return; }
     for (const { line, value } of lines) {
-      if (value > line.allocatable) { setNotice(`「${productDisplayName(line.productName, line.productId)}」超出待安排数量（${line.allocatable}）`); return; }
+      if (value > line.allocatable) {
+        setNotice(`「${productDisplayName(line.productName, line.productId)}」采购交货数量（${value}）不能超过待安排数量（${line.allocatable}）`);
+        return;
+      }
     }
+    /* 统一拆单：以销定采一经发起即拆出新的销售履约单（采购中）；剩余继续留在原单（待处理），原单保留原编号 */
+    const flow = useOrderFlowStore.getState();
+    const split = flow.splitSelfFulfillment(
+      order.id,
+      lines.map(({ line, value }) => ({ productId: line.productId, qty: value })),
+      { action: '发起以销定采（拆单）', stayNote: '待处理 · 剩余保留原单' },
+    );
+    if (!split.ok || !split.targetId || !split.targetCode) { setNotice(split.msg || '拆单失败'); return; }
+    const targetCode = split.targetCode;
+    const targetOrder = useOrderFlowStore.getState().orders.find((o) => o.id === split.targetId) ?? order;
     const app = usePurchaseStore.getState().createApplication({
       source: 'shortage',
       kind: 'sales',
       allowDirect,
-      orderId: order.id,
-      orderCode: order.code,
+      orderId: targetOrder.id,
+      orderCode: targetCode,
       expectedDate: expectedDate || undefined,
       applicant: '自营运营',
       items: lines.map(({ line, value }) => ({
         productId: line.productId,
         productName: line.productName,
-        spec: order.items.find((x) => x.productId === line.productId)?.spec,
+        spec: targetOrder.items.find((x) => x.productId === line.productId)?.spec,
         qty: value,
         destination: allowDirect ? 'customer' as const : 'own_warehouse' as const,
       })),
-      remark: `以销定采 · ${order.code} · ${allowDirect ? '允许直发客户' : '仅入库采购'}`,
+      remark: `以销定采 · ${targetCode} · ${allowDirect ? '允许直发客户' : '仅入库采购'}`,
     });
     useOrderFlowStore.getState().noteSelfAction(
-      order.id,
-      '发起以销定采',
-      `${app.code} · ${lines.map(({ line, value }) => `${productDisplayName(line.productName, line.productId)}×${value}`).join('、')} · ${allowDirect ? '允许直发' : '仅入库采购'} → 待采购生成采购单`,
+      targetOrder.id,
+      '以销定采 · 进入采购中',
+      `采购单 ${app.code} · ${lines.map(({ line, value }) => `${productDisplayName(line.productName, line.productId)}×${value}`).join('、')} · ${allowDirect ? '允许直发' : '仅入库采购'} → 销售履约单 ${targetCode} 进入采购中`,
     );
-    onDone(`已生成采购申请 ${app.code}，请到「采购 → 采购管理 → 采购申请」生成采购单`);
+    onDone(`已生成采购单 ${app.code}；销售履约单 ${targetCode} 进入「采购中」，剩余保留原履约单 ${order.code}。请到「采购单处理」分发采购履约单`);
   };
 
   const total = ledger.lines.reduce((s, l) => s + (Number(qty[l.productId] ?? 0) || 0), 0);
@@ -81,8 +95,8 @@ export default function SelfDemandDialog({
       <div className="category-dialog" onClick={(e) => e.stopPropagation()} style={{ width: 1000, maxWidth: '96vw', maxHeight: 'calc(100vh - 48px)', overflowY: 'auto' }}>
         <div style={{ fontSize: 'var(--text-lg)', fontWeight: 'var(--font-semibold)', marginBottom: 4 }}>以销定采 · {order.code}</div>
         <div style={{ fontSize: 'var(--text-sm)', color: 'var(--color-neutral-500)', marginBottom: 'var(--space-3)', lineHeight: 1.7 }}>
-          填写需要采购的商品与数量，提交后生成<strong>采购申请</strong>；供货方、采购价、实际采购数量与「直发 / 入库」数量由管理后台采购在生成采购单时确定。
-          留空的商品不处理，可在下次继续发起。
+          填写需要采购的商品的<strong>采购交货数量</strong>（采购后要交货给客户的数量，不支持采购后只发部分；不得超过订单待安排数量），提交后生成<strong>采购单</strong>。
+          供货方、采购价与去向行（直发客户 / 入自有仓 / 入外部仓 / 寄存合作仓）由管理后台采购在「采购单处理 → 分发」时确定。留空的商品不处理，可在下次继续发起。
         </div>
 
         <div style={{ display: 'flex', gap: 'var(--space-4)', alignItems: 'flex-end', marginBottom: 'var(--space-3)', flexWrap: 'wrap' }}>
@@ -112,7 +126,7 @@ export default function SelfDemandDialog({
         <table className="detail-inline-table" style={{ marginBottom: 'var(--space-3)' }}>
           <thead>
             <tr>
-              <th style={{ width: 44 }}>序号</th><th style={{ width: 56 }}>图片</th><th>商品名称</th><th>规格</th><th>数量</th><th>待安排</th><th>待出库</th><th>采购中</th><th>仓库可用</th><th style={{ width: 110 }}>采购数量</th>
+              <th style={{ width: 44 }}>序号</th><th style={{ width: 56 }}>图片</th><th>商品名称</th><th>规格</th><th>数量</th><th>待安排</th><th>待出库</th><th>采购中</th><th>仓库可用</th><th style={{ width: 120 }}>采购交货数量</th>
             </tr>
           </thead>
           <tbody>
@@ -157,10 +171,10 @@ export default function SelfDemandDialog({
         {notice && <div style={{ padding: '8px 12px', background: '#FDECEA', color: '#C13A54', borderRadius: 'var(--radius-md)', fontSize: 'var(--text-sm)', marginBottom: 'var(--space-2)' }}>{notice}</div>}
         <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'flex-end', gap: 'var(--space-3)' }}>
           <span style={{ marginRight: 'auto', fontSize: 'var(--text-sm)', color: 'var(--color-neutral-500)' }}>
-            本次采购合计 <strong className="mono" style={{ color: 'var(--color-module-current-base)' }}>{total}</strong> 件
+            本次采购交货合计 <strong className="mono" style={{ color: 'var(--color-module-current-base)' }}>{total}</strong> 件
           </span>
           <Button variant="ghost" onClick={onClose}>取消</Button>
-          <Button onClick={submit}>生成采购申请</Button>
+          <Button onClick={submit}>生成采购单</Button>
         </div>
       </div>
     </div>

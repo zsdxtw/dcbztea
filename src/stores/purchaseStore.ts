@@ -1,4 +1,4 @@
-/**
+﻿﻿/**
  * 采购 Store（《采购及仓储模块需求设计说明书》二、三、四）
  *
  * 三类采购共用一张单据：备货采购（stock）/ 以销定采（sales）/ 转派履约（transfer）。
@@ -20,7 +20,9 @@ import { useSupplierStore } from './supplierStore';
 import { orderPlatformRate } from './customerStore';
 import { useInventoryStore, genDailyCode, productNameOf, productSpecOf } from './inventoryStore';
 import type { SupplyPlanLine } from '../types';
-import { soRootOf, fulfillmentNoOf } from '../utils/orderCodes';
+import {
+  soRootOf, fulfillmentNoOf, nextPurchaseLyDispatchCode, nextPurchaseLyDerivedCode, purchaseParentCodeOf,
+} from '../utils/orderCodes';
 import { commissionPriceOf, dachaRateOf, resolveSupplierQuote } from '../utils/purchasePricing';
 import { teaProducts } from '../data/teaProducts';
 import { buildSelfLedger } from '../utils/selfLedger';
@@ -32,9 +34,34 @@ const pad2 = (n: number) => String(n).padStart(2, '0');
 
 export { soRootOf, genDailyCode };
 
+/** 按计划批量发货时临时抑制「多次交货拆出新采购履约单」，避免同批多张发货单之间互相拆单 */
+let suppressFulfillmentSplit = false;
+
 /** 采购单号：CG-年月日6位+4位顺序号（按日从 0001 起，删除不回收） */
 export function genPurchaseCode(docs: PurchaseDoc[]): string {
   return genDailyCode('CG', docs.map((d) => d.code));
+}
+
+/** 采购单号分配（新）：采购单与采购履约单共用同一按日序号池，避免采购单与履约单编号冲突 */
+export function genPurchaseOrderCode(apps: Pick<PurchaseApplication, 'code'>[], docs: PurchaseDoc[]): string {
+  const bases = [
+    ...apps.map((a) => a.code),
+    ...docs.map((d) => d.parentCode ?? purchaseParentCodeOf(d.code)),
+  ];
+  return genDailyCode('CG', bases);
+}
+
+/**
+ * 采购履约单号（分发取号）：<采购单号>-LY<m><n>，同一采购单下按履约主体 / 履约单依次取 m（n = 1）。
+ * 分发给同一主体多张采购履约单时也依次取不同 m。
+ */
+export function nextPurchaseFulfillmentCode(parentCode: string, docs: Pick<PurchaseDoc, 'code'>[]): string {
+  return nextPurchaseLyDispatchCode(parentCode, docs.map((d) => d.code));
+}
+
+/** 采购履约单派生号（分批发货 / 多次交货）：同 m 下下一个 n；未发剩余保留原采购履约单号 */
+export function nextDerivedPurchaseFulfillmentCode(sourceCode: string, docs: Pick<PurchaseDoc, 'code'>[]): string {
+  return nextPurchaseLyDerivedCode(sourceCode, docs.map((d) => d.code));
 }
 
 /** 采购口径单价（唯一来源：合作商报价，取消 55% 兜底） */
@@ -505,12 +532,27 @@ function seedDocs(): PurchaseDoc[] {
     docs.push(recalcDoc(prepaidDoc));
   }
 
+  /* 种子编号升版：采购单号保留为 parentCode，采购履约单号 = <采购单号>-LY11（首发 m=1 n=1） */
+  for (const d of docs) {
+    if (/^CG-\d{10}$/.test(d.code)) {
+      const base = d.code;
+      d.parentCode = base;
+      d.code = `${base}-LY11`;
+      for (const s of d.shipments ?? []) {
+        s.docCode = d.code;
+        if (s.code.startsWith(`${base}-S`)) s.code = `${base}-LY11-S${s.code.slice(`${base}-S`.length)}`;
+      }
+      for (const s of d.packages ?? []) {
+        if (s.packageNo.startsWith(`${base}-S`)) s.packageNo = `${base}-LY11-S${s.packageNo.slice(`${base}-S`.length)}`;
+      }
+    }
+  }
   return docs;
 }
 
 /* ───────────────────────── 构造采购单 ───────────────────────── */
 
-interface BuildOpts { code?: string; id?: string; priceMode?: PurchasePriceMode }
+interface BuildOpts { code?: string; parentCode?: string; id?: string; priceMode?: PurchasePriceMode }
 
 /** 构造一张采购单（不含状态后处理） */
 function buildDoc(
@@ -540,6 +582,7 @@ function buildDoc(
   return recalcDoc({
     id: opts?.id ?? `po_${child.id}`,
     code: opts?.code ?? `CG-${child.id}`,
+    parentCode: opts?.parentCode,
     source,
     type: typeOfSource(source),
     deliveryMode: 'direct',
@@ -625,6 +668,34 @@ export interface ApplicationDocItemInput {
   allocations: { destination: PurchaseShipmentDestination; warehouseId?: string; qty: number; counted: boolean; consignDropship?: boolean }[];
 }
 
+/** 采购单分发弹窗：一张采购履约单 TAB 的配置（供货方 + 各商品去向行与数量） */
+export interface PurchaseDispatchPlanInput {
+  supplierId: string;
+  supplierName: string;
+  paymentTerms?: PurchasePaymentTerms;
+  items: {
+    productId: string;
+    price: number;
+    /** 采购数量（= 各去向行采购数量合计，可因整箱多采大于采购交货数量） */
+    quantity: number;
+    /**
+     * 采购交货数量：该 TAB 拆出的商品数量（采购后要交货给客户的数量，不支持只发部分）。
+     * 必须 ≤ 采购单待采购数量；以销定采须满足 入仓后发货数量 + 直发客户数量 = 采购交货数量。
+     * 不传时按采购数量处理（备货采购）。
+     */
+    deliveryQty?: number;
+    fullCase?: boolean;
+    allocations: {
+      destination: PurchaseShipmentDestination;
+      warehouseId?: string;
+      /** 去向采购数量 */
+      qty: number;
+      /** 入仓后发货数量（入自有仓 / 入外部仓 / 寄存合作仓）；直发客户即直发数量 */
+      shipQty?: number;
+    }[];
+  }[];
+}
+
 /** 付款条件默认值：取合作商档案的结算方式（先款结 → 先款后货；见票结 → 货到付款；其余 → 账期结算） */
 export function defaultPaymentTermsOf(supplierId: string): PurchasePaymentTerms {
   const s = useSupplierStore.getState().suppliers.find((x) => x.id === supplierId);
@@ -700,6 +771,9 @@ interface PurchaseState {
     paymentTerms: PurchasePaymentTerms;
     items: ApplicationDocItemInput[];
   }) => { ok: boolean; msg: string; doc?: PurchaseDoc; docs?: PurchaseDoc[] };
+
+  /** 采购单分发：按拆出的多个采购履约单 TAB 一次生成多张采购履约单 */
+  dispatchApplication: (id: string, plans: PurchaseDispatchPlanInput[]) => { ok: boolean; msg: string; docs?: PurchaseDoc[] };
 
   /* ── 采购单 ── */
   createDoc: (input: NewPurchaseOrderInput) => { ok: boolean; msg: string; doc?: PurchaseDoc };
@@ -829,9 +903,13 @@ export const usePurchaseStore = create<PurchaseState>()(persist((set, get) => {
     void supplier;
     const terms: PurchasePaymentTerms = input.paymentTerms
       ?? { method: input.paymentStage === 'prepay' ? 'prepay' : 'on_delivery' };
+    const parentApp = input.applicationId ? get().applications.find((a) => a.id === input.applicationId) : undefined;
+    const parentCode = parentApp?.code ?? genPurchaseOrderCode(get().applications, get().docs);
+    const docCode = nextPurchaseFulfillmentCode(parentCode, get().docs);
     return recalcDoc({
       id: `po_${Date.now()}_${Math.floor(Math.random() * 10000)}`,
-      code: genPurchaseCode(get().docs),
+      code: docCode,
+      parentCode,
       source: input.source ?? 'manual',
       type: input.type,
       deliveryMode: input.deliveryMode ?? (input.items.every((it) => it.destination === 'customer') ? 'direct' : 'warehouse'),
@@ -864,7 +942,7 @@ export const usePurchaseStore = create<PurchaseState>()(persist((set, get) => {
   /** 种子采购申请：一条待下单、一条已转采购单 */
   const seedApplications: PurchaseApplication[] = [
     {
-      id: 'pa_seed_1', code: 'CGSQ-2612010001', source: 'warning', kind: 'stock',
+      id: 'pa_seed_1', code: 'CG-2612010001', source: 'warning', kind: 'stock',
       items: [
         { productId: '7', productName: productNameOf('7'), spec: '50g/罐', qty: 60, destination: 'own_warehouse', warehouseId: 'wh-ind-01', warehouseName: '杭州总仓' },
         { productId: '21', productName: productNameOf('21'), spec: productSpecOf('21'), qty: 200, destination: 'own_warehouse', warehouseId: 'wh-ind-01', warehouseName: '杭州总仓' },
@@ -873,7 +951,7 @@ export const usePurchaseStore = create<PurchaseState>()(persist((set, get) => {
       remark: '安全库存预警转采购申请',
     },
     ...(seed[0] ? [{
-      id: 'pa_seed_2', code: 'CGSQ-2612010002', source: 'shortage' as const, kind: 'sales' as const,
+      id: 'pa_seed_2', code: seed[0]?.parentCode ?? 'CG-2612010002', source: 'shortage' as const, kind: 'sales' as const,
       items: seed[0].items.map((it) => ({
         productId: it.productId, productName: it.productName, spec: it.spec, qty: it.quantity,
         destination: 'customer' as const,
@@ -882,7 +960,7 @@ export const usePurchaseStore = create<PurchaseState>()(persist((set, get) => {
       docCode: seed[0].code, remark: '直接下单补录的需求来源',
     }] : []),
     {
-      id: 'pa_seed_3', code: 'CGSQ-2612020001', source: 'manual', kind: 'stock',
+      id: 'pa_seed_3', code: 'CG-2612020001', source: 'manual', kind: 'stock',
       items: [
         { productId: '10', productName: productNameOf('10'), spec: productSpecOf('10'), qty: 30, destination: 'own_warehouse', warehouseId: 'wh-ind-02', warehouseName: '武夷仓区' },
       ],
@@ -891,7 +969,7 @@ export const usePurchaseStore = create<PurchaseState>()(persist((set, get) => {
     },
     {
       /* 以销定采 · 待下单 · 允许直发客户（关联自营待接单订单 XS-2612190001） */
-      id: 'pa_seed_4', code: 'CGSQ-2612190001', source: 'shortage', kind: 'sales', allowDirect: true,
+      id: 'pa_seed_4', code: 'CG-2612190001', source: 'shortage', kind: 'sales', allowDirect: true,
       orderId: 'eo_self_pending_1', orderCode: 'XS-2612190001',
       items: [
         { productId: '1', productName: productNameOf('1'), spec: productSpecOf('1'), qty: 20, destination: 'customer' },
@@ -901,7 +979,7 @@ export const usePurchaseStore = create<PurchaseState>()(persist((set, get) => {
     },
     {
       /* 以销定采 · 待下单 · 不允许直发（仅入库采购，到货后回自营订单出库发货） */
-      id: 'pa_seed_5', code: 'CGSQ-2612190002', source: 'shortage', kind: 'sales', allowDirect: false,
+      id: 'pa_seed_5', code: 'CG-2612190002', source: 'shortage', kind: 'sales', allowDirect: false,
       orderId: 'eo_self_pending_2', orderCode: 'XS-2612190002',
       items: [
         { productId: '2', productName: productNameOf('2'), spec: productSpecOf('2'), qty: 30, destination: 'own_warehouse', warehouseId: 'wh-ind-01', warehouseName: '杭州总仓' },
@@ -912,7 +990,7 @@ export const usePurchaseStore = create<PurchaseState>()(persist((set, get) => {
     },
     {
       /* 自营补货 · 待下单 · 入库到寄存合作仓 */
-      id: 'pa_seed_6', code: 'CGSQ-2612170001', source: 'selfop', kind: 'stock',
+      id: 'pa_seed_6', code: 'CG-2612170001', source: 'selfop', kind: 'stock',
       items: [
         { productId: '15', productName: productNameOf('15'), spec: productSpecOf('15'), qty: 50, destination: 'consign', warehouseId: 'wh-pt-11-pw1', warehouseName: '云茶滨江中心仓' },
       ],
@@ -921,7 +999,7 @@ export const usePurchaseStore = create<PurchaseState>()(persist((set, get) => {
     },
     {
       /* 自营补货 · 已转采购单 · 多商品多去向（入自有仓 + 寄存合作仓），关联种子采购单 po_seed_stock_1 */
-      id: 'pa_seed_7', code: 'CGSQ-2612160001', source: 'selfop', kind: 'stock',
+      id: 'pa_seed_7', code: seed.find((d) => d.id === 'po_seed_stock_1')?.parentCode ?? 'CG-2612160001', source: 'selfop', kind: 'stock',
       items: (() => {
         const stockDoc = seed.find((d) => d.id === 'po_seed_stock_1');
         if (stockDoc) {
@@ -942,7 +1020,7 @@ export const usePurchaseStore = create<PurchaseState>()(persist((set, get) => {
     },
     {
       /* 以销定采 · 已取消（订单改由平台仓发货） */
-      id: 'pa_seed_8', code: 'CGSQ-2612150001', source: 'shortage', kind: 'sales', allowDirect: true,
+      id: 'pa_seed_8', code: 'CG-2612150001', source: 'shortage', kind: 'sales', allowDirect: true,
       orderId: 'eo_self_confirmed_2', orderCode: 'XS-2612150002',
       items: [
         { productId: '1', productName: productNameOf('1'), spec: productSpecOf('1'), qty: 12, destination: 'customer' },
@@ -1025,6 +1103,112 @@ export const usePurchaseStore = create<PurchaseState>()(persist((set, get) => {
       history: [...(d.history ?? []), { time: nowMin(), action: '登记发货', detail: `${shipment.code} · ${detail}` }],
     }));
   };
+  /**
+   * 分批发货成对拆单（方案 A，含转派采购履约单）：
+   * 首次交货只发出部分 → 发出部分生成新采购履约单（同 m 下一个 n）并由新销售履约单承接（同 m 下一个 n）；
+   * 未发剩余保留原采购履约单与原编号；销售侧同步拆单，采购履约单与销售履约单始终 1:1。
+   */
+  const splitRemainderToNewFulfillment = (docId: string, shipmentId: string) => {
+    const doc = get().docs.find((d) => d.id === docId);
+    if (!doc || !doc.parentCode) return;
+    if ((doc.shipments ?? []).some((s) => s.id !== shipmentId && s.status !== 'void')) return;
+    const ship = (doc.shipments ?? []).find((s) => s.id === shipmentId);
+    if (!ship) return;
+    const sentOfProduct = (productId: string) => ship.items.filter((x) => x.productId === productId).reduce((s, x) => s + x.qty, 0);
+    const sentOfAlloc = (productId: string, allocId: string) => ship.items
+      .filter((x) => x.productId === productId && x.allocationId === allocId).reduce((s, x) => s + x.qty, 0);
+
+    /* 未发剩余（保留在原采购履约单） */
+    const leftItems = doc.items.map((it) => {
+      if (it.allocations?.length) {
+        const allocs = it.allocations.map((a) => ({ ...a, qty: a.qty - sentOfAlloc(it.productId, a.id) })).filter((a) => a.qty > 0);
+        return { it, qty: allocs.reduce((s, a) => s + a.qty, 0), allocs };
+      }
+      return { it, qty: it.quantity - sentOfProduct(it.productId), allocs: undefined as PurchaseAllocation[] | undefined };
+    }).filter((x) => x.qty > 0);
+    if (leftItems.length === 0) return;
+
+    /* 本次发出部分（拆出到新采购履约单） */
+    const sentItems: PurchaseDocItem[] = doc.items.map((it): PurchaseDocItem | null => {
+      const allocs = it.allocations?.length
+        ? it.allocations.map((a) => ({ ...a, qty: sentOfAlloc(it.productId, a.id) })).filter((a) => a.qty > 0)
+        : it.allocations;
+      const qty = it.allocations?.length ? allocs!.reduce((s, a) => s + a.qty, 0) : sentOfProduct(it.productId);
+      return qty > 0 ? { ...it, quantity: qty, shippedQty: 0, allocations: allocs?.length ? allocs : it.allocations, surplusQty: 0 } : null;
+    }).filter((x): x is PurchaseDocItem => x !== null);
+    if (sentItems.length === 0) return;
+
+    const newCode = nextDerivedPurchaseFulfillmentCode(doc.code, get().docs);
+    const stamp = Date.now();
+    const newDocId = `po_${stamp}_${Math.floor(Math.random() * 10000)}`;
+    const oldShipCode = ship.code;
+    const newShipCode = `${newCode}-S01`;
+
+    /* 销售侧成对拆单：发出部分拆出新销售履约单（同 m 下一个 n），剩余保留原销售履约单 */
+    let salesTarget: { id: string; code: string } | null = null;
+    const salesFlow = useOrderFlowStore.getState();
+    const srcSales = salesFlow.orders.find((o) => o.id === (doc.childOrderId || doc.orderId))
+      ?? salesFlow.orders.find((o) => o.code === doc.childOrderCode);
+    if (srcSales && (srcSales.path === 'self' || srcSales.path === 'distribute')) {
+      const salesLines = sentItems.map((it) => ({ productId: it.productId, qty: it.quantity })).filter((x) => x.qty > 0);
+      const sp = useOrderFlowStore.getState().splitFulfillmentOnPurchaseShip(
+        srcSales.id,
+        salesLines,
+        `采购分批发货（${oldShipCode}）发出部分拆出 → 与采购履约单 ${newCode} 1:1 对应；剩余保留原销售履约单 ${srcSales.code}`,
+      );
+      if (sp.ok && sp.targetId && sp.targetCode) salesTarget = { id: sp.targetId, code: sp.targetCode };
+    }
+
+    const fulTargetCode = salesTarget?.code ?? doc.childOrderCode;
+    const fulTargetId = salesTarget?.id ?? doc.childOrderId ?? doc.orderId ?? '';
+    const movedShip: PurchaseShipment = {
+      ...ship,
+      code: newShipCode,
+      docId: newDocId,
+      docCode: newCode,
+      ...(salesTarget ? { salesFulfillmentCode: fulfillmentNoOf(salesTarget.code) } : {}),
+    };
+    const newDoc: PurchaseDoc = recalcDoc({
+      ...doc,
+      id: newDocId,
+      code: newCode,
+      parentCode: doc.parentCode,
+      items: sentItems,
+      shipments: [movedShip],
+      packages: [],
+      prepayments: [],
+      childOrderId: fulTargetId,
+      childOrderCode: fulTargetCode ?? '—',
+      orderId: fulTargetId,
+      motherCode: salesTarget ? soRootOf(salesTarget.code) : doc.motherCode,
+      history: [{
+        time: nowMin(), action: '分批发货拆出（方案 A）',
+        detail: `本次发出部分（${oldShipCode} → ${newShipCode}）由 ${doc.code} 拆出 → 新采购履约单 ${newCode}（同 m 下一个 n）；对应销售履约单 ${fulTargetCode ?? '—'}；未发剩余保留原采购履约单 ${doc.code}`,
+      }],
+    });
+    set((s) => ({
+      docs: [newDoc, ...s.docs.map((d) => (d.id === docId ? recalcDoc({
+        ...d,
+        items: leftItems.map(({ it, qty, allocs }) => ({ ...it, quantity: qty, allocations: allocs })),
+        shipments: (d.shipments ?? []).filter((x) => x.id !== shipmentId),
+        history: [...(d.history ?? []), {
+          time: nowMin(), action: '分批发货拆出（方案 A）',
+          detail: `本次发出 ${oldShipCode} 已拆出 → 新采购履约单 ${newCode}（对应销售履约单 ${fulTargetCode ?? '—'}）；未发剩余保留原采购履约单 ${doc.code}`,
+        }],
+      }) : d))],
+    }));
+    /* 底层销售发货记录改挂新销售履约单与新发货单号 */
+    useInventoryStore.setState((st) => ({
+      salesShipments: st.salesShipments.map((x) => (x.purchaseShipmentCode === oldShipCode || x.code === oldShipCode
+        ? {
+            ...x,
+            code: newShipCode,
+            purchaseShipmentCode: newShipCode,
+            ...(salesTarget ? { orderCode: fulfillmentNoOf(salesTarget.code) } : {}),
+          }
+        : x)),
+    }));
+  };
   /** 寄存并代发的到货数量：发货单行对应「寄存并代发」的分配行 */
   const dropshipLines = (doc: PurchaseDoc, shipment: PurchaseShipment, items: { productId: string; qty: number; allocationId?: string }[]) =>
     items.filter((x) => {
@@ -1101,7 +1285,7 @@ export const usePurchaseStore = create<PurchaseState>()(persist((set, get) => {
     /* ── 采购申请 ── */
     createApplication: ({ source = 'manual', kind = 'stock', purchaseType, allowDirect, supplierId, supplierName, orderId, orderCode, items, expectedDate, applicant = '采购员', remark }) => {
       const doc: PurchaseApplication = {
-        id: `pa_${Date.now()}`, code: genDailyCode('CGSQ', get().applications.map((x) => x.code)),
+        id: `pa_${Date.now()}`, code: genPurchaseOrderCode(get().applications, get().docs),
         source, kind,
         /* 备货申请固定入库采购；以销定采不在申请阶段定类型，由采购按商品分配直发 / 入库 */
         purchaseType: purchaseType ?? (kind === 'stock' ? 'inbound' : undefined),
@@ -1227,7 +1411,194 @@ export const usePurchaseStore = create<PurchaseState>()(persist((set, get) => {
           ? { ...a, items: rest, status: (rest.length > 0 ? 'partial' : 'ordered') as PurchaseApplication['status'], docCode, needRedo: false }
           : a)),
       }));
-      return { ok: true, msg: `已生成采购单 ${r.doc!.code}${rest.length > 0 ? `，申请剩余 ${rest.length} 个商品行待下单` : ''}`, doc: r.doc, docs: [r.doc!] };
+      return { ok: true, msg: `已生成采购履约单 ${r.doc!.code}${rest.length > 0 ? `，申请剩余 ${rest.length} 个商品行待下单` : ''}`, doc: r.doc, docs: [r.doc!] };
+    },
+
+    dispatchApplication: (id, plans) => {
+      const app = get().applications.find((a) => a.id === id);
+      if (!app) return { ok: false, msg: '采购单不存在' };
+      if (app.status !== 'pending' && app.status !== 'partial') return { ok: false, msg: '该采购单已处理' };
+      if (plans.length === 0) return { ok: false, msg: '请先拆出采购履约单' };
+      const isSales = app.kind === 'sales';
+      const inv = useInventoryStore.getState();
+      const nameOf = (productId: string) => productNameOf(productId);
+      const planCodes = plans.map((_, i) => `采购履约单${String(i + 1).padStart(2, '0')}`);
+
+      /* ── 校验（全部通过后再建单，避免只生成一部分） ── */
+      try {
+        plans.forEach((plan, pi) => {
+          const tag = planCodes[pi];
+          const fail: (msg: string) => never = (msg) => { throw new Error(msg); };
+          if (!plan.supplierId) fail(`${tag} 请选择供应商或品牌商`);
+          if (!isSelfPurchaseSupplier(plan.supplierId)) fail(`${tag} 的供货方仅限品牌商 / 供应商`);
+          if (!plan.items?.length) fail(`${tag} 缺少待采购商品`);
+          for (const row of plan.items) {
+            const appItem = app.items.find((x) => x.productId === row.productId);
+            if (!appItem) fail(`${nameOf(row.productId)} 不在采购单内`);
+            if (!(row.price > 0)) fail(`${nameOf(row.productId)} 缺少采购价（无报价时请手工填写）`);
+            if (!(row.quantity > 0)) fail(`${nameOf(row.productId)} 采购数量必须大于 0`);
+            const delivery = row.deliveryQty ?? row.quantity;
+            if (!(delivery > 0)) fail(`${nameOf(row.productId)} 采购交货数量必须大于 0`);
+            if (delivery > appItem.qty) fail(`${nameOf(row.productId)} 采购交货数量（${delivery}）不能超过待采购数量（${appItem.qty}）`);
+            const caseQty = teaProducts.find((p) => p.id === row.productId)?.perBoxSpec?.quantity ?? 0;
+            if (row.fullCase && caseQty > 0 && row.quantity % caseQty !== 0) fail(`${nameOf(row.productId)} 整箱采购数量必须是箱规（${caseQty}）的整数倍`);
+            const allocs = row.allocations ?? [];
+            if (allocs.length === 0 || allocs.some((a) => !(a.qty > 0))) fail(`请为 ${nameOf(row.productId)} 设置去向行与采购数量`);
+            const allocSum = allocs.reduce((s, a) => s + a.qty, 0);
+            if (allocSum !== row.quantity) fail(`${nameOf(row.productId)} 去向采购数量合计（${allocSum}）必须等于采购数量（${row.quantity}）`);
+            let shipped = 0;
+            for (const a of allocs) {
+              if (isSales && app.allowDirect === false && a.destination === 'customer') fail(`${nameOf(row.productId)} 本采购单不允许直发客户`);
+              if (a.destination !== 'customer' && !a.warehouseId) fail(`请为 ${nameOf(row.productId)} 选择收货仓`);
+              const ship = a.destination === 'customer' ? a.qty : (a.shipQty ?? 0);
+              if (ship < 0) fail(`${nameOf(row.productId)} 入仓后发货数量不能为负`);
+              if (a.destination !== 'customer' && ship > a.qty) fail(`${nameOf(row.productId)} 入仓后发货数量（${ship}）不能超过该去向采购数量（${a.qty}）`);
+              shipped += ship;
+              const wh = a.warehouseId ? inv.warehouses.find((w) => w.id === a.warehouseId) : undefined;
+              if (a.destination === 'consign') {
+                if (!wh || wh.category !== 'partner') fail(`${nameOf(row.productId)} 寄存只能选择合作仓`);
+                if (wh.supplierId !== plan.supplierId) fail(`${nameOf(row.productId)} 寄存只能选择供货方 ${plan.supplierName} 名下的仓`);
+                if (wh.acceptsConsignment === false) fail(`${wh.name} 已关闭接受寄存，不能作为寄存仓`);
+              }
+              if (a.destination === 'own_warehouse' && wh && (wh.category === 'partner' || wh.category === 'external')) fail(`${nameOf(row.productId)} 入自有仓只能选择自有仓`);
+              if (a.destination === 'external_warehouse' && (!wh || wh.category !== 'external')) fail(`${nameOf(row.productId)} 入外部仓只能选择外部仓`);
+            }
+            if (isSales && allocSum < delivery) fail(`${nameOf(row.productId)} 去向采购数量合计（${allocSum}）不能小于采购交货数量（${delivery}）`);
+            if (isSales && shipped !== delivery) fail(`${nameOf(row.productId)} 入仓后发货数量 + 直发客户数量（${shipped}）必须等于采购交货数量（${delivery}）`);
+          }
+        });
+        /* 销售侧预校验：分发数量不得超过对应自营销售履约单剩余数量（分发即按供应商+去向拆销售履约单） */
+        if (isSales && app.orderId) {
+          const src = useOrderFlowStore.getState().orders.find((o) => o.id === app.orderId);
+          if (src) {
+            const need = new Map<string, number>();
+            for (const plan of plans) for (const row of plan.items) for (const a of (row.allocations ?? [])) {
+              const ship = a.destination === 'customer' ? a.qty : (a.shipQty ?? 0);
+              if (ship > 0) need.set(row.productId, (need.get(row.productId) ?? 0) + ship);
+            }
+            for (const [pid, q] of need) {
+              const have = src.items.filter((it) => it.productId === pid).reduce((s, it) => s + it.quantity, 0);
+              if (q > have) throw new Error(`${nameOf(pid)} 分发去向数量（${q}）超过对应销售履约单剩余数量（${have}）`);
+            }
+          }
+        }
+      } catch (e) {
+        return { ok: false, msg: (e as Error).message };
+      }
+
+      /* ── 建单：分发拆单维度 = 供应商 + 去向，一一生成采购履约单（<采购单号>-LY<m><n>，分发 m 依次递增 n=1） ── */
+      const created: PurchaseDoc[] = [];
+      const stamp = Date.now();
+      let seq = 0;
+      let createMsg = '';
+      plans.forEach((plan, pi) => {
+        /* 同一计划内如仍含多个去向，按去向再拆，保证一张采购履约单只对应一个（供应商 + 去向） */
+        const destKeys: PurchaseShipmentDestination[] = [];
+        for (const row of plan.items) for (const a of (row.allocations ?? [])) {
+          if (!destKeys.includes(a.destination)) destKeys.push(a.destination);
+        }
+        destKeys.forEach((dest) => {
+          if (createMsg) return;
+          const groupRows = plan.items.map((row) => {
+            const allocs = (row.allocations ?? []).filter((a) => a.destination === dest);
+            if (allocs.length === 0) return null;
+            const gQty = allocs.reduce((s, a) => s + a.qty, 0);
+            const gShip = allocs.reduce((s, a) => s + (a.destination === 'customer' ? a.qty : (a.shipQty ?? 0)), 0);
+            return { row, allocs, gQty, gShip };
+          }).filter((x): x is NonNullable<typeof x> => !!x);
+          if (groupRows.length === 0) return;
+          const groupSeq = seq;
+          seq += 1;
+          const items: NewPurchaseOrderInput['items'] = groupRows.map(({ row, allocs, gQty }, idx) => {
+            const appItem = app.items.find((x) => x.productId === row.productId)!;
+            const allocations: PurchaseAllocation[] = allocs.map((a, i) => {
+              const ship = a.destination === 'customer' ? a.qty : (a.shipQty ?? 0);
+              return {
+                id: `al_${stamp}_${pi}_${groupSeq}_${idx}_${i}`, destination: a.destination, qty: a.qty, shipQty: ship,
+                counted: ship > 0,
+                warehouseId: a.warehouseId,
+                warehouseName: a.warehouseId ? inv.warehouses.find((w) => w.id === a.warehouseId)?.name : undefined,
+              };
+            });
+            return {
+              productId: row.productId, quantity: gQty, price: row.price, requestedQty: appItem.qty,
+              destination: allocations[0].destination, warehouseId: allocations[0].warehouseId, warehouseName: allocations[0].warehouseName,
+              fullCase: !!row.fullCase, allocations,
+            };
+          });
+
+          /* 销售侧联动：以销定采分发即按（供应商 + 去向）一一拆出销售履约单，与采购履约单 1:1 对应；剩余保留原销售履约单 */
+          let salesTarget: { id: string; code: string } | null = null;
+          if (isSales && app.orderId) {
+            const salesLines = groupRows
+              .map(({ row, gShip }) => ({ productId: row.productId, qty: gShip }))
+              .filter((x) => x.qty > 0);
+            const srcOrder = useOrderFlowStore.getState().orders.find((o) => o.id === app.orderId);
+            if (srcOrder && salesLines.length > 0) {
+              const sp = useOrderFlowStore.getState().splitFulfillmentOnPurchaseShip(
+                app.orderId,
+                salesLines,
+                `采购分发（${plan.supplierName} · ${PURCHASE_DESTINATION_LABELS[dest]}）→ 与采购履约单 1:1 对应`,
+              );
+              if (!sp.ok || !sp.targetId || !sp.targetCode) {
+                createMsg = sp.msg || '销售履约单拆单失败';
+                return;
+              }
+              salesTarget = { id: sp.targetId, code: sp.targetCode };
+            }
+          }
+
+          const r = get().createDoc({
+            type: isSales ? 'sales' : 'stock',
+            source: isSales ? 'self' : 'manual',
+            supplierId: plan.supplierId, supplierName: plan.supplierName,
+            paymentTerms: plan.paymentTerms ?? defaultPaymentTermsOf(plan.supplierId),
+            applicationId: id,
+            orderId: salesTarget?.id ?? app.orderId,
+            orderCode: salesTarget?.code ?? app.orderCode,
+            motherCode: app.orderCode,
+            requestedAmount: app.items.reduce((s, it) => s + it.qty, 0),
+            items,
+          });
+          if (r.ok && r.doc) {
+            const surplusMap = new Map(groupRows.map(({ row, gQty, gShip }) => [row.productId, Math.max(0, gQty - gShip)]));
+            const doc = recalcDoc({
+              ...r.doc,
+              items: r.doc.items.map((it) => ({ ...it, surplusQty: surplusMap.get(it.productId) ?? it.surplusQty })),
+              childOrderId: salesTarget?.id ?? r.doc.childOrderId,
+              childOrderCode: salesTarget?.code ?? r.doc.childOrderCode,
+              orderId: salesTarget?.id ?? r.doc.orderId,
+              motherCode: salesTarget ? soRootOf(salesTarget.code) : r.doc.motherCode,
+              history: [
+                ...(r.doc.history ?? []),
+                {
+                  time: nowMin(), action: '采购分发拆单',
+                  detail: `${plan.supplierName} · ${PURCHASE_DESTINATION_LABELS[dest]} → 采购履约单 ${r.doc.code}；对应销售履约单 ${salesTarget?.code ?? app.orderCode}`,
+                },
+              ],
+            });
+            set((s) => ({ docs: s.docs.map((d) => (d.id === doc.id ? doc : d)) }));
+            created.push(doc);
+          }
+        });
+      });
+      if (createMsg) return { ok: false, msg: createMsg };
+      if (created.length === 0) return { ok: false, msg: '生成采购履约单失败' };
+
+      /* 扣减待采购数量：全部拆完 → 已转采购履约单；仍有剩余 → 部分转单 */
+      const taken = new Map<string, number>();
+      for (const plan of plans) for (const row of plan.items) taken.set(row.productId, (taken.get(row.productId) ?? 0) + (row.deliveryQty ?? row.quantity));
+      const rest = app.items
+        .map((it) => ({ ...it, qty: Math.max(0, it.qty - (taken.get(it.productId) ?? 0)) }))
+        .filter((it) => it.qty > 0);
+      const docCode = [app.docCode, ...created.map((d) => d.code)].filter(Boolean).join('、');
+      const originalItems = app.originalItems ?? app.items;
+      set((s) => ({
+        applications: s.applications.map((a) => (a.id === id
+          ? { ...a, items: rest, originalItems, status: (rest.length > 0 ? 'partial' : 'ordered') as PurchaseApplication['status'], docCode, needRedo: false, supplierId: plans[0].supplierId, supplierName: plans[0].supplierName }
+          : a)),
+      }));
+      return { ok: true, msg: `已生成 ${created.length} 张采购履约单（${created.map((d) => d.code).join('、')}）`, docs: created };
     },
 
     /* ── 采购单 ── */
@@ -1237,7 +1608,7 @@ export const usePurchaseStore = create<PurchaseState>()(persist((set, get) => {
       for (const it of input.items) {
         if (!(it.quantity > 0)) return { ok: false, msg: '采购数量必须大于 0' };
         if (!(it.price ?? 0) || (it.price ?? 0) <= 0) return { ok: false, msg: `${productNameOf(it.productId)} 缺少采购价（无报价时请手工填写）` };
-        if (it.destination === 'own_warehouse' && !it.warehouseId) return { ok: false, msg: '请选择收货仓' };
+        if (it.destination !== 'customer' && !it.warehouseId) return { ok: false, msg: '请选择收货仓' };
       }
       const doc = buildDocByInput(input);
       doc.items = doc.items.map((it) => {
@@ -1248,7 +1619,7 @@ export const usePurchaseStore = create<PurchaseState>()(persist((set, get) => {
       // 直接下单补一条已转采购单的采购申请，保证每张采购单都能查到需求来源
       if (!input.applicationId) {
         const app: PurchaseApplication = {
-          id: `pa_${Date.now()}`, code: genDailyCode('CGSQ', get().applications.map((x) => x.code)),
+          id: `pa_${Date.now()}`, code: doc.parentCode ?? genPurchaseOrderCode(get().applications, get().docs),
           source: input.order ? 'shortage' : 'manual',
           kind: input.order ? 'sales' : 'stock',
           purchaseType: input.order ? (input.deliveryMode === 'direct' ? 'direct' : 'inbound') : 'inbound',
@@ -1271,8 +1642,10 @@ export const usePurchaseStore = create<PurchaseState>()(persist((set, get) => {
       const supplierKey = supplierId ?? child.partnerId ?? child.selfPo?.supplierId ?? '';
       const existed = get().docs.find((d) => d.childOrderCode === child.code && d.supplierId === supplierKey);
       if (existed) return existed;
+      const parentCode = genPurchaseOrderCode(get().applications, get().docs);
       const doc = buildDoc(child, source, priceOf, now(), {
-        code: genPurchaseCode(get().docs),
+        code: nextPurchaseFulfillmentCode(parentCode, get().docs),
+        parentCode,
         id: `po_${Date.now()}_${Math.floor(Math.random() * 10000)}`,
         priceMode,
       });
@@ -1369,6 +1742,7 @@ export const usePurchaseStore = create<PurchaseState>()(persist((set, get) => {
         shipment.salesFulfillmentCode = fulCode;
       }
       appendShipment(doc, shipment, `${PURCHASE_DESTINATION_LABELS[input.destination]} · ${lines.reduce((s, x) => s + x.qty, 0)} 件`);
+      if (!suppressFulfillmentSplit) splitRemainderToNewFulfillment(docId, shipment.id);
       return { ok: true, msg: `采购发货单 ${shipment.code} 已生成`, shipment };
     },
 
@@ -1414,21 +1788,26 @@ export const usePurchaseStore = create<PurchaseState>()(persist((set, get) => {
       }
       let made = 0;
       const stamp = nowMin().replace(/[-: ]/g, '').slice(2, 12);
-      for (const g of groups.values()) {
-        if (g.destination === 'consign') {
-          /* 原地寄存一步完成 */
-          const r = get().registerConsignInbound(docId, {
-            warehouseId: g.warehouseId!, operator,
-            items: g.items.map((x) => ({ productId: x.productId, qty: x.qty, allocationId: x.allocationId, batchNo: `B${stamp}` })),
-          });
-          if (r.ok) made += 1;
-        } else {
-          const r = get().registerShipmentByDoc(docId, {
-            destination: 'own_warehouse', warehouseId: g.warehouseId, operator, items: g.items,
-            logisticsCompany: '供货方发货', trackingNo: `AUTO-${stamp}-${made + 1}`,
-          });
-          if (r.ok) made += 1;
+      suppressFulfillmentSplit = true;
+      try {
+        for (const g of groups.values()) {
+          if (g.destination === 'consign') {
+            /* 原地寄存一步完成 */
+            const r = get().registerConsignInbound(docId, {
+              warehouseId: g.warehouseId!, operator,
+              items: g.items.map((x) => ({ productId: x.productId, qty: x.qty, allocationId: x.allocationId, batchNo: `B${stamp}` })),
+            });
+            if (r.ok) made += 1;
+          } else {
+            const r = get().registerShipmentByDoc(docId, {
+              destination: 'own_warehouse', warehouseId: g.warehouseId, operator, items: g.items,
+              logisticsCompany: '供货方发货', trackingNo: `AUTO-${stamp}-${made + 1}`,
+            });
+            if (r.ok) made += 1;
+          }
         }
+      } finally {
+        suppressFulfillmentSplit = false;
       }
       const directLeft = doc.items.reduce((s, it) => s + (it.allocations ?? []).filter((a) => a.destination === 'customer').reduce((a, x) => a + remainingOf(doc, it.productId, x.id), 0), 0);
       return { ok: true, msg: `已按计划生成 ${made} 张发货单${directLeft > 0 ? `；直发 ${directLeft} 件需填写物流后登记发货` : ''}`, made };
@@ -1787,7 +2166,7 @@ export const usePurchaseStore = create<PurchaseState>()(persist((set, get) => {
           if (it.qty - q > 0) restItems.push({ ...it, qty: it.qty - q });
         }
         if (movedItems.length === 0) continue;
-        const code = genDailyCode('CGSQ', appCodes);
+        const code = genPurchaseOrderCode([...get().applications, ...newApps], get().docs);
         appCodes.push(code);
         newApps.push({
           ...app,
@@ -2011,7 +2390,7 @@ export const usePurchaseStore = create<PurchaseState>()(persist((set, get) => {
   name: 'dacha-purchase-store',
   storage: createJSONStorage(() => localStorage),
   /* 升级版本号以重置旧缓存：付款条件、计划分配、预付款等新字段按新口径重新生成示例数据 */
-  version: 4,
+  version: 6,
   partialize: (s) => ({ docs: s.docs, applications: s.applications, returns: s.returns }),
 }));
 

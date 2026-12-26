@@ -12,6 +12,7 @@ import PurchaseOverview from './pages/purchase/PurchaseOverview';
 import PurchaseOrders from './pages/purchase/PurchaseOrders';
 import PurchasePricing from './pages/purchase/PurchasePricing';
 import PurchaseDemand from './pages/purchase/PurchaseDemand';
+import PurchaseOrderList from './pages/purchase/PurchaseOrderList';
 import DirectDeliveryConfirm from './pages/purchase/DirectDeliveryConfirm';
 import CooperationOverview from './pages/cooperation/CooperationOverview';
 import CooperationPartners from './pages/cooperation/CooperationPartners';
@@ -27,10 +28,9 @@ import PurchaseReturn from './pages/purchase/PurchaseReturn';
 import SalesOverview from './pages/sales/SalesOverview';
 import SalesOrders from './pages/sales/SalesOrders';
 import SalesOrderDetail from './pages/sales/SalesOrderDetail';
-import ExternalOrders from './pages/sales/ExternalOrders';
 import OrderEntry from './pages/sales/OrderEntry';
 import SalesOrderProcessing from './pages/sales/SalesOrderProcessing';
-import SalesFulfillment from './pages/sales/SalesFulfillment';
+import SalesFulfillments from './pages/sales/SalesFulfillments';
 import SalesSettlement from './pages/sales/SalesSettlement';
 import SalesPricing from './pages/sales/SalesPricing';
 import SalesDeductions from './pages/sales/SalesDeductions';
@@ -165,6 +165,7 @@ export const router = createBrowserRouter([
       { path: 'purchase/selfop-purchase', element: <Navigate to="/selfop/purchase" replace /> },
       { path: 'purchase/purchase-pricing', element: <Navigate to="/cooperation/cooperation-quotes" replace /> },
       { path: 'purchase/purchase-demand', element: <PurchaseDemand /> },
+      { path: 'purchase/purchase-order-list', element: <PurchaseOrderList /> },
       { path: 'purchase/purchase-inbound', element: <Navigate to="/inventory/inventory-purchase-receipt" replace /> },
       { path: 'purchase/purchase-suppliers', element: <Navigate to="/cooperation/cooperation-partners" replace /> },
       { path: 'purchase/purchase-supplier-approvals', element: <Navigate to="/cooperation/cooperation-approvals" replace /> },
@@ -202,11 +203,12 @@ export const router = createBrowserRouter([
       { path: 'sales/selfop-purchase', element: <Navigate to="/selfop/purchase" replace /> },
       { path: 'sales/selfop-logistics', element: <Navigate to="/selfop/logistics" replace /> },
       { path: 'sales/selfop-returns', element: <Navigate to="/selfop/returns" replace /> },
-      { path: 'sales/order-distribute', element: <ExternalOrders /> },
-      { path: 'sales/compare-manage', element: <Navigate to="/sales/order-distribute" replace /> },
+      /* 销售履约单：原「履约单分发 / 履约单履约 / 履约单结算」三菜单合并为一页，旧地址统一跳转 */
+      { path: 'sales/sales-fulfillment', element: <SalesFulfillments /> },
+      { path: 'sales/order-distribute', element: <Navigate to="/sales/sales-fulfillment" replace /> },
+      { path: 'sales/compare-manage', element: <Navigate to="/sales/sales-fulfillment?tab=比单中" replace /> },
       { path: 'sales/order-shipping', element: <Navigate to="/selfop/orders" replace /> },
-      { path: 'sales/sales-fulfillment', element: <SalesFulfillment /> },
-      { path: 'sales/sales-settlement', element: <SalesSettlement /> },
+      { path: 'sales/sales-settlement', element: <Navigate to="/sales/sales-fulfillment?tab=结算中" replace /> },
       { path: 'sales/sales-settlement-confirm', element: <SalesReconciliation /> },
       { path: 'sales/fulfillment-orders', element: <Navigate to="/sales/sales-fulfillment" replace /> },
       { path: 'sales/order-settlement', element: <Navigate to="/purchase/purchase-statements" replace /> },

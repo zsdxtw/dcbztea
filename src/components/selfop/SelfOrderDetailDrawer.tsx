@@ -75,12 +75,11 @@ export default function SelfOrderDetailDrawer({ orderId, onClose }: { orderId: s
 
   if (!current || !ledger) return null;
 
-  const stage = selfStageOf(current, currentPos, { shipped: ledger.shipped, ordered: ledger.ordered });
+  const stage = selfStageOf(current, currentPos, ledger);
   const meta = STAGE_META[stage];
-  const canAccept = stage === 'pending_accept';
-  const canArrange = stage === 'accepted' && ledger.allocatable > 0;
+  const canArrange = stage === 'pending_handle' && ledger.allocatable > 0;
   /* 包裹明细与列表同口径（一履约单最多 1 条发货记录、可含多个内部包裹） */
-  const group = buildFulfillGroup(current, purchaseDocs);
+  const group = buildFulfillGroup(current, purchaseDocs, [], { applications, outbounds });
   const packages = group.packages;
   const autoPending = pendingConfirmOutbounds(outbounds, current.id);
 
@@ -130,12 +129,6 @@ export default function SelfOrderDetailDrawer({ orderId, onClose }: { orderId: s
       footer={
         <>
           <Button variant="ghost" onClick={onClose}>关闭</Button>
-          {canAccept && (
-            <Button onClick={() => {
-              const r = store.getState().acceptSelfOrder(current.id);
-              flash(r.msg);
-            }}>接单</Button>
-          )}
           {canArrange && (
             <>
               <Button onClick={() => { setNotice(''); setDemandOpen(true); }}>以销定采</Button>
@@ -151,7 +144,7 @@ export default function SelfOrderDetailDrawer({ orderId, onClose }: { orderId: s
           {packages.some((p) => p.status === 'delivered') && (
             <Button variant="ghost" onClick={confirmAllPackages}>确认收货</Button>
           )}
-          {(stage === 'pending_accept' || stage === 'accepted') && (
+          {stage === 'pending_handle' && (
             <Button variant="ghost" onClick={() => { setNotice(''); setBackOpen(true); }}>退回</Button>
           )}
         </>
@@ -356,7 +349,7 @@ export default function SelfOrderDetailDrawer({ orderId, onClose }: { orderId: s
       <DrawerSection title="履约时间线">
         <div style={{ display: 'flex', alignItems: 'center', gap: 8, marginBottom: 12 }}>
           {(() => { const st = stageOfOrder(current); const sc = FULFILLMENT_STAGE_COLORS[st]; return pill(sc.bg, sc.color, FULFILLMENT_STAGE_LABELS[st]); })()}
-          <span style={{ fontSize: 12, color: 'var(--color-neutral-400)' }}>待接单 → 已接单 → 运输中 → 已妥投 → 已确收（按包裹确收）</span>
+          <span style={{ fontSize: 12, color: 'var(--color-neutral-400)' }}>待处理 → 采购中 / 待出库 → 运输中 → 已妥投 → 已确收（按包裹确收）</span>
         </div>
         <div style={{ display: 'grid', gridTemplateColumns: 'repeat(5, minmax(0, 1fr))', gap: 12 }}>
           {fulfillmentTimes(current).map((t) => (

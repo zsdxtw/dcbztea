@@ -1,4 +1,4 @@
-/**
+﻿﻿/**
  * 采购 · 采购管理 · 采购订单（设计文档 6.1 / 8.2）
  * 三类采购单统一台账：备货采购 / 以销定采 / 转派履约。
  * 采购单独立编号 CG-YYMMDD0001；确认 / 执行 / 结算三块状态分开显示。
@@ -232,18 +232,19 @@ export default function PurchaseOrders({ embedded = false, selfOnly = false }: P
 
   return (
     <>
-      {!embedded && <ContentHeader title="采购订单" breadcrumbs={['采购', '采购管理', '采购订单']} actions={<Button onClick={openCreate}>新建采购单</Button>} />}
+      {!embedded && <ContentHeader title="采购履约单" breadcrumbs={['采购', '采购管理', '采购履约单']} actions={<Button onClick={openCreate}>新建采购履约单</Button>} />}
       <div className={embedded ? 'pk-page' : 'content-body'}>
         {embedded ? (
           <PageHead
             eyebrow="自营工作台 · 采购"
-            title="采购订单"
-            desc={<>只展示自营订单发起的采购单：可代确认 / 代接单、按计划发货或代登记发货、登记预付款、修改付款条件、申请退货，并查看关联履约单。</>}
+            title="采购履约单"
+            desc={<>只展示自营订单发起的采购履约单：可代确认 / 代接单、按计划发货或代登记发货、登记预付款、修改付款条件、申请退货，并查看关联销售履约单。</>}
           />
         ) : (
         <div style={{ marginBottom: 'var(--space-4)', fontSize: 'var(--text-sm)', color: 'var(--color-neutral-500)', padding: 'var(--space-3) var(--space-4)', background: 'var(--color-module-current-lightest)', borderRadius: 'var(--radius-md)', lineHeight: 1.7 }}>
+          采购履约单由采购单在「采购单处理」分发给不同供应商/品牌商生成，编号为<strong>采购单号-LYnn</strong>；每张采购履约单对应一次物流交付，多次交货时参照销售模块生成新的采购履约单。
           三类采购共用一张单据：<strong>入库采购</strong>（备货 / 以销定采先入仓）、<strong>直发采购</strong>（以销定采直发客户）、<strong>转派采购</strong>（分发给服务商）。
-          采购价唯一来源是合作商报价；转派按扣点、比单、手工口径。采购发货单按去向分直发客户 / 入自有仓 / 寄存合作仓。
+          采购价唯一来源是合作商报价；转派按扣点、比单、手工口径。采购发货单按去向分直发客户 / 入自有仓 / 入外部仓 / 寄存合作仓。
         </div>
         )}
         <div style={{ display: 'flex', gap: 'var(--space-2)', marginBottom: 'var(--space-3)', flexWrap: 'wrap', alignItems: 'center' }}>
@@ -267,7 +268,7 @@ export default function PurchaseOrders({ embedded = false, selfOnly = false }: P
                 <option value="rejected">已拒绝</option>
                 <option value="cancelled">已取消</option>
               </select>
-              <input className="filter-input" placeholder="搜索采购单号、供货方、履约单..." value={kw} onChange={(e) => { setKw(e.target.value); setCurrentPage(1); }} style={{ width: 260 }} />
+              <input className="filter-input" placeholder="搜索采购履约单号、采购单号、供货方、销售履约单..." value={kw} onChange={(e) => { setKw(e.target.value); setCurrentPage(1); }} style={{ width: 260 }} />
               <span style={{ marginLeft: 'auto', fontSize: 'var(--text-xs)', color: 'var(--color-neutral-400)' }}>共 {shown.length} 单 · 金额 {money(shown.reduce((s, d) => s + d.amount, 0))}</span>
             </>
           )}
@@ -289,14 +290,15 @@ export default function PurchaseOrders({ embedded = false, selfOnly = false }: P
                 <option value="rejected">已拒绝</option>
                 <option value="cancelled">已取消</option>
               </select>
-              <input className="filter-input" placeholder="搜索采购单号、供货方、履约单..." value={kw} onChange={(e) => { setKw(e.target.value); setCurrentPage(1); }} style={{ width: 260 }} />
+              <input className="filter-input" placeholder="搜索采购履约单号、采购单号、供货方、销售履约单..." value={kw} onChange={(e) => { setKw(e.target.value); setCurrentPage(1); }} style={{ width: 260 }} />
               <span style={{ marginLeft: 'auto', fontSize: 'var(--text-xs)', color: 'var(--color-neutral-400)' }}>共 {shown.length} 单 · 金额 {money(shown.reduce((s, d) => s + d.amount, 0))}</span>
             </div>
           )}
           <Table
-            headers={['采购单号', '采购类型', '供货方', '关联履约单', '商品', '采购金额', '确认状态', '执行状态', '结算状态', '下单时间', '操作']}
+            headers={['采购履约单号', '所属采购单号', '采购类型', '供货方', '关联销售履约单', '商品', '采购金额', '确认状态', '执行状态', '结算状态', '下单时间', '操作']}
             rows={pagedShown.map((d) => [
               <span key="c" className="cell-mono-emph">{d.code}</span>,
+              <span key="pc" className="mono" style={{ fontSize: 'var(--text-sm)', color: 'var(--color-neutral-500)' }}>{d.parentCode ?? '—'}</span>,
               <span key="t" style={{ fontSize: 'var(--text-sm)', fontWeight: 500 }}>{businessTypeLabelOf(d)}</span>,
               <span key="s" className="cell-emph">{d.supplierName}</span>,
               <span key="o" className="mono" style={{ fontSize: 'var(--text-xs)' }}>{d.childOrderCode === '—' ? '—' : d.childOrderCode}</span>,

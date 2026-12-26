@@ -162,7 +162,7 @@ export default function DispatchDialog({ order, mode, onClose, onDone, onGoSplit
   const tabs = useMemo(() => {
     const list = drafts.map((d, i) => ({
       id: d.id,
-      label: `履约单${String(i + 1).padStart(2, '0')}`,
+      label: `销售履约单${String(i + 1).padStart(2, '0')}`,
       items: d.items,
     }));
     if (remainderItems.length > 0) {
@@ -601,7 +601,7 @@ export default function DispatchDialog({ order, mode, onClose, onDone, onGoSplit
             {direction === 'self' && (
               <div>
                 <div style={{ fontSize: 'var(--text-sm)', color: 'var(--color-neutral-500)', marginBottom: 'var(--space-2)', lineHeight: 1.7 }}>
-                  选择自营后订单进入<strong>自营待接单</strong>，由自营在自营工作台「订单处理 › 自营订单」<strong>接单</strong>后决定出库发货（选仓选商品）与以销定采（选商品数量、是否允许直发）；
+                  选择自营后订单默认接单直接进入<strong>自营待处理</strong>，由自营在自营工作台「订单处理 › 自营订单」安排出库发货（选仓选商品）与以销定采（选商品数量、是否允许直发）；
                   供货方与直发 / 入库数量由后台采购在生成采购单时确定。下表为库存分布参考。
                 </div>
                 <table className="detail-inline-table">

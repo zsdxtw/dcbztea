@@ -7,16 +7,26 @@
  * - 对外不展示发货单号，包裹号仅作内部物流子记录标识；
  * - 已取消 / 已退货的履约单各只保留一条对应状态的记录。
  */
-import type { ExternalOrder, FulfillmentStage, PartnerReturn, PurchaseDoc } from '../types';
+import type { ExternalOrder, FulfillmentStage, OutboundDoc, PartnerReturn, PurchaseApplication, PurchaseDoc } from '../types';
 import { packagesOf, type PackageRow } from './shipmentProgress';
 import { fulfillmentNoOf } from './orderCodes';
+import { buildSelfLedger } from './selfLedger';
 
 /**
- * 行状态：待接单 / 已接单（含剩余未发）/ 运输中 / 已妥投 / 已确收 / 已取消 / 已退货
- * - 已取消：下单人在订单还未开始发货时取消
- * - 已退货：下单人在订单已经开始运输时发起退货（见 isReturnedOrder）
+ * 行状态（一履约单一个阶段，拆单保证不混阶段）：
+ * - 自营：待处理 / 采购中 / 待出库 / 运输中 / 已妥投 / 已确收 / 已取消 / 已退货（不设待接单）
+ * - 合作商：待接单 / 已接单 / 运输中 / 已妥投 / 已确收 / 已取消 / 已退货
  */
-export type FulfillRowStatus = 'pending_accept' | 'accepted' | 'shipped' | 'delivered' | 'confirmed' | 'cancelled' | 'returned';
+export type FulfillRowStatus =
+  | 'pending_accept' | 'accepted'
+  | 'pending_handle' | 'purchasing' | 'pending_outbound'
+  | 'shipped' | 'delivered' | 'confirmed' | 'cancelled' | 'returned';
+
+/** 自营状态派生上下文：传入时按采购申请 / 出库单 / 采购单实时派生「采购中 / 待出库」 */
+export interface FulfillStageCtx {
+  applications?: PurchaseApplication[];
+  outbounds?: OutboundDoc[];
+}
 
 /** 判断履约单是否已退货所需的退货单字段 */
 export type ReturnRef = Pick<PartnerReturn, 'sourceOrderId' | 'sourceOrderCode' | 'status'>;
@@ -109,19 +119,36 @@ export function virtualPackageOf(order: ExternalOrder, stage: FulfillmentStage):
 }
 
 const ROW_ORDER: Record<FulfillRowStatus, number> = {
-  pending_accept: 0, accepted: 1, shipped: 2, delivered: 3, confirmed: 4, cancelled: 5, returned: 6,
+  pending_accept: 0, accepted: 1, pending_handle: 2, purchasing: 3, pending_outbound: 4,
+  shipped: 5, delivered: 6, confirmed: 7, cancelled: 8, returned: 9,
 };
 
-/** 行状态标签与配色（三端一致：待接单 / 已接单 / 运输中 / 已妥投 / 已确收 / 已取消 / 已退货） */
+/** 行状态标签与配色（自营：待处理/采购中/待出库；合作商：待接单/已接单；共用后续阶段） */
 export const ROW_STATUS_META: Record<FulfillRowStatus, { label: string; bg: string; color: string }> = {
   pending_accept: { label: '待接单', bg: '#FFF4E5', color: '#B26A00' },
   accepted: { label: '已接单', bg: '#E8F1FB', color: '#0F64B5' },
+  pending_handle: { label: '待处理', bg: '#E8F1FB', color: '#0F64B5' },
+  purchasing: { label: '采购中', bg: '#F3E8FF', color: '#6B21A8' },
+  pending_outbound: { label: '待出库', bg: '#E0F2FE', color: '#0369A1' },
   shipped: { label: '运输中', bg: '#EEF0FB', color: '#4A4FA0' },
   delivered: { label: '已妥投', bg: '#E6F5F0', color: '#01795D' },
   confirmed: { label: '已确收', bg: '#E8F5E9', color: '#2E7D32' },
   cancelled: { label: '已取消', bg: '#FFEBEE', color: '#C62828' },
   returned: { label: '已退货', bg: '#FBE9E7', color: '#D84315' },
 };
+
+/** 自营履约单阶段派生：一单只有一个阶段（待处理 / 采购中 / 待出库 / …） */
+export function selfStatusOf(order: ExternalOrder, docs: PurchaseDoc[], ctx?: FulfillStageCtx): FulfillRowStatus {
+  const ledger = buildSelfLedger({
+    order,
+    outbounds: ctx?.outbounds ?? [],
+    applications: ctx?.applications ?? [],
+    docs,
+  });
+  if (ledger.pendingOutbound > 0) return 'pending_outbound';
+  if (ledger.purchasing > 0) return 'purchasing';
+  return 'pending_handle';
+}
 
 /** 唯一索引展示：仅履约单号 */
 export const rowIndexOf = (r: Pick<FulfillRow, 'fulfillmentCode'>): string => r.fulfillmentCode;
@@ -138,7 +165,7 @@ const statusOfStage = (stage: FulfillmentStage): FulfillRowStatus =>
  * 已取消 / 已退货的履约单只保留一条对应状态记录。
  * @param returns 全部退货单（用于判定该履约单是否已退货；不传则不判定）
  */
-export function buildFulfillGroup(order: ExternalOrder, poDocs: PurchaseDoc[], returns: ReturnRef[] = []): FulfillGroup {
+export function buildFulfillGroup(order: ExternalOrder, poDocs: PurchaseDoc[], returns: ReturnRef[] = [], ctx?: FulfillStageCtx): FulfillGroup {
   const docs = poDocsOfOrder(poDocs, order.code);
   const realPackages = packagesOf(order, docs);
   const orderedQty = order.items.reduce((s, it) => s + it.quantity, 0);
@@ -161,8 +188,17 @@ export function buildFulfillGroup(order: ExternalOrder, poDocs: PurchaseDoc[], r
   let status: FulfillRowStatus;
   if (cancelled) status = 'cancelled';
   else if (returned) status = 'returned';
-  else if (packages.length === 0) status = statusOfStage(stage);
-  else {
+  else if (packages.length === 0) {
+    if (order.path === 'self') {
+      /* 自营不设待接单：历史 self_pending 数据直接按待处理展示；有履约方向则按账目派生采购中 / 待出库 */
+      const selfDerived = ['unprocessed', 'pending', 'comparing', 'self_pending', 'distribute_pending'].includes(order.processStatus) || stage === 'pending_accept'
+        ? 'pending_handle' as const
+        : selfStatusOf(order, docs, ctx);
+      status = selfDerived;
+    } else {
+      status = statusOfStage(stage);
+    }
+  } else {
     /* 多包裹综合：存在在途包裹 → 运输中；全部妥投/确收且存在未确收 → 已妥投；全部确收 → 已确收 */
     const pkgStatuses = packages.map((p) => p.status);
     status = pkgStatuses.every((s) => s === 'confirmed') ? 'confirmed'
@@ -205,8 +241,8 @@ export function buildFulfillGroup(order: ExternalOrder, poDocs: PurchaseDoc[], r
 }
 
 /** 批量构建分组（保持传入顺序） */
-export function buildFulfillGroups(orders: ExternalOrder[], poDocs: PurchaseDoc[], returns: ReturnRef[] = []): FulfillGroup[] {
-  return orders.map((o) => buildFulfillGroup(o, poDocs, returns));
+export function buildFulfillGroups(orders: ExternalOrder[], poDocs: PurchaseDoc[], returns: ReturnRef[] = [], ctx?: FulfillStageCtx): FulfillGroup[] {
+  return orders.map((o) => buildFulfillGroup(o, poDocs, returns, ctx));
 }
 
 /** 分组 → 平铺行（每履约单一行） */

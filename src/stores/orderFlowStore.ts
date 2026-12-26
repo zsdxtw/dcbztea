@@ -156,6 +156,107 @@ const buildPartialShipment = (
   return { newOrder, patch };
 };
 
+/**
+ * 按履约方向拆出履约单（统一拆单，一单一个阶段）：
+ * - 部分拆出：拆出部分生成新履约单（同一履约主体 m 不变、n 依次递增）；剩余保留原履约单与原编号
+ * - 整单拆出（无剩余）：直接复用原履约单，不生成新编号
+ */
+const splitFulfillmentByLines = (
+  orders: ExternalOrder[],
+  id: string,
+  lines: { productId: string; qty: number }[],
+  opt: { action: string; stayNote: string; movedStage?: 'accepted' | 'shipping'; newAction?: string; newDetail?: string },
+): { ok: false; msg: string } | {
+  ok: true; newOrders: ExternalOrder[]; target: ExternalOrder; created: boolean; msg: string;
+} => {
+  const order = orders.find((o) => o.id === id);
+  if (!order) return { ok: false, msg: '履约单不存在' };
+  if (order.processStatus === 'cancelled') return { ok: false, msg: '已取消履约单不可拆分' };
+  const wanted = new Map<string, number>();
+  for (const ln of lines) {
+    if (ln.qty > 0) wanted.set(ln.productId, (wanted.get(ln.productId) ?? 0) + ln.qty);
+  }
+  if (wanted.size === 0) return { ok: false, msg: '请填写拆出数量' };
+  const movedItems: ExternalOrderItem[] = [];
+  const remainItems: ExternalOrderItem[] = [];
+  for (const it of order.items) {
+    const want = wanted.get(it.productId) ?? 0;
+    if (want > it.quantity) return { ok: false, msg: `「${it.productName}」拆出数量 ${want} 超过履约单数量 ${it.quantity}` };
+    if (want > 0) movedItems.push({ ...it, quantity: want });
+    const left = it.quantity - want;
+    if (left > 0) remainItems.push({ ...it, quantity: left });
+    wanted.delete(it.productId);
+  }
+  if (wanted.size > 0) return { ok: false, msg: '拆出商品不在该履约单中' };
+  const sumItems = (arr: ExternalOrderItem[]) => arr.reduce((s, i) => s + i.price * i.quantity, 0);
+  const movedText = movedItems.map((i) => `${i.productName}×${i.quantity}`).join('、');
+  const sourceCode = fulfillmentNoOf(order.code, order.parentCode);
+
+  /* 整单拆出：原单直接承接新的履约方向，编号不变 */
+  if (remainItems.length === 0) {
+    const target: ExternalOrder = {
+      ...order,
+      history: [...order.history, { time: now(), action: opt.action, detail: opt.newDetail ?? `${movedText}（整单）→ ${opt.stayNote}` }],
+    };
+    return {
+      ok: true,
+      newOrders: orders.map((o) => (o.id === id ? target : o)),
+      target,
+      created: false,
+      msg: `履约单 ${sourceCode} 整单承接（${movedText}），编号不变`,
+    };
+  }
+
+  const root = order.parentCode ?? order.code;
+  const existing = existingFulfillmentCodesOf(root, orders);
+  const newCode = nextPartialShipmentCode(sourceCode, [...existing, sourceCode]);
+  const isSelf = order.path === 'self';
+  const stageAfter = opt.movedStage ?? (isSelf ? 'accepted' : 'shipping');
+  const newOrder: ExternalOrder = {
+    ...order,
+    id: `eo_${nowTs()}_dir_${Math.floor(Math.random() * 100000)}`,
+    code: newCode,
+    parentCode: root,
+    items: movedItems,
+    totalAmount: sumItems(movedItems),
+    selfShipments: undefined,
+    fulfillment: fulfil(order, {
+      stage: stageAfter,
+      ...(order.fulfillment?.acceptTime ? {} : { acceptTime: nowMin() }),
+      ...(stageAfter === 'shipping' ? { shipTime: order.fulfillment?.shipTime ?? nowMin() } : {}),
+    }),
+    ...(isSelf ? {} : { partnerStatus: stageAfter === 'shipping' ? 'shipping' as const : (order.partnerStatus ?? 'accepted' as const) }),
+    compare: undefined,
+    reportMatches: undefined,
+    settleOnTime: undefined,
+    invoiceStatus: undefined,
+    settled: undefined,
+    settlementStarted: undefined,
+    history: [{
+      time: now(),
+      action: opt.action,
+      detail: opt.newDetail ?? `${movedText}，由 ${sourceCode} 拆出 → 新履约单 ${newCode}（同一履约主体 m 不变、n 依次递增）；剩余保留原履约单 ${sourceCode}`,
+    }],
+  };
+  const stay: ExternalOrder = {
+    ...order,
+    items: remainItems,
+    totalAmount: sumItems(remainItems),
+    history: [...order.history, {
+      time: now(),
+      action: opt.action,
+      detail: `${movedText} 已拆出 → 新履约单 ${newCode}（同 m 下一个 n）；剩余保留原号 ${sourceCode}（${opt.stayNote}）`,
+    }],
+  };
+  return {
+    ok: true,
+    newOrders: [newOrder, ...orders.map((o) => (o.id === id ? stay : o))],
+    target: newOrder,
+    created: true,
+    msg: `已拆出 ${newCode}（${movedText}），剩余保留 ${sourceCode}`,
+  };
+};
+
 /** 履约时间线补丁：保留已有节点时间，只更新本次流转的状态与时间 */
 const fulfil = (order: ExternalOrder | undefined, patch: Partial<FulfillmentTimeline>): FulfillmentTimeline => ({
   ...(order?.fulfillment ?? { stage: 'pending_accept' }),
@@ -270,10 +371,20 @@ interface OrderFlowState {
   updateOrder: (id: string, patch: Partial<Pick<ExternalOrder, 'externalOrderNo' | 'customerOrderNo' | 'customerOrderTime' | 'customerName' | 'customerType' | 'customerRegion' | 'receiver' | 'receiverPhone' | 'receiverAddress' | 'remark' | 'items'>>) => { ok: boolean; msg: string };
 
   /* ── 路径选择与分发 ── */
-  /** 选择自营路径：→ 自营待接单（self_pending / pending_accept），由自营接单后进入已接单 */
+  /** 选择自营路径：分发到自营默认接单，直接进入待处理（processed / accepted），不设待接单 */
   chooseSelfPath: (id: string) => void;
-  /** 自营接单：待接单 → 已接单（合作商工作台接单同口径），接单后才能出库发货 / 以销定采 */
+  /** 自营接单（兼容历史 self_pending 数据）：待接单 → 已接单（待处理） */
   acceptSelfOrder: (id: string) => { ok: boolean; msg: string };
+  /**
+   * 自营履约单按履约方向拆出新销售履约单（统一拆单：一单一个阶段）：
+   * 部分拆出 → 新单（同 m 下 n 递增）；剩余保留原单与原号；整单拆出 → 复用原单不换号。
+   */
+  splitSelfFulfillment: (id: string, lines: { productId: string; qty: number }[], opt?: { action?: string; stayNote?: string }) => { ok: boolean; msg: string; targetId?: string; targetCode?: string; created?: boolean };
+  /**
+   * 采购分批发货成对拆单（销售侧）：按已发数量拆出新的销售履约单承接发出部分，
+   * 剩余保留原销售履约单与原编号；采购侧由 purchaseStore 同步拆出新采购履约单。
+   */
+  splitFulfillmentOnPurchaseShip: (id: string, lines: { productId: string; qty: number }[], detail?: string) => { ok: boolean; msg: string; targetId?: string; targetCode?: string; created?: boolean };
   /** 指定转派（仅服务商可承接；品牌商 / 供应商只参与自营采购） */
   assignPartner: (id: string, supplierId: string, supplierName: string, coopMode?: PartnerCoopMode, purchasePrices?: Record<string, number>) => { ok: boolean; msg: string };
   /** 人工匹配报备（订单分发弹窗·报备匹配，可多选），确认后直接转出报备服务商 */
@@ -762,9 +873,9 @@ export const useOrderFlowStore = create<OrderFlowState>((set, get) => {
       const cur = get().orders.find((o) => o.id === id);
       patchOrder(id, {
         path: 'self',
-        processStatus: 'self_pending',
-        fulfillment: fulfil(cur, { stage: 'pending_accept', arriveTime: nowMin() }),
-      }, { action: '分发至自营', detail: '订单进入「自营待接单」（与合作商工作台待接单同口径），由自营确认接单后出库发货 / 以销定采' });
+        processStatus: 'processed',
+        fulfillment: fulfil(cur, { stage: 'accepted', arriveTime: nowMin(), acceptTime: nowMin() }),
+      }, { action: '分发至自营', detail: '分发到自营默认接单，直接进入「待处理」；可安排库存发货 / 以销定采' });
     },
 
     acceptSelfOrder: (id) => {
@@ -774,9 +885,36 @@ export const useOrderFlowStore = create<OrderFlowState>((set, get) => {
       if (order.processStatus === 'cancelled') return { ok: false, msg: '订单已取消，不可接单' };
       if (order.processStatus !== 'self_pending') return { ok: false, msg: '该订单不在待接单状态' };
       patchOrder(id, {
+        processStatus: 'processed',
         fulfillment: fulfil(order, { stage: 'accepted', acceptTime: nowMin() }),
-      }, { action: '自营接单', detail: '自营确认接单 → 进入已接单（待发货），可出库发货 / 以销定采' });
-      return { ok: true, msg: `已接单：${order.code}，可安排出库发货` };
+      }, { action: '自营接单', detail: '自营确认接单 → 进入待处理，可出库发货 / 以销定采' });
+      return { ok: true, msg: `已接单：${order.code}，进入待处理，可安排出库发货` };
+    },
+
+    splitSelfFulfillment: (id, lines, opt) => {
+      const res = splitFulfillmentByLines(get().orders, id, lines, {
+        action: opt?.action ?? '拆出履约方向',
+        stayNote: opt?.stayNote ?? '待处理',
+      });
+      if (!res.ok) return res;
+      set({ orders: res.newOrders });
+      return { ok: true, msg: res.msg, targetId: res.target.id, targetCode: res.target.code, created: res.created };
+    },
+
+    splitFulfillmentOnPurchaseShip: (id, lines, detail) => {
+      const order = get().orders.find((o) => o.id === id);
+      if (!order) return { ok: false, msg: '销售履约单不存在' };
+      const isSelf = order.path === 'self';
+      const res = splitFulfillmentByLines(get().orders, id, lines, {
+        action: '采购分批发货拆单',
+        stayNote: isSelf ? '采购中 · 剩余未发' : '已接单 · 剩余未发',
+        movedStage: isSelf ? 'accepted' : 'shipping',
+        newAction: '采购分批发货拆单',
+        newDetail: detail ?? `采购分批发货，发出部分由 ${fulfillmentNoOf(order.code, order.parentCode)} 拆出 → 新销售履约单（同 m 下一个 n）；剩余保留原销售履约单`,
+      });
+      if (!res.ok) return res;
+      set({ orders: res.newOrders });
+      return { ok: true, msg: res.msg, targetId: res.target.id, targetCode: res.target.code, created: res.created };
     },
 
     assignPartner: (id, supplierId, supplierName, coopMode, purchasePrices) => {
@@ -1299,6 +1437,11 @@ export const useOrderFlowStore = create<OrderFlowState>((set, get) => {
             }));
             return { ok: true, msg: `已部分发货：发出部分生成履约单 ${partial.newOrder.code}，剩余保留原履约单 ${oldCode}` };
           }
+        }
+        if (!hitShipId && progress.shipped === 0 && pos.length > 0) {
+          /* 成对拆单已在采购分批发货时完成：发出部分已拆出新销售履约单，本单仅保留未发剩余 */
+          const oldCode = fulfillmentNoOf(order.code, order.parentCode);
+          return { ok: true, msg: `已登记部分发货：发出部分已拆出新销售履约单，剩余保留原履约单 ${oldCode}` };
         }
       }
       patchOrder(id, {

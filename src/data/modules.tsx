@@ -249,8 +249,9 @@ export const MODULE_CONFIGS: Record<ModuleKey, ModuleConfig> = {
     menus: [
       { key: 'purchase-overview', label: '概览', icon: <OverviewIcon /> },
       { key: 'purchase-manage', label: '采购管理', icon: <OrdersIcon />, children: [
-        { key: 'purchase-demand', label: '采购申请', icon: <PriceIcon /> },
-        { key: 'purchase-orders', label: '采购订单', icon: <OrdersIcon /> },
+        { key: 'purchase-demand', label: '采购单处理', icon: <PriceIcon /> },
+        { key: 'purchase-order-list', label: '采购单列表', icon: <OrdersIcon /> },
+        { key: 'purchase-orders', label: '采购履约单', icon: <OrdersIcon /> },
         { key: 'direct-delivery-confirm', label: '直发确认', icon: <OutboundIcon /> },
         { key: 'purchase-return', label: '采购退货', icon: <ReturnIcon /> },
         { key: 'purchase-statements', label: '采购对账结算', icon: <ReconciliationIcon /> },
@@ -316,13 +317,9 @@ export const MODULE_CONFIGS: Record<ModuleKey, ModuleConfig> = {
     label: '销售',
     menus: [
       { key: 'sales-overview', label: '销售概览', icon: <OverviewIcon /> },
-      { key: 'sales-order-manage', label: '销售管理', icon: <OrdersIcon />, children: [
-        { key: 'sales-order-processing', label: '销售单处理', icon: <TodoIcon /> },
-        { key: 'sales-orders', label: '销售单列表', icon: <OrdersIcon /> },
-        { key: 'order-distribute', label: '履约单分发', icon: <OrdersIcon /> },
-        { key: 'sales-fulfillment', label: '履约单履约', icon: <InboundIcon /> },
-        { key: 'sales-settlement', label: '履约单结算', icon: <ReconciliationIcon /> },
-      ] },
+      { key: 'sales-order-processing', label: '销售单处理', icon: <TodoIcon /> },
+      { key: 'sales-orders', label: '销售单列表', icon: <OrdersIcon /> },
+      { key: 'sales-fulfillment', label: '销售履约单', icon: <InboundIcon /> },
       // 自营履约（自营订单 / 采购进度 / 物流 / 退货）已移到独立的「自营工作台」，从右上角「工作台入口」进入
       { key: 'sales-settlement-confirm', label: '销售结算', icon: <ReconciliationIcon /> },
       { key: 'sales-return', label: '销售退货', icon: <ReturnIcon /> },

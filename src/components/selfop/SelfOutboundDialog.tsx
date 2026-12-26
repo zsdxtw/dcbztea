@@ -98,6 +98,16 @@ export default function SelfOutboundDialog({
         if (qty > avail) { setNotice(`「${productDisplayName(l.productName, l.productId)}」在 ${p.w.name} 可用库存不足（${avail}）`); return; }
       }
     }
+    /* 统一拆单：提交库存发货即拆出新的销售履约单（待出库）；剩余继续留在原单（待处理），原单保留原编号 */
+    const pickLines = rows
+      .map((l) => ({ productId: l.productId, qty: allocatedOf(l.productId) }))
+      .filter((x) => x.qty > 0);
+    const split = useOrderFlowStore.getState().splitSelfFulfillment(order.id, pickLines, {
+      action: '提交库存发货（拆单）', stayNote: '待处理 · 剩余保留原单',
+    });
+    if (!split.ok || !split.targetId || !split.targetCode) { setNotice(split.msg || '拆单失败'); return; }
+    const targetCode = split.targetCode;
+    const targetOrder = useOrderFlowStore.getState().orders.find((o) => o.id === split.targetId) ?? order;
     const codes: string[] = [];
     let hasOwn = false;
     let hasExternal = false;
@@ -106,7 +116,7 @@ export default function SelfOutboundDialog({
       const isConsign = p.w.category === 'partner';
       const isExternal = p.w.category === 'external';
       const r = inv.createSalesOutbound({
-        orderId: order.id, orderCode: order.code, customerName: order.customerName, warehouseId: p.w.id,
+        orderId: targetOrder.id, orderCode: targetCode, customerName: targetOrder.customerName, warehouseId: p.w.id,
         items: p.items.map(({ l, qty }) => ({ productId: l.productId, qty })), operator: '自营运营', reserve: true,
       });
       if (!r.ok) { setNotice(r.msg); return; }
@@ -120,11 +130,12 @@ export default function SelfOutboundDialog({
           ? '外部仓出库：请先联系外部仓拣货发货，再到「销售出库」登记快递单号确认出库'
           : '待仓库出库（仓储 → 销售出库）';
       useOrderFlowStore.getState().noteSelfAction(
-        order.id, isConsign ? '提交库存发货（合作仓）' : isExternal ? '提交库存发货（外部仓）' : '提交库存发货',
+        targetOrder.id, isConsign ? '提交库存发货（合作仓）' : isExternal ? '提交库存发货（外部仓）' : '提交库存发货',
         `${r.doc!.code} · ${p.w.name}（${whTypeLabel(p.w)}） · ${p.items.map(({ l, qty }) => `${productDisplayName(l.productName, l.productId)}×${qty}`).join('、')} → ${target}`,
       );
     }
-    const tips: string[] = [`已生成 ${codes.length} 张出库单（${codes.join('、')}）`];
+    const splitNote = targetOrder.id === order.id ? '' : `；销售履约单 ${targetCode} 进入「待出库」，剩余保留原履约单 ${order.code}`;
+    const tips: string[] = [`已生成 ${codes.length} 张出库单（${codes.join('、')}）${splitNote}`];
     if (hasOwn) tips.push('自有仓出库单请到「出库作业」拣货出库并填物流单号');
     if (hasExternal) tips.push('外部仓出库单请先联系外部仓拣货发货，再到「销售出库」登记物流单号确认出库');
     if (hasConsign) tips.push('合作仓（寄存）出库单已推送至合作商「供货订单」由合作商拣货发货');

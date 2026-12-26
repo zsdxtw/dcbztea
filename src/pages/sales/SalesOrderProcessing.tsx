@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState } from 'react';
+﻿import { useEffect, useMemo, useState } from 'react';
 import { productDisplayName, specOfProduct } from '../../utils/productSpec';
 import ContentHeader from '../../components/layout/ContentHeader';
 import Card from '../../components/common/Card';
@@ -209,7 +209,7 @@ export default function SalesOrderProcessing() {
 
   return (
     <>
-      <ContentHeader title="销售单处理" breadcrumbs={['销售', '销售单管理', '销售单处理']} />
+      <ContentHeader title="销售单处理" breadcrumbs={['销售', '销售单处理']} />
       <div className="content-body">
         <div style={{ marginBottom: 'var(--space-4)', fontSize: 'var(--text-sm)', color: 'var(--color-neutral-500)', padding: 'var(--space-3) var(--space-4)', background: 'var(--color-module-current-lightest)', borderRadius: 'var(--radius-md)', lineHeight: 1.7 }}>
           销售单处理是销售订单进入系统的<strong>第一站</strong>：<strong>手工录入</strong>与<strong>平台直连推送</strong>的订单一律先进入本页。

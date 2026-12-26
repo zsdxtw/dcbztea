@@ -1,4 +1,4 @@
-/**
+﻿/**
  * 销售 · 履约单结算（履约单维度结算进度视图）
  * 列字段与「履约单履约」保持一致（不含履约状态 / 包裹物流），履约状态相关列替换为：
  * 所属销售结算单、收款状态、开票状态。
@@ -139,7 +139,7 @@ export default function SalesSettlement({ embedded = false, selfOnly = false }: 
 
   return (
     <>
-      {!embedded && <ContentHeader title="履约单结算" breadcrumbs={['销售', '销售管理', '履约单结算']} />}
+      {!embedded && <ContentHeader title="销售履约单结算" breadcrumbs={['销售', '销售履约单结算']} />}
       <div className={embedded ? 'pk-page' : 'content-body'}>
         {embedded ? (
           <>

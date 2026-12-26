@@ -2558,10 +2558,12 @@ export interface SupplyPlanLine {
   supplierName?: string;
 }
 
-/** 采购订单 */
+/** 采购履约单（采购单按供货方拆出的履约单据） */
 export interface PurchaseDoc {
   id: string;
   code: string;
+  /** 所属采购单号（CG-YYMMDD####；履约单号 = 采购单号-LYnn） */
+  parentCode?: string;
   source: PurchaseDocSource;
   /** 采购类型：备货采购 / 以销定采 / 转派履约 */
   type: PurchaseDocType;  /** 兼容字段：单据级默认交货方式（新逻辑以采购发货单去向为准） */
@@ -2655,17 +2657,19 @@ export type PurchaseExecStatus = 'pending_ship' | 'partial_ship' | 'fully_ship' 
 /** 采购结算状态 */
 export type PurchaseSettleStatus = 'none' | 'pending_prepay' | 'prepaid' | 'pending_reconcile' | 'reconciling' | 'settling' | 'settled';
 
-/** 采购发货单去向：直发客户 / 入自有仓 / 寄存合作仓 */
-export type PurchaseShipmentDestination = 'customer' | 'own_warehouse' | 'consign';
+/** 采购发货单去向：直发客户 / 入自有仓 / 入外部仓 / 寄存合作仓 */
+export type PurchaseShipmentDestination = 'customer' | 'own_warehouse' | 'external_warehouse' | 'consign';
 
 /** 采购单行的计划分配（采购单记计划，发货单记实际） */
 export interface PurchaseAllocation {
   id: string;
   destination: PurchaseShipmentDestination;
-  /** 入自有仓 / 寄存合作仓的收货仓 */
+  /** 入自有仓 / 入外部仓 / 寄存合作仓的收货仓 */
   warehouseId?: string;
   warehouseName?: string;
   qty: number;
+  /** 入仓后发货数量（入自有仓 / 入外部仓 / 寄存合作仓）；直发客户的行发货数量即采购数量 */
+  shipQty?: number;
   /** 是否计入需求（尾货不计入履约单的采购中） */
   counted: boolean;
   /** 寄存并代发：寄存入库确认后自动为履约单预留并生成出库单 */
@@ -2770,7 +2774,10 @@ export interface PurchaseApplication {
   /** 以销定采关联的销售履约单 */
   orderId?: string;
   orderCode?: string;
+  /** 当前待采购商品（分发后扣减剩余；全部分发后为空数组） */
   items: PurchaseApplicationItem[];
+  /** 原始需求商品（分发后仍保留，用于采购单列表/详情展示商品明细与数量合计） */
+  originalItems?: PurchaseApplicationItem[];
   expectedDate?: string;
   applicant: string;
   createTime: string;
@@ -2853,6 +2860,7 @@ export const PURCHASE_SHIPMENT_STATUS_LABELS: Record<PurchaseShipmentStatus, str
 export const PURCHASE_DESTINATION_LABELS: Record<PurchaseShipmentDestination, string> = {
   customer: '直发客户',
   own_warehouse: '入自有仓',
+  external_warehouse: '入外部仓',
   consign: '寄存合作仓',
 };
 

@@ -167,28 +167,28 @@ export default function SalesOverview() {
   /* ── 待办事项（跨页跳转） ── */
   const todoItems = [
     (statusCount.pending ?? 0) > 0 && {
-      text: `${statusCount.pending} 单待分发（分发 / 拆单 / 修改）`, tag: '待分发', color: EXTERNAL_STATUS_COLORS.pending, to: '/sales/order-distribute',
+      text: `${statusCount.pending} 单待分发（分发 / 拆单 / 修改）`, tag: '待分发', color: EXTERNAL_STATUS_COLORS.pending, to: '/sales/sales-fulfillment?tab=待分发',
     },
     (statusCount.comparing ?? 0) > 0 && {
-      text: `${statusCount.comparing} 单转派比单中 · 已报名 ${compareQuotes} 家`, tag: '比单', color: EXTERNAL_STATUS_COLORS.comparing, to: '/sales/order-distribute',
+      text: `${statusCount.comparing} 单转派比单中 · 已报名 ${compareQuotes} 家`, tag: '比单', color: EXTERNAL_STATUS_COLORS.comparing, to: '/sales/sales-fulfillment?tab=比单中',
     },
     selfTodo > 0 && {
-      text: `${selfTodo} 单自营已接单待发货（出库发货 / 以销定采在自营工作台「订单处理 › 自营订单」，新标签页打开）`, tag: '自营', color: EXTERNAL_STATUS_COLORS.processed, to: '/selfop/orders?tab=accepted', external: true,
+      text: `${selfTodo} 单自营待处理（出库发货 / 以销定采在自营工作台「订单处理 › 自营订单」，新标签页打开）`, tag: '自营', color: EXTERNAL_STATUS_COLORS.processed, to: '/selfop/orders?tab=pending_handle', external: true,
     },
     (statusCount.distribute_pending ?? 0) > 0 && {
-      text: `${statusCount.distribute_pending} 单转派待接单（等服务商接单）`, tag: '分发', color: EXTERNAL_STATUS_COLORS.distribute_pending, to: '/sales/order-distribute',
+      text: `${statusCount.distribute_pending} 单待接单（等服务商接单）`, tag: '分发', color: EXTERNAL_STATUS_COLORS.distribute_pending, to: '/sales/sales-fulfillment?tab=待接单',
     },
     waitReceipt > 0 && {
-      text: `${waitReceipt} 张履约单已妥投待确认收货（管理后台确认收货）`, tag: '确收', color: FULFILLMENT_STAGE_COLORS.transit, to: '/sales/sales-fulfillment',
+      text: `${waitReceipt} 张履约单已妥投待确认收货（管理后台确认收货）`, tag: '确收', color: FULFILLMENT_STAGE_COLORS.transit, to: '/sales/sales-fulfillment?tab=已妥投',
     },
     waitSettle > 0 && {
-      text: `${waitSettle} 张履约单已确收待对账结算（履约单结算页登记收款）`, tag: '结算', color: FAMILY_STATE_COLORS['结算中'], to: '/sales/sales-settlement',
+      text: `${waitSettle} 张履约单已确收待对账结算（销售履约单结算中页签登记收款）`, tag: '结算', color: FAMILY_STATE_COLORS['结算中'], to: '/sales/sales-fulfillment?tab=结算中',
     },
     waitInvoice > 0 && {
-      text: `${waitInvoice} 张履约单已确收未开票（履约单结算页登记开票）`, tag: '开票', color: FAMILY_STATE_COLORS['未开票'], to: '/sales/sales-settlement',
+      text: `${waitInvoice} 张履约单已确收未开票（销售履约单结算中页签登记开票）`, tag: '开票', color: FAMILY_STATE_COLORS['未开票'], to: '/sales/sales-fulfillment?tab=结算中',
     },
     (statusCount.cancelled ?? 0) > 0 && {
-      text: `${statusCount.cancelled} 单已取消（订单进度＝已取消）`, tag: '取消', color: EXTERNAL_STATUS_COLORS.cancelled, to: '/sales/order-distribute',
+      text: `${statusCount.cancelled} 单已取消（订单进度＝已取消）`, tag: '取消', color: EXTERNAL_STATUS_COLORS.cancelled, to: '/sales/sales-fulfillment?tab=已取消/退货',
     },
   ].filter(Boolean) as { text: string; tag: string; color: { bg: string; color: string }; to: string; external?: boolean }[];
 
@@ -221,7 +221,7 @@ export default function SalesOverview() {
                 return (
                   <button
                     key={b.key}
-                    onClick={() => navigate('/sales/order-distribute')}
+                    onClick={() => navigate('/sales/sales-fulfillment')}
                     style={{ display: 'inline-flex', alignItems: 'center', gap: 6, padding: '4px 10px', borderRadius: 'var(--radius-full)', border: '1px solid var(--color-neutral-100)', background: 'var(--color-neutral-50)', fontSize: 'var(--text-xs)', color: 'var(--color-neutral-600)', cursor: 'pointer' }}
                   >
                     <span style={{ width: 6, height: 6, borderRadius: '50%', background: c.color }} />
@@ -243,7 +243,7 @@ export default function SalesOverview() {
             />
           </Card>
 
-          <Card title="履约动态" headerRight={<span style={{ fontSize: 'var(--text-xs)', color: 'var(--color-neutral-500)' }}>履约单 {units.length} 张 · 点击前往履约单履约</span>}>
+          <Card title="履约动态" headerRight={<span style={{ fontSize: 'var(--text-xs)', color: 'var(--color-neutral-500)' }}>履约单 {units.length} 张 · 点击前往销售履约单</span>}>
             <div style={{ display: 'flex', gap: 'var(--space-2)', flexWrap: 'wrap', marginBottom: 'var(--space-3)' }}>
               {FULFILL_BRIEF.map((b) => {
                 const c = FULFILLMENT_STAGE_COLORS[b.keys[0] as keyof typeof FULFILLMENT_STAGE_COLORS];

@@ -1,4 +1,4 @@
-/**
+﻿﻿/**
  * 库存台账 Store（《采购及仓储模块需求设计说明书》2.8–2.10、四）
  *
  * 唯一台账：按「商品 × 仓库 × 批次」记实物、预留、不可用、在途、可用五个数；
@@ -236,7 +236,7 @@ function seedInventoryDocs(warehouses: Warehouse[], batches: StockBatch[]): Seed
 
   const inbounds: InboundDoc[] = [
     {
-      id: 'in_seed_1', code: 'RK-2612010001', type: 'purchase', sourceCode: 'CG-2612010001',
+      id: 'in_seed_1', code: 'RK-2612010001', type: 'purchase', sourceCode: 'CG-2612010001-LY11',
       warehouseId: 'wh-ind-01', warehouseName: whName('wh-ind-01'),
       items: [
         { productId: '1', productName: nameOf('1'), qty: 40, qualifiedQty: 40, unqualifiedQty: 0, batchNo: batchNo('wh-ind-01', '1'), productionDate: '2026-11-18', cost: costOf('1'), location: 'A-01' },
@@ -245,7 +245,7 @@ function seedInventoryDocs(warehouses: Warehouse[], batches: StockBatch[]): Seed
       createTime: '2026-12-01 10:20', operator: '王仓管', remark: '备货采购到货，质检全部合格',
     },
     {
-      id: 'in_seed_2', code: 'RK-2612020001', type: 'consign', sourceCode: 'CG-2612020001',
+      id: 'in_seed_2', code: 'RK-2612020001', type: 'consign', sourceCode: 'CG-2612020001-LY11',
       warehouseId: 'wh-pt-11-pw1', warehouseName: whName('wh-pt-11-pw1'),
       items: [
         { productId: '15', productName: nameOf('15'), qty: 50, qualifiedQty: 50, unqualifiedQty: 0, batchNo: batchNo('wh-pt-11-pw1', '15'), productionDate: '2026-11-10', cost: costOf('15'), location: 'C-01' },
@@ -270,7 +270,7 @@ function seedInventoryDocs(warehouses: Warehouse[], batches: StockBatch[]): Seed
       createTime: '2026-12-04 11:30', operator: '刘仓管', remark: '品牌方样品转库存',
     },
     {
-      id: 'in_seed_5', code: 'RK-2612160001', type: 'consign', sourceCode: 'CG-2612160001',
+      id: 'in_seed_5', code: 'RK-2612160001', type: 'consign', sourceCode: 'CG-2612160001-LY11',
       warehouseId: 'wh-pt-11-pw1', warehouseName: whName('wh-pt-11-pw1'),
       items: [
         { productId: '1', productName: nameOf('1'), qty: 24, qualifiedQty: 24, unqualifiedQty: 0, batchNo: batchNo('wh-pt-11-pw1', '1'), productionDate: '2026-11-20', cost: costOf('1'), location: 'C-03' },
@@ -279,7 +279,7 @@ function seedInventoryDocs(warehouses: Warehouse[], batches: StockBatch[]): Seed
       createTime: '2026-12-16 10:00', operator: '周仓管', remark: '寄存合作仓（云茶滨江中心仓）补货入库',
     },
     {
-      id: 'in_seed_6', code: 'RK-2612160002', type: 'consign', sourceCode: 'CG-2612160002',
+      id: 'in_seed_6', code: 'RK-2612160002', type: 'consign', sourceCode: 'CG-2612160002-LY11',
       warehouseId: 'wh-pt-11-pw2', warehouseName: whName('wh-pt-11-pw2'),
       items: [
         { productId: '1', productName: nameOf('1'), qty: 10, qualifiedQty: 10, unqualifiedQty: 0, batchNo: batchNo('wh-pt-11-pw2', '1'), productionDate: '2026-11-20', cost: costOf('1'), location: 'C-05' },

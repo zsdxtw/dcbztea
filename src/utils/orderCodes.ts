@@ -232,6 +232,71 @@ export const genSalesOrderCode = (existingMotherCodes: string[], date = new Date
   return `${prefix}${pad(max + 1, 4)}`;
 };
 
+/* ── 采购履约单编号：`<采购单号>-LY<m><n>`（与销售履约单同一套 m/n 编码规则） ── */
+
+export interface PurchaseLyCodeParts {
+  /** 采购单号（应用单 / 申请单编号，不含 -LY 段） */
+  parentCode: string;
+  m: string;
+  n: string;
+  mValue: number;
+  nValue: number;
+}
+
+/** 解析采购履约单编号：`<采购单号>-LY<m><n>`；非法返回 null */
+export const parsePurchaseLyCode = (code: string): PurchaseLyCodeParts | null => {
+  if (typeof code !== 'string') return null;
+  const idx = code.lastIndexOf('-LY');
+  if (idx <= 0) return null;
+  const parentCode = code.slice(0, idx);
+  const seq = code.slice(idx + 3);
+  const first = decodeSeqAt(seq, 0);
+  if (!first) return null;
+  const second = decodeSeqAt(seq, first.next);
+  if (!second || second.next !== seq.length) return null;
+  return {
+    parentCode,
+    m: seq.slice(0, first.next),
+    n: seq.slice(first.next),
+    mValue: first.value,
+    nValue: second.value,
+  };
+};
+
+/** 生成采购履约单编号：`<采购单号>-LY<m><n>` */
+export const makePurchaseLyCode = (parentCode: string, mValue: number, nValue: number): string =>
+  `${parentCode}-LY${encodeSeqValue(mValue)}${encodeSeqValue(nValue)}`;
+
+/** 采购单号（由采购履约单号反推，去掉 -LY<m><n> 段） */
+export const purchaseParentCodeOf = (docCode: string): string =>
+  docCode.replace(/-LY[0-9a-z]+$/, '');
+
+/**
+ * 分发取号：同一采购单下按履约主体 / 履约单依次取 m（全局最大 m + 1），n = 1。
+ * 分发给同一主体多张采购履约单时也依次取不同 m。
+ */
+export const nextPurchaseLyDispatchCode = (parentCode: string, existingCodes: string[]): string => {
+  const parts = existingCodes
+    .map(parsePurchaseLyCode)
+    .filter((p): p is PurchaseLyCodeParts => !!p && p.parentCode === parentCode);
+  const m = parts.reduce((mx, p) => Math.max(mx, p.mValue), 0) + 1;
+  return makePurchaseLyCode(parentCode, m, 1);
+};
+
+/**
+ * 派生取号（分批发货 / 多次交货）：与源采购履约单同 m，取该 m 下下一个未使用 n。
+ * 方案 A：发出部分拿新号，未发剩余保留原采购履约单号。
+ */
+export const nextPurchaseLyDerivedCode = (sourceCode: string, existingCodes: string[]): string => {
+  const src = parsePurchaseLyCode(sourceCode);
+  if (!src) throw new Error(`非法采购履约单编号，无法分配派生号：${sourceCode}`);
+  const maxN = existingCodes
+    .map(parsePurchaseLyCode)
+    .filter((p): p is PurchaseLyCodeParts => !!p && p.parentCode === src.parentCode && p.mValue === src.mValue)
+    .reduce((mx, p) => Math.max(mx, p.nValue), src.nValue);
+  return makePurchaseLyCode(src.parentCode, src.mValue, maxN + 1);
+};
+
 /**
  * 生成销售退货单编号：销售单编号 + TH + 2 位序号（01 起，同一销售单内递增）。
  * 运输到确收阶段发起的退货只生成退货单，不生成履约单、不占用 m。

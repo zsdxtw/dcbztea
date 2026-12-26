@@ -8,7 +8,6 @@ import { usePurchaseStore } from '../../stores/purchaseStore';
 import { useInventoryStore } from '../../stores/inventoryStore';
 import { useOrderFlowStore } from '../../stores/orderFlowStore';
 import { orderPlatformRate } from '../../stores/customerStore';
-import { usePriceStore, getPurchaseRange } from '../../stores/priceStore';
 import { useReturnStore } from '../../stores/returnStore';
 import SelfOrderDetailDrawer from '../../components/selfop/SelfOrderDetailDrawer';
 import SelfOutboundDialog from '../../components/selfop/SelfOutboundDialog';
@@ -17,9 +16,7 @@ import SelfBackOrderDialog from '../../components/selfop/SelfBackOrderDialog';
 import SalesOrderEntryModal from '../../components/business/SalesOrderEntryModal';
 import { buildSelfLedger, pendingConfirmOutbounds } from '../../utils/selfLedger';
 import { fulfillmentNoOf } from '../../utils/orderCodes';
-import { productDisplayName, specOfProductName } from '../../utils/productSpec';
-import { ZoomImage } from '../../components/common/ZoomImage';
-import { teaProducts } from '../../data/teaProducts';
+import { productDisplayName } from '../../utils/productSpec';
 import {
   buildFulfillGroup, flattenFulfillGroups, groupMatchesKeyword,
   ROW_STATUS_META, type FulfillGroup, type FulfillRow, type FulfillRowStatus,
@@ -51,11 +48,12 @@ const pill = (bg: string, color: string, text: string) => (
 type StageTab = '' | FulfillRowStatus | 'closed';
 const tabOfStatus = (s: FulfillRowStatus): StageTab => (s === 'cancelled' || s === 'returned' ? 'closed' : s);
 
-/** 阶段 TAB（按履约单行状态筛选：一履约单一行）；默认选中待接单 */
+/** 阶段 TAB（一单一个阶段：待处理 / 采购中 / 待出库 / 运输中 / 已妥投 / 已确收 / 已取消退货）；默认选中待处理 */
 const STAGE_TABS: { key: StageTab; label: string }[] = [
   { key: '', label: '全部' },
-  { key: 'pending_accept', label: '待接单' },
-  { key: 'accepted', label: '已接单' },
+  { key: 'pending_handle', label: '待处理' },
+  { key: 'purchasing', label: '采购中' },
+  { key: 'pending_outbound', label: '待出库' },
   { key: 'shipped', label: '运输中' },
   { key: 'delivered', label: '已妥投' },
   { key: 'confirmed', label: '已确收' },
@@ -69,16 +67,15 @@ export default function SelfopOrders() {
   const applications = usePurchaseStore((s) => s.applications);
   const outbounds = useInventoryStore((s) => s.outbounds);
   const returns = useReturnStore((s) => s.returns);
-  const purchaseRules = usePriceStore((s) => s.purchaseRules);
 
   const posOf = (o: ExternalOrder) => purchaseDocs.filter((d) => d.childOrderId === o.id || d.orderId === o.id);
   const ledgerOf = (o: ExternalOrder) => buildSelfLedger({ order: o, outbounds, applications, docs: purchaseDocs });
 
-  /** 初始页签：地址栏 ?tab= 指定（工作台首页待办跳转）时不合法则回待接单；规则：打开菜单默认选中「待接单」 */
+  /** 初始页签：地址栏 ?tab= 指定（工作台首页待办跳转）时不合法则回待处理；规则：打开菜单默认选中「待处理」 */
   const [search] = useSearchParams();
   const [tab, setTab] = useState<StageTab>(() => {
     const wanted = search.get('tab') as StageTab | null;
-    return wanted && STAGE_TABS.some((t) => t.key === wanted) ? wanted : 'pending_accept';
+    return wanted && STAGE_TABS.some((t) => t.key === wanted) ? wanted : 'pending_handle';
   });
   const [keyword, setKeyword] = useState('');
   const [filterPath, setFilterPath] = useState('');
@@ -92,11 +89,9 @@ export default function SelfopOrders() {
   const [notice, setNotice] = useState('');
   /** 物流跟踪弹窗（点击包裹物流列打开，同合作商销售订单列表） */
   const [logView, setLogView] = useState<LogisticsView | null>(null);
-  /** 接单确认弹窗（参照合作商工作台销售订单的接单确认） */
-  const [acceptOf, setAcceptOf] = useState<{ order: ExternalOrder; fulfillmentCode: string } | null>(null);
-  /** 新建销售单弹窗（同时生成 1 张自营履约单，待接单） */
+  /** 新建销售单弹窗（同时生成 1 张自营履约单，待处理） */
   const [createOpen, setCreateOpen] = useState(false);
-  /** 退回弹窗（待接单 / 已接单，参照合作商销售订单的退回） */
+  /** 退回弹窗（待处理，参照合作商销售订单的退回） */
   const [backOrder, setBackOrder] = useState<ExternalOrder | null>(null);
   /** 确认妥投弹窗（运输中包裹人工确认妥投） */
   const [delivering, setDelivering] = useState<{ order: ExternalOrder; group: FulfillGroup; fulfillmentCode: string } | null>(null);
@@ -106,7 +101,7 @@ export default function SelfopOrders() {
   /** 自营订单 → 分组（一履约单一行；多包裹合并展示） */
   const groups = useMemo(() => orders
     .filter((o) => !filterPath || (o.salesPath ?? 'direct') === filterPath)
-    .map((o) => buildFulfillGroup(o, posOf(o), returns)), [orders, purchaseDocs, filterPath, returns]);
+    .map((o) => buildFulfillGroup(o, posOf(o), returns, { applications, outbounds })), [orders, purchaseDocs, applications, outbounds, filterPath, returns]);
 
   const matchedGroups = useMemo(() => {
     const kw = keyword.trim();
@@ -142,7 +137,7 @@ export default function SelfopOrders() {
       <PageHead
         eyebrow="自营工作台 · 订单管理"
         title="自营订单"
-        desc={<>订单由「履约单分发」选择自营后进入本页，也可在自营工作台直接<strong>新建销售单</strong>（同时生成 1 张自营履约单，进入待接单），先<strong>待接单</strong> → <strong>接单</strong>后进入已接单。已接单订单有两个操作：<strong>库存发货</strong>（选仓选商品，生成出库单后到「出库作业」拣货出库并填物流）、<strong>以销定采</strong>（选商品数量与是否允许直发，生成采购申请后到「采购申请」确定供货方并生成采购单）。待接单 / 已接单可<strong>退回</strong>（退回未发部分，生成新履约单回到平台待分发）。列表按履约单号唯一，一张履约单可含多个内部包裹。</>}
+        desc={<>订单由「履约单分发」选择自营后进入本页，也可在自营工作台直接<strong>新建销售单</strong>（同时生成 1 张自营履约单，默认接单直接进入<strong>待处理</strong>，不设待接单）。待处理订单有两个操作：<strong>库存发货</strong>（选仓选商品，提交即拆出新的销售履约单进入<strong>待出库</strong>）、<strong>以销定采</strong>（选商品数量与是否允许直发，提交即拆出新的销售履约单进入<strong>采购中</strong>）。拆单时原履约单保留剩余数量与原编号，新履约单在同一履约主体下 m 不变、n 依次递增；采购分发按供应商+去向一一生成采购履约单并 1:1 对应销售履约单。</>}
       />
 
       {notice && (
@@ -193,10 +188,9 @@ export default function SelfopOrders() {
               /** 品类数：本履约单内含有的不同商品数（同合作商销售订单列表） */
               const categoryCount = new Set(o.items.map((it) => it.productId || it.productName)).size;
               const productName = productDisplayName(o.items[0].productName, o.items[0].productId);
-              /* 待发货剩余行：仍可继续安排（接单后）；待接单行只能接单 */
+              /* 待处理行：可继续安排库存发货 / 以销定采 */
               const isStay = r.rowKind === 'stay';
-              const canArrange = isStay && r.status === 'accepted' && lg.allocatable > 0;
-              const canAccept = isStay && r.status === 'pending_accept';
+              const canArrange = isStay && r.status === 'pending_handle' && lg.allocatable > 0;
               const autoPending = pendingConfirmOutbounds(outbounds, o.id);
               return [
                 <span key="no" className="mono cell-muted">{(page - 1) * pageSize + idx + 1}</span>,
@@ -233,7 +227,6 @@ export default function SelfopOrders() {
                 <span key="st">{pill(meta.bg, meta.color, meta.label)}</span>,
                 <span key="t" className="mono cell-muted" style={{ fontSize: 'var(--text-sm)', whiteSpace: 'nowrap' }}>{o.entryTime.slice(0, 10)}</span>,
                 <div key="act" className="row-actions" style={{ whiteSpace: 'nowrap' }}>
-                  {canAccept && <Button size="sm" onClick={() => { setNotice(''); setAcceptOf({ order: o, fulfillmentCode: r.fulfillmentCode }); }}>接单</Button>}
                   {canArrange && <Button size="sm" onClick={() => { setNotice(''); setDemandId(o.id); }}>以销定采</Button>}
                   {canArrange && <Button size="sm" onClick={() => { setNotice(''); setOutboundId(o.id); }}>库存发货</Button>}
                   {autoPending.length > 0 && <Button size="sm" variant="ghost" style={{ color: '#9A7A1C' }} onClick={() => setConfirmOutboundOf(o.id)}>待确认出库 {autoPending.length}</Button>}
@@ -243,7 +236,7 @@ export default function SelfopOrders() {
                   {r.status === 'delivered' && (
                     <Button size="sm" onClick={() => { setNotice(''); setConfirming({ order: o, group: g, fulfillmentCode: r.fulfillmentCode }); }}>确认收货</Button>
                   )}
-                  {(r.status === 'pending_accept' || r.status === 'accepted') && (
+                  {r.status === 'pending_handle' && (
                     <Button size="sm" variant="ghost" onClick={() => { setNotice(''); setBackOrder(o); }}>退回</Button>
                   )}
                   <Button size="sm" variant="ghost" onClick={() => setSelectedId(o.id)}>查看</Button>
@@ -324,64 +317,6 @@ export default function SelfopOrders() {
         />
       )}
 
-      {/* 接单确认弹窗：展示订单商品列表，确认接单 / 关闭（参照合作商工作台销售订单） */}
-      {acceptOf && (
-        <div className="category-dialog-overlay" onClick={() => setAcceptOf(null)}>
-          <div className="category-dialog" onClick={(e) => e.stopPropagation()} style={{ width: 1020, maxWidth: '96vw' }}>
-            <div style={{ fontSize: 'var(--text-lg)', fontWeight: 'var(--font-semibold)', marginBottom: 4 }}>确认接单 · {acceptOf.fulfillmentCode}</div>
-            <div style={{ fontSize: 13, color: 'var(--color-neutral-500)', marginBottom: 16, lineHeight: 1.7 }}>
-              {acceptOf.order.customerName} · {PARTNER_DELIVERY_LABELS[acceptOf.order.deliveryMode ?? 'direct']} · {salesPathDetailOf(acceptOf.order)}
-              <br />接单后可安排库存发货 / 以销定采，发货后状态自动流转为「运输中」。
-            </div>
-            <table className="detail-inline-table">
-              <thead><tr><th style={{ width: 44 }}>序号</th><th style={{ width: 56 }}>图片</th><th>商品名称</th><th>规格</th><th style={{ width: 64 }}>数量</th><th style={{ width: 90 }}>单价</th><th style={{ width: 170 }}>采价/销价</th><th style={{ width: 96 }}>小计</th></tr></thead>
-              <tbody>
-                {acceptOf.order.items.map((it, i) => {
-                  const prod = teaProducts.find((x) => x.id === it.productId) ?? teaProducts.find((x) => x.name === it.productName);
-                  const img = prod?.mainImages?.[0];
-                  const name = productDisplayName(it.productName, it.productId);
-                  const pid = prod?.id ?? it.productId ?? '';
-                  const purchaseRange = getPurchaseRange(purchaseRules, pid);
-                  const purchaseText = purchaseRange.count === 0
-                    ? '—'
-                    : purchaseRange.min === purchaseRange.max
-                      ? money(purchaseRange.min)
-                      : `${money(purchaseRange.min)}~${money(purchaseRange.max)}`;
-                  const platformRate = acceptOf.order.salesPath === 'via_platform' ? orderPlatformRate(acceptOf.order) : 0;
-                  const salePrice = Math.round(it.price * (1 - platformRate / 100) * 100) / 100;
-                  return (
-                    <tr key={`${it.productName}-${i}`}>
-                      <td className="mono" style={{ color: 'var(--color-neutral-400)' }}>{i + 1}</td>
-                      <td>{img
-                        ? <ZoomImage src={img} alt={name} size={25} />
-                        : <span title="无图" style={{ display: 'inline-block', width: 25, height: 25, borderRadius: 'var(--radius-sm)', background: 'var(--color-neutral-100)' }} />}
-                      </td>
-                      <td style={{ fontWeight: 'var(--font-medium)' }}>{name}</td>
-                      <td>{specOfProductName(it.productName, it.spec)}</td>
-                      <td className="mono">{it.quantity}</td>
-                      <td className="mono" style={{ color: 'var(--color-module-current-base)', fontWeight: 600, whiteSpace: 'nowrap' }}>{money(it.price)}</td>
-                      <td className="mono" style={{ fontSize: 'var(--text-xs)', color: 'var(--color-neutral-500)', fontWeight: 400, whiteSpace: 'nowrap' }}>{purchaseText} / {money(salePrice)}</td>
-                      <td className="mono" style={{ color: 'var(--color-module-current-base)', fontWeight: 600, whiteSpace: 'nowrap' }}>{money(it.price * it.quantity)}</td>
-                    </tr>
-                  );
-                })}
-              </tbody>
-            </table>
-            <div style={{ fontSize: 'var(--text-sm)', textAlign: 'right', borderTop: '1px solid var(--color-neutral-100)', marginTop: 'var(--space-3)', paddingTop: 'var(--space-3)' }}>
-              合计：<strong className="mono" style={{ color: 'var(--color-module-current-base)', fontSize: 'var(--text-md)' }}>{money(acceptOf.order.totalAmount)}</strong>
-            </div>
-            <div style={{ display: 'flex', justifyContent: 'flex-end', gap: 10, marginTop: 20 }}>
-              <Button variant="ghost" onClick={() => setAcceptOf(null)}>关闭</Button>
-              <Button onClick={() => {
-                const res = useOrderFlowStore.getState().acceptSelfOrder(acceptOf.order.id);
-                setAcceptOf(null);
-                setNotice(res.msg);
-              }}>确认接单</Button>
-            </div>
-          </div>
-        </div>
-      )}
-
       {/* 确认妥投弹窗：人工确认后已发包裹变为已妥投，履约单进入已妥投 */}
       {delivering && (() => {
         const shipped = delivering.group.packages.filter((p) => p.status === 'shipped');
@@ -439,7 +374,7 @@ export default function SelfopOrders() {
       {/* 物流跟踪弹窗（点击包裹物流列） */}
       {logView && <LogisticsTrailDialog view={logView} onClose={() => setLogView(null)} />}
 
-      {/* 新建销售单：内容与后台一致；保存后直接生成 1 张销售单 + 1 张自营履约单（待接单） */}
+      {/* 新建销售单：内容与后台一致；保存后直接生成 1 张销售单 + 1 张自营履约单（待处理） */}
       <SalesOrderEntryModal
         open={createOpen}
         onClose={() => setCreateOpen(false)}
@@ -449,7 +384,7 @@ export default function SelfopOrders() {
           const split = store.splitSalesOrderToFulfillments(order.id, [order.items.map((it) => ({ ...it, quantity: it.quantity }))]);
           if (split.ok && split.created?.[0]) {
             store.chooseSelfPath(split.created[0].id);
-            setNotice(`已生成销售单 ${order.code} 及自营履约单，履约单进入待接单`);
+            setNotice(`已生成销售单 ${order.code} 及自营履约单，履约单默认接单进入待处理`);
           } else if (!split.ok) {
             setNotice(split.msg);
           }
